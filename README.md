@@ -5,13 +5,13 @@
 that float over the running sim: pedal traces, tyre temps, fuel strategy, lap delta,
 track map and relative.
 
-[![Latest release](https://img.shields.io/github/v/release/RaceFrame/pit-wall?color=00e5ff&label=download)](https://github.com/RaceFrame/pit-wall/releases/latest)
+[![Latest release](https://img.shields.io/github/v/release/RaceFrame/pitwall?color=00e5ff&label=download)](https://github.com/RaceFrame/pitwall/releases/latest)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-0c0e13)
 
 ## Download
 
-**[⬇ Download PITWALL for Windows](https://github.com/RaceFrame/pit-wall/releases/latest/download/PITWALL-setup.exe)**
-— or grab a specific version from the [releases page](https://github.com/RaceFrame/pit-wall/releases).
+**[⬇ Download PITWALL for Windows](https://github.com/RaceFrame/pitwall/releases/latest/download/PITWALL-setup.exe)**
+— or grab a specific version from the [releases page](https://github.com/RaceFrame/pitwall/releases).
 
 > **SmartScreen note:** the installer isn't code-signed (yet), so Windows may show a
 > "Windows protected your PC" screen. Click *More info* → *Run anyway*. The entire
@@ -31,7 +31,7 @@ overlay at any time, even while the sim has focus.
 - Layouts are arranged on a virtual canvas in the **Layout Editor** and saved as
   per-discipline **profiles**.
 - A built-in **synthetic feed** powers everything off-Windows, so layouts can be designed
-  away from the rig (and the [landing page](https://pit-wall.vercel.app) runs the same
+  away from the rig (and the [landing page](https://pitwall.vercel.app) runs the same
   widgets live in the browser).
 
 ## Stack

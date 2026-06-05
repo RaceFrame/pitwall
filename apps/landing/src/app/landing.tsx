@@ -38,8 +38,8 @@ function LIcon({ name, size = 16 }: { name: string; size?: number }) {
 
 /* Stable alias uploaded by the release workflow — always serves the newest
    published release, so this URL never needs updating. */
-const DOWNLOAD_URL = 'https://github.com/RaceFrame/pit-wall/releases/latest/download/PITWALL-setup.exe';
-const REPO_URL = 'https://github.com/RaceFrame/pit-wall';
+const DOWNLOAD_URL = 'https://github.com/RaceFrame/pitwall/releases/latest/download/PITWALL-setup.exe';
+const REPO_URL = 'https://github.com/RaceFrame/pitwall';
 const RELEASES_URL = `${REPO_URL}/releases/latest`;
 
 const TICKER = [

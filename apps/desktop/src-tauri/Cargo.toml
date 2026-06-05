@@ -4,7 +4,7 @@ version = "1.0.0"
 description = "PITWALL — simracing telemetry overlays"
 authors = ["lmourer"]
 license = ""
-repository = "https://github.com/RaceFrame/pit-wall"
+repository = "https://github.com/RaceFrame/pitwall"
 edition = "2021"
 rust-version = "1.77.2"
 
