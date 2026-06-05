@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#11141b"/>
+      <stop offset="1" stop-color="#07080b"/>
+    </linearGradient>
+    <linearGradient id="cy" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#7df3ff"/>
+      <stop offset="1" stop-color="#00e5ff"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.72" cy="0.1" r="0.8">
+      <stop offset="0" stop-color="#00e5ff" stop-opacity="0.16"/>
+      <stop offset="1" stop-color="#00e5ff" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <!-- background -->
+  <rect width="1280" height="640" fill="url(#bg)"/>
+  <rect width="1280" height="640" fill="url(#glow)"/>
+
+  <!-- grid -->
+  <g stroke="#ffffff" stroke-opacity="0.04" stroke-width="1">
+    <path d="M0 80h1280M0 160h1280M0 240h1280M0 320h1280M0 400h1280M0 480h1280M0 560h1280"/>
+    <path d="M80 0v640M160 0v640M240 0v640M320 0v640M400 0v640M480 0v640M560 0v640M640 0v640M720 0v640M800 0v640M880 0v640M960 0v640M1040 0v640M1120 0v640M1200 0v640"/>
+  </g>
+
+  <!-- HUD corner brackets -->
+  <path d="M64 120 v-32 a24 24 0 0 1 24 -24 h32" fill="none" stroke="#00e5ff" stroke-width="8" stroke-linecap="round"/>
+  <path d="M1216 520 v32 a24 24 0 0 1 -24 24 h-32" fill="none" stroke="#00e5ff" stroke-width="8" stroke-linecap="round"/>
+
+  <!-- wordmark -->
+  <text x="96" y="310" font-family="Helvetica Neue, Helvetica, Arial, sans-serif"
+        font-size="150" font-weight="900" font-style="italic" letter-spacing="-4">
+    <tspan fill="#f1f3f6">PIT</tspan><tspan fill="url(#cy)">WALL</tspan>
+  </text>
+
+  <!-- tagline -->
+  <text x="100" y="384" font-family="Helvetica Neue, Helvetica, Arial, sans-serif"
+        font-size="34" font-weight="600" fill="#aeb4c0">Your pit wall, on your screen.</text>
+
+  <!-- chips -->
+  <g font-family="Menlo, Consolas, monospace" font-size="20" font-weight="700">
+    <rect x="100" y="430" width="220" height="48" rx="24" fill="none" stroke="#00e5ff" stroke-opacity="0.45" stroke-width="2"/>
+    <text x="210" y="461" text-anchor="middle" fill="#00e5ff">FREE OVERLAYS</text>
+    <rect x="340" y="430" width="150" height="48" rx="24" fill="none" stroke="#ffffff" stroke-opacity="0.18" stroke-width="2"/>
+    <text x="415" y="461" text-anchor="middle" fill="#aeb4c0">IRACING</text>
+    <rect x="510" y="430" width="110" height="48" rx="24" fill="none" stroke="#ffffff" stroke-opacity="0.18" stroke-width="2"/>
+    <text x="565" y="461" text-anchor="middle" fill="#aeb4c0">ACC</text>
+    <rect x="640" y="430" width="240 " height="48" rx="24" fill="none" stroke="#ffffff" stroke-opacity="0.18" stroke-width="2"/>
+    <text x="760" y="461" text-anchor="middle" fill="#aeb4c0">RUST + TAURI</text>
+  </g>
+
+  <!-- delta widget mock (right side) -->
+  <g transform="translate(900 150)">
+    <rect width="300" height="170" rx="12" fill="#0a0c10" fill-opacity="0.92" stroke="#ffffff" stroke-opacity="0.12"/>
+    <text x="18" y="32" font-family="Menlo, Consolas, monospace" font-size="13" font-weight="700" letter-spacing="2" fill="#aeb4c0">LAP <tspan fill="#00e5ff">DELTA</tspan></text>
+    <line x1="0" y1="46" x2="300" y2="46" stroke="#ffffff" stroke-opacity="0.08"/>
+    <text x="150" y="118" text-anchor="middle" font-family="Menlo, Consolas, monospace" font-size="58" font-weight="700" fill="#2ee6a0">-0.214</text>
+    <rect x="40" y="138" width="220" height="6" rx="3" fill="#ffffff" fill-opacity="0.08"/>
+    <rect x="40" y="138" width="92" height="6" rx="3" fill="#2ee6a0"/>
+  </g>
+
+  <!-- pedal trace mock under it -->
+  <g transform="translate(900 350)">
+    <rect width="300" height="140" rx="12" fill="#0a0c10" fill-opacity="0.92" stroke="#ffffff" stroke-opacity="0.12"/>
+    <text x="18" y="32" font-family="Menlo, Consolas, monospace" font-size="13" font-weight="700" letter-spacing="2" fill="#aeb4c0">PEDAL <tspan fill="#00e5ff">INPUTS</tspan></text>
+    <line x1="0" y1="46" x2="300" y2="46" stroke="#ffffff" stroke-opacity="0.08"/>
+    <polyline points="16,116 50,112 80,70 110,64 140,92 170,118 200,80 230,66 260,72 284,64"
+              fill="none" stroke="#2ee6a0" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+    <polyline points="16,124 60,124 90,120 120,124 150,98 180,124 240,124 284,122"
+              fill="none" stroke="#ff3b46" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>
