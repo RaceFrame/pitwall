@@ -1,6 +1,6 @@
 /* ============================================================
    PITWALL landing — marketing layer on top of the shared theme.
-   theme.css (loaded via @simracing/ui) locks html/body for the
+   theme.css (loaded via @pitwall/ui) locks html/body for the
    app shells; the landing is a scrolling document, so unlock it
    here, then add the page-only classes (all prefixed .lp-).
    ============================================================ */

@@ -1,4 +1,4 @@
-import { formatFuel } from '@simracing/core';
+import { formatFuel } from '@pitwall/core';
 import { useMockTelemetry } from './useMockTelemetry';
 import { TopBar } from './TopBar';
 import { HudCard } from './cards/HudCard';

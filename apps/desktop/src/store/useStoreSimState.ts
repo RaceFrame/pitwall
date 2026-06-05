@@ -7,8 +7,8 @@
  * or the browser mock → store) and the design's widget layer.
  */
 import { useEffect, useRef, useState } from 'react';
-import type { SimState } from '@simracing/ui';
-import type { SessionFrame, TelemetryFrame } from '@simracing/telemetry';
+import type { SimState } from '@pitwall/ui';
+import type { SessionFrame, TelemetryFrame } from '@pitwall/telemetry';
 import { useTelemetryStore, type TelemetryState } from './telemetry';
 
 const KPA_TO_PSI = 0.1450377;

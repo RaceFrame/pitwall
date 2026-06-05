@@ -1,6 +1,6 @@
-import { BarMeter, Gauge, ValueReadout, Widget } from '@simracing/ui';
-import { gearToString, msToKph } from '@simracing/core';
-import type { TelemetryFrame } from '@simracing/telemetry';
+import { BarMeter, Gauge, ValueReadout, Widget } from '@pitwall/ui';
+import { gearToString, msToKph } from '@pitwall/core';
+import type { TelemetryFrame } from '@pitwall/telemetry';
 
 export interface HudCardProps {
   frame: TelemetryFrame;

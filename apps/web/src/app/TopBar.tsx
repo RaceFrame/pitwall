@@ -1,4 +1,4 @@
-import type { SessionFrame } from '@simracing/telemetry';
+import type { SessionFrame } from '@pitwall/telemetry';
 
 const SESSION_LABEL: Record<SessionFrame['sessionType'], string> = {
   practice: 'Practice',

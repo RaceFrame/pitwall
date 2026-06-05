@@ -14,9 +14,9 @@
     "skipLibCheck": true,
     "skipDefaultLibCheck": true,
     "paths": {
-      "@simracing/core": ["./libs/core/src/index.ts"],
-      "@simracing/telemetry": ["./libs/telemetry/src/index.ts"],
-      "@simracing/ui": ["./libs/ui/src/index.ts"]
+      "@pitwall/core": ["./libs/core/src/index.ts"],
+      "@pitwall/telemetry": ["./libs/telemetry/src/index.ts"],
+      "@pitwall/ui": ["./libs/ui/src/index.ts"]
     }
   },
   "exclude": ["node_modules", "tmp"]

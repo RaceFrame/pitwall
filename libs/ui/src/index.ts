@@ -1,5 +1,5 @@
 /* Cockpit design system — load the shared tokens & classes as a side effect
-   so any app importing @simracing/ui gets the PITWALL theme. */
+   so any app importing @pitwall/ui gets the PITWALL theme. */
 import './pitwall/theme.css';
 
 /* ---- PITWALL design (cockpit HUD widgets + chrome) ---- */

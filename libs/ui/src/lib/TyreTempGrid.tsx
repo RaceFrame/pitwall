@@ -1,4 +1,4 @@
-import { TYRE_LABELS } from '@simracing/core';
+import { TYRE_LABELS } from '@pitwall/core';
 
 export interface TyreTempGridProps {
   /** Tyre core temperatures in Celsius, ordered `[FL, FR, RL, RR]`. */

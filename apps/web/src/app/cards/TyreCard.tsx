@@ -1,6 +1,6 @@
-import { TyreTempGrid, Widget } from '@simracing/ui';
-import { TYRE_LABELS } from '@simracing/core';
-import type { TelemetryFrame } from '@simracing/telemetry';
+import { TyreTempGrid, Widget } from '@pitwall/ui';
+import { TYRE_LABELS } from '@pitwall/core';
+import type { TelemetryFrame } from '@pitwall/telemetry';
 
 export interface TyreCardProps {
   frame: TelemetryFrame;

@@ -1,11 +1,11 @@
 /* ============================================================
    PITWALL landing page. The widgets shown here are the real
-   library components from @simracing/ui — with no
+   library components from @pitwall/ui — with no
    <TelemetryProvider> mounted they run on the built-in
    simulator, so the page doubles as a live demo.
    ============================================================ */
 import type { ReactNode } from 'react';
-import { DeltaWidget, FuelWidget, Icon, InputsWidget, WIDGET_CATALOG } from '@simracing/ui';
+import { DeltaWidget, FuelWidget, Icon, InputsWidget, WIDGET_CATALOG } from '@pitwall/ui';
 
 /* Icons the shared set doesn't have (it's a cockpit set, not a marketing set). */
 const EXTRA_ICONS: Record<string, { d: string; fill?: boolean }> = {

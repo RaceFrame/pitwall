@@ -11,7 +11,7 @@
  */
 
 import { useEffect } from 'react';
-import { DEFAULT_TELEMETRY_HZ } from '@simracing/core';
+import { DEFAULT_TELEMETRY_HZ } from '@pitwall/core';
 import {
   generateMockFrame,
   SESSION_EVENT,
@@ -19,7 +19,7 @@ import {
   type SimSource,
   type TelemetryEventPayload,
   type TelemetryFrame,
-} from '@simracing/telemetry';
+} from '@pitwall/telemetry';
 import { useTelemetryStore } from './telemetry';
 
 /**

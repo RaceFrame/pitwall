@@ -1,6 +1,6 @@
-import { Widget } from '@simracing/ui';
-import { deltaToString, lapTimeToString } from '@simracing/core';
-import type { LapInfo, SessionFrame } from '@simracing/telemetry';
+import { Widget } from '@pitwall/ui';
+import { deltaToString, lapTimeToString } from '@pitwall/core';
+import type { LapInfo, SessionFrame } from '@pitwall/telemetry';
 
 export interface LapTimesCardProps {
   lap: LapInfo;

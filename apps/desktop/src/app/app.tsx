@@ -11,7 +11,7 @@
  * window owns the engine lifecycle (`control: true`); the overlay just listens.
  */
 import { useMemo } from 'react';
-import { TelemetryProvider } from '@simracing/ui';
+import { TelemetryProvider } from '@pitwall/ui';
 import { App as Pitwall } from '../pitwall/App';
 import { OverlayWindow } from '../pitwall/OverlayWindow';
 import { useTelemetryStore } from '../store/telemetry';

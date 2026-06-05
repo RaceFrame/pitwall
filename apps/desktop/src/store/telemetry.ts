@@ -13,7 +13,7 @@ import {
   type SessionFrame,
   type SimSource,
   type TelemetryFrame,
-} from '@simracing/telemetry';
+} from '@pitwall/telemetry';
 
 /** Default source for development; mock works on macOS without a live sim. */
 export const DEFAULT_SOURCE: SimSource = 'mock';

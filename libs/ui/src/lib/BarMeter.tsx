@@ -1,4 +1,4 @@
-import { clamp01, formatPercent } from '@simracing/core';
+import { clamp01, formatPercent } from '@pitwall/core';
 
 export interface BarMeterProps {
   /** Fill level in the `0..1` range; clamped before rendering. */

@@ -2,7 +2,7 @@
    PITWALL — OverlayScene, Layout Editor, Profiles, Live overlay.
    ============================================================ */
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Icon, WIDGET_CATALOG, type WidgetCatalogEntry } from '@simracing/ui';
+import { Icon, WIDGET_CATALOG, type WidgetCatalogEntry } from '@pitwall/ui';
 import { SIMS, StatTile, Toggle } from './screens';
 import { ImageSlot } from './ImageSlot';
 import { useProfilesStore, formatRelative, type Profile } from '../store/profiles';

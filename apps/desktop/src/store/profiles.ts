@@ -7,7 +7,7 @@
  * the Profiles screen shows real data the user created rather than placeholders.
  */
 import { create } from 'zustand';
-import type { SimSource } from '@simracing/telemetry';
+import type { SimSource } from '@pitwall/telemetry';
 
 /** Widget placement (mirrors editor `Layout`): position as percentages of the
  *  16:9 canvas, plus an optional per-widget size multiplier. */

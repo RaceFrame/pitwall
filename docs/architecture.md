@@ -22,7 +22,7 @@ flowchart LR
     engine["TelemetryEngine<br/>poll loop @ ~60 Hz"] -->|emit 'telemetry' / 'session'| events["Tauri events"]
     events -->|listen&lt;TelemetryFrame&gt;| bridge["useTelemetryBridge"]
     bridge --> store["zustand store<br/>(useTelemetryStore)"]
-    store -->|selectors| widgets["React widgets<br/>(HudOverlay + @simracing/ui)"]
+    store -->|selectors| widgets["React widgets<br/>(HudOverlay + @pitwall/ui)"]
 ```
 
 Key files:
@@ -50,13 +50,13 @@ place a real backend would later plug in.
 
 ```mermaid
 flowchart LR
-    gen["generateMockFrame(t)<br/>@simracing/telemetry"] -->|requestAnimationFrame ~60 Hz| hook["useMockTelemetry"]
+    gen["generateMockFrame(t)<br/>@pitwall/telemetry"] -->|requestAnimationFrame ~60 Hz| hook["useMockTelemetry"]
     hook --> dash["DashboardPage"]
     dash --> cards["HudCard / TyreCard / LapTimesCard / SessionHistoryCard"]
-    cards --> ui["@simracing/ui widgets"]
+    cards --> ui["@pitwall/ui widgets"]
 ```
 
-Both apps consume the **same** `generateMockFrame` generator from `@simracing/telemetry`,
+Both apps consume the **same** `generateMockFrame` generator from `@pitwall/telemetry`,
 so the mock car behaves identically in the overlay and the dashboard.
 
 ### Mock fallback inside the desktop frontend
@@ -104,7 +104,7 @@ The connectors normalise sim-specific quirks so the contract stays clean:
   (re-mapped to `-1` / `0` / `1..n`); sentinel lap times become `null`.
 
 Display-side conversions (m/s → km/h → mph, ms → `M:SS.mmm`, gear labels, percent/fuel
-formatting) live in `@simracing/core` (`libs/core/src/lib/units.ts` and `format.ts`) and
+formatting) live in `@pitwall/core` (`libs/core/src/lib/units.ts` and `format.ts`) and
 are pure and shared by both apps.
 
 ## Overlay window strategy
@@ -128,7 +128,7 @@ the backdrop and `pointer-events-auto` on the card so only the widget is interac
 
 ## Where the Claude-designed UI plugs in
 
-`@simracing/ui` (`libs/ui`) is a **presentational-only** widget kit — no data fetching, no
+`@pitwall/ui` (`libs/ui`) is a **presentational-only** widget kit — no data fetching, no
 store access, no positioning logic. It exports:
 
 - `Widget` — the rounded, semi-transparent dark card shell every overlay sits in.
@@ -140,7 +140,7 @@ store access, no positioning logic. It exports:
 Because these components take plain props and never touch the store, the exact same
 composition is reused by the desktop `HudOverlay` and the web dashboard cards
 (`HudCard`, `TyreCard`, `LapTimesCard`, `SessionHistoryCard`). New Claude-designed widgets
-belong here: build them prop-driven against the `@simracing/telemetry` types and styled
+belong here: build them prop-driven against the `@pitwall/telemetry` types and styled
 with the existing Tailwind v4 conventions, then compose them in an app.
 
 ## Roadmap
@@ -153,6 +153,6 @@ with the existing Tailwind v4 conventions, then compose them in an app.
   shaped for this: swap the synthetic feed for a WebSocket / REST source without touching
   the consuming components.
 - **More widgets** — relative/standings, fuel calculator, delta bar, inputs trace, tyre
-  wear and damage — added to `@simracing/ui` and composed into both apps.
+  wear and damage — added to `@pitwall/ui` and composed into both apps.
 - **Multi-overlay layout & persistence** — a configurable set of independently positioned
   overlay windows via `open_overlay` / `set_click_through`, with saved layouts.

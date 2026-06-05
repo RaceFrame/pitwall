@@ -1,4 +1,4 @@
-import { Widget } from '@simracing/ui';
+import { Widget } from '@pitwall/ui';
 
 /**
  * Placeholder for persisted session history (stints, lap logs, comparisons).

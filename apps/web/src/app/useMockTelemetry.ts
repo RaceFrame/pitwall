@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { DEFAULT_TELEMETRY_HZ } from '@simracing/core';
+import { DEFAULT_TELEMETRY_HZ } from '@pitwall/core';
 import {
   emptyFrame,
   generateMockFrame,
   type SessionFrame,
   type TelemetryFrame,
-} from '@simracing/telemetry';
+} from '@pitwall/telemetry';
 
 /** Static session metadata for the synthetic feed (stands in for a backend). */
 const MOCK_SESSION: SessionFrame = {

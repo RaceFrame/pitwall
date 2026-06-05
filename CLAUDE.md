@@ -23,7 +23,7 @@ Claude Design prototype). Dark cockpit aesthetic, cyan-neon accent `#00e5ff`, fo
 
 - Design tokens + shared classes (`.w`, `.card`, `.btn`, `.chip`, `.bar-*`, `.kpi`, …)
   live in `libs/ui/src/pitwall/theme.css`, loaded as a side effect of importing
-  `@simracing/ui`. App-shell classes (`.app`, `.titlebar`, `.sidebar`, `.topbar`, …)
+  `@pitwall/ui`. App-shell classes (`.app`, `.titlebar`, `.sidebar`, `.topbar`, …)
   live in `apps/desktop/src/styles.css`, which `@import`s the theme.
 - Widgets (`libs/ui/src/pitwall/`): Inputs, Tyres, Track Map, Delta, Fuel, Relative,
   plus `WidgetFrame`, `Icon`/`ICONS`, and `WIDGET_CATALOG`.
@@ -67,10 +67,10 @@ run in **borderless/windowed** mode (exclusive fullscreen can't be drawn over).
 
 - `apps/desktop` — Tauri app: PITWALL React frontend (`src/`) + Rust backend (`src-tauri/`).
 - `apps/web` — web dashboard on the synthetic feed (Tailwind v4).
-- `libs/ui` (`@simracing/ui`) — PITWALL design system + widgets, plus a few generic
+- `libs/ui` (`@pitwall/ui`) — PITWALL design system + widgets, plus a few generic
   presentational primitives. Keep it prop-driven (no store/Tauri access).
-- `libs/core` (`@simracing/core`) — pure unit/format helpers and constants.
-- `libs/telemetry` (`@simracing/telemetry`) — the telemetry contract (types, event names, mock).
+- `libs/core` (`@pitwall/core`) — pure unit/format helpers and constants.
+- `libs/telemetry` (`@pitwall/telemetry`) — the telemetry contract (types, event names, mock).
 
 ## Commands
 
@@ -85,9 +85,9 @@ npx nx lint <project>                  # eslint
 
 ## Path aliases (in `tsconfig.base.json`)
 
-- `@simracing/ui` → `libs/ui/src/index.ts`
-- `@simracing/core` → `libs/core/src/index.ts`
-- `@simracing/telemetry` → `libs/telemetry/src/index.ts`
+- `@pitwall/ui` → `libs/ui/src/index.ts`
+- `@pitwall/core` → `libs/core/src/index.ts`
+- `@pitwall/telemetry` → `libs/telemetry/src/index.ts`
 
 ## Rules of the road
 
@@ -106,6 +106,6 @@ npx nx lint <project>                  # eslint
   mock source (`generateMockFrame`), and `useTelemetryBridge` auto-falls-back to the mock
   generator when not inside the Tauri webview. Develop the UI on macOS; test real sims on
   Windows.
-- Keep `@simracing/ui` presentational (prop-driven, no store/Tauri access). Put pure
-  conversions/formatters in `@simracing/core`. For PITWALL UI, match the existing design:
+- Keep `@pitwall/ui` presentational (prop-driven, no store/Tauri access). Put pure
+  conversions/formatters in `@pitwall/core`. For PITWALL UI, match the existing design:
   the `theme.css` tokens/classes + inline styles — **do not** add Tailwind to the desktop.

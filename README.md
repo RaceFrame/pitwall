@@ -55,9 +55,9 @@ apps/
   web/            Web dashboard: review cards driven by the synthetic feed
   landing/        Marketing landing page (the PITWALL widgets running live on mock data)
 libs/
-  ui/             @simracing/ui        — PITWALL design system + HUD widgets
-  core/           @simracing/core      — pure helpers: unit conversions, formatters, shared constants
-  telemetry/      @simracing/telemetry — the telemetry contract: TelemetryFrame / SessionFrame types, mock generator
+  ui/             @pitwall/ui        — PITWALL design system + HUD widgets
+  core/           @pitwall/core      — pure helpers: unit conversions, formatters, shared constants
+  telemetry/      @pitwall/telemetry — the telemetry contract: TelemetryFrame / SessionFrame types, mock generator
 ```
 
 The libraries are imported through TypeScript path aliases configured in
@@ -65,9 +65,9 @@ The libraries are imported through TypeScript path aliases configured in
 
 | Alias                  | Resolves to                   |
 | ---------------------- | ----------------------------- |
-| `@simracing/ui`        | `libs/ui/src/index.ts`        |
-| `@simracing/core`      | `libs/core/src/index.ts`      |
-| `@simracing/telemetry` | `libs/telemetry/src/index.ts` |
+| `@pitwall/ui`        | `libs/ui/src/index.ts`        |
+| `@pitwall/core`      | `libs/core/src/index.ts`      |
+| `@pitwall/telemetry` | `libs/telemetry/src/index.ts` |
 
 ## Developing
 

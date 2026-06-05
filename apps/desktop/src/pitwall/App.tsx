@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useState, type CSSProperties } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen, emit } from '@tauri-apps/api/event';
-import { Icon, WIDGET_CATALOG, type IconName } from '@simracing/ui';
+import { Icon, WIDGET_CATALOG, type IconName } from '@pitwall/ui';
 import { Dashboard, Library, Settings, SIMS } from './screens';
 import { LayoutEditor, Profiles, LiveOverlay, DEFAULT_LAYOUT, type Layout } from './editor';
 import { useTelemetryStore } from '../store/telemetry';

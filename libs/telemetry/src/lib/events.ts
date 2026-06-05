@@ -27,7 +27,7 @@ export type TelemetryEventName =
  *
  * ```ts
  * import { listen } from '@tauri-apps/api/event';
- * import { TELEMETRY_EVENT, type TelemetryEventPayload } from '@simracing/telemetry';
+ * import { TELEMETRY_EVENT, type TelemetryEventPayload } from '@pitwall/telemetry';
  *
  * listen<TelemetryEventPayload[typeof TELEMETRY_EVENT]>(TELEMETRY_EVENT, (e) => {
  *   // e.payload is a TelemetryFrame

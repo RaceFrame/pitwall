@@ -9,7 +9,7 @@
  * visibility.
  */
 import { useEffect, useRef, useState } from 'react';
-import { WIDGET_CATALOG } from '@simracing/ui';
+import { WIDGET_CATALOG } from '@pitwall/ui';
 import { OverlayScene, DEFAULT_LAYOUT, type Layout } from './editor';
 
 /** Design reference width the layout percentages were authored against. */

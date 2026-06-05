@@ -1,4 +1,4 @@
-import { clamp01 } from '@simracing/core';
+import { clamp01 } from '@pitwall/core';
 
 export interface GaugeProps {
   /** Current value, expressed in the same units as `min`/`max`. */

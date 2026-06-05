@@ -1,5 +1,5 @@
 /* PITWALL desktop — app-shell styles. The shared design tokens + widget/card
-   classes live in the @simracing/ui theme, imported here so they're present at
+   classes live in the @pitwall/ui theme, imported here so they're present at
    first paint (Vite dedupes the same import made by the ui lib's index). */
 @import '../../../libs/ui/src/pitwall/theme.css';
 

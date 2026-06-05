@@ -11,8 +11,8 @@ import {
   DeltaWidget,
   fmtTime,
   useTelemetry,
-} from '@simracing/ui';
-import type { SessionType, SimSource } from '@simracing/telemetry';
+} from '@pitwall/ui';
+import type { SessionType, SimSource } from '@pitwall/telemetry';
 import { useTelemetryStore } from '../store/telemetry';
 
 export interface Sim {

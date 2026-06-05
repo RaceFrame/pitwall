@@ -3,7 +3,7 @@
 
    This is the prototype's live-data source: one simulator drives every
    widget. It produces a rich, design-specific snapshot ({@link SimState})
-   that is a superset of the canonical `@simracing/telemetry` TelemetryFrame.
+   that is a superset of the canonical `@pitwall/telemetry` TelemetryFrame.
 
    Wiring this to the real Rust feed (Tauri "telemetry" events → SimState)
    is a follow-up; for UI development and the browser fallback the simulator
