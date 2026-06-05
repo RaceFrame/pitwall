@@ -1,0 +1,305 @@
+/* ============================================================
+   PITWALL — app shell: navigation, state, screen routing.
+   (The design's Tweaks panel was design-tool chrome; accent + density
+   are kept here as real app state with sensible defaults.)
+   ============================================================ */
+import { useCallback, useEffect, useState, type CSSProperties } from 'react';
+import { invoke } from '@tauri-apps/api/core';
+import { listen, emit } from '@tauri-apps/api/event';
+import { Icon, WIDGET_CATALOG, type IconName } from '@simracing/ui';
+import { Dashboard, Library, Settings, SIMS } from './screens';
+import { LayoutEditor, Profiles, LiveOverlay, DEFAULT_LAYOUT, type Layout } from './editor';
+import { useTelemetryStore } from '../store/telemetry';
+
+type ScreenId = 'dashboard' | 'library' | 'editor' | 'profiles' | 'settings';
+
+/** Are we running inside the Tauri webview (vs a plain browser)? */
+const isTauri = () =>
+  typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+
+/** Human label for the source actually streaming into the store. */
+const SOURCE_LABEL: Record<string, string> = {
+  iracing: 'iRacing',
+  acc: 'Assetto Corsa Competizione',
+  mock: 'Mock (demo data)',
+};
+
+const NAV: { id: ScreenId; label: string; icon: IconName; badge?: string }[] = [
+  { id: 'dashboard', label: 'Dashboard', icon: 'dash' },
+  { id: 'library', label: 'Widget Library', icon: 'grid', badge: String(WIDGET_CATALOG.length) },
+  { id: 'editor', label: 'Layout Editor', icon: 'layout' },
+  { id: 'profiles', label: 'Profiles', icon: 'profile' },
+  { id: 'settings', label: 'Settings', icon: 'settings' },
+];
+
+const ACCENT = '#00e5ff';
+const DENSITY = 'regular';
+
+export function App() {
+  const [screen, setScreen] = useState<ScreenId>('dashboard');
+  const [live, setLive] = useState(false);
+  const [simPop, setSimPop] = useState(false);
+  const [layout, setLayout] = useState<Layout>(DEFAULT_LAYOUT);
+  const [active, setActive] = useState<string[]>(WIDGET_CATALOG.filter((w) => w.id !== 'relative').map((w) => w.id));
+  // The transparent overlay window is open (Tauri only).
+  const [armed, setArmed] = useState(false);
+
+  // The selected sim *is* the telemetry source — picking one in the switcher
+  // calls `setSource`, which restarts the engine on that source (see the bridge
+  // in app/app.tsx). No more decorative-only selection.
+  const source = useTelemetryStore((s) => s.source);
+  const setSource = useTelemetryStore((s) => s.setSource);
+  const sim = SIMS.find((s) => s.id === source) || SIMS[0];
+
+  // Real connection state, straight from the telemetry store: `connected`
+  // flips true once frames actually arrive, and `activeSource` is the source
+  // the Rust engine is really streaming. A sim is "live" only if it is the
+  // source we're actually receiving — so the badges never claim a sim is
+  // connected when nothing is running.
+  const connected = useTelemetryStore((s) => s.connected);
+  const activeSource = useTelemetryStore((s) => s.session?.source ?? null);
+  const isSimLive = (id: string) => connected && activeSource === id;
+
+  useEffect(() => {
+    document.documentElement.style.setProperty('--accent', ACCENT);
+  }, []);
+
+  // Keep the armed state in sync if the overlay is closed elsewhere (F8 only
+  // toggles visibility, so this fires on open/close).
+  useEffect(() => {
+    if (!isTauri()) return;
+    let un: (() => void) | undefined;
+    listen<boolean>('overlay:state', (e) => setArmed(e.payload)).then((u) => {
+      un = u;
+    });
+    return () => un?.();
+  }, []);
+
+  const toggle = (id: string) => setActive((a) => (a.includes(id) ? a.filter((x) => x !== id) : [...a, id]));
+
+  /**
+   * "Go Live": in the Tauri app, open the real transparent overlay window
+   * (floats over the game). In a plain browser, fall back to the in-app preview.
+   */
+  const goLive = useCallback(() => {
+    if (isTauri()) {
+      const params = new URLSearchParams({
+        overlay: '1',
+        layout: JSON.stringify(layout),
+        active: active.join(','),
+      });
+      invoke('open_overlay', { url: `index.html?${params.toString()}` })
+        .then(() => setArmed(true))
+        .catch((err) => console.error('open_overlay failed', err));
+    } else {
+      setLive(true);
+    }
+  }, [layout, active]);
+
+  const exitOverlay = useCallback(() => {
+    invoke('close_overlay').catch(() => undefined);
+    setArmed(false);
+  }, []);
+
+  // While the overlay window is armed, push layout/active edits to it so changes
+  // apply live (no close/reopen). These are user-driven edits, not a 60 Hz
+  // stream, so the global event pump is fine here.
+  useEffect(() => {
+    if (!isTauri() || !armed) return;
+    emit('overlay:layout', { layout, active }).catch(() => undefined);
+  }, [layout, active, armed]);
+
+  const titles: Record<ScreenId, [string, string]> = {
+    dashboard: ['Dashboard', connected ? `Reading ${sim.name}` : `${sim.name} · waiting`],
+    library: ['Widget Library', 'Drop telemetry widgets onto your overlay'],
+    editor: ['Layout Editor', 'Position widgets exactly where you want them'],
+    profiles: ['Profiles', 'Per-car & per-track overlay setups'],
+    settings: ['Settings', 'Connections, hotkeys & preferences'],
+  };
+  const [pt, ps] = titles[screen];
+
+  return (
+    <div className={`app density-${DENSITY}`}>
+      {/* ===== titlebar ===== */}
+      <div className="titlebar">
+        <div className="tb-brand">
+          <div className="tb-logo" />
+          <span className="tb-name">
+            PIT<b>WALL</b>
+          </span>
+        </div>
+        <div className="tb-sep" />
+        <div className="tb-conn">
+          <span className={`dot ${connected ? 'live' : 'off'}`} />
+          {connected ? (
+            <>
+              Reading{' '}
+              <b style={{ color: 'var(--tx-0)', fontWeight: 600 }}>
+                &nbsp;{activeSource ? SOURCE_LABEL[activeSource] ?? activeSource : 'telemetry'}
+              </b>
+            </>
+          ) : (
+            'No sim detected'
+          )}
+        </div>
+        <div className="tb-spacer" />
+        <div className="win-ctrls" style={{ WebkitAppRegion: 'no-drag' } as CSSProperties}>
+          <button className="win-btn">
+            <Icon name="min" size={15} />
+          </button>
+          <button className="win-btn">
+            <Icon name="max" size={13} />
+          </button>
+          <button className="win-btn close">
+            <Icon name="close" size={15} />
+          </button>
+        </div>
+      </div>
+
+      {/* ===== body ===== */}
+      <div className="body">
+        {/* sidebar */}
+        <div className="sidebar">
+          <div className="side-label">Workspace</div>
+          {NAV.map((n) => (
+            <div
+              key={n.id}
+              className={`nav-item ${screen === n.id && !live ? 'active' : ''}`}
+              onClick={() => {
+                setScreen(n.id);
+                setLive(false);
+              }}
+            >
+              <Icon name={n.icon} size={19} />
+              <span>{n.label}</span>
+              {n.badge && <span className="badge">{n.badge}</span>}
+            </div>
+          ))}
+
+          <div className="side-label">Overlay</div>
+          <div className={`nav-item ${live || armed ? 'active' : ''}`} onClick={goLive}>
+            <Icon name="live" size={19} />
+            <span>Go Live</span>
+            <span className="dot live" style={{ marginLeft: 'auto' }} />
+          </div>
+
+          {/* sim switcher */}
+          <div className="sim-switch">
+            <div className="side-label" style={{ paddingLeft: 12, paddingBottom: 8 }}>Active Sim</div>
+            <div className="sim-card" onClick={() => setSimPop((v) => !v)}>
+              <div className="sim-badge" style={{ background: sim.bg, color: sim.color }}>{sim.short}</div>
+              <div className="sim-meta">
+                <div className="nm">{sim.name}</div>
+                <div className="st">
+                  {isSimLive(sim.id) ? (
+                    <>
+                      <span style={{ color: 'var(--good)' }}>●</span> connected
+                    </>
+                  ) : (
+                    '○ offline'
+                  )}
+                </div>
+              </div>
+              <Icon
+                name="chevronD"
+                size={18}
+                style={{ marginLeft: 'auto', color: 'var(--tx-2)', transform: simPop ? 'rotate(180deg)' : 'none', transition: 'transform .15s' }}
+              />
+            </div>
+          </div>
+          {simPop && (
+            <div className="sim-pop">
+              {SIMS.map((s) => (
+                <div
+                  key={s.id}
+                  className="sim-opt"
+                  onClick={() => {
+                    setSource(s.id);
+                    setSimPop(false);
+                  }}
+                >
+                  <div className="sim-badge" style={{ background: s.bg, color: s.color }}>{s.short}</div>
+                  <div className="sim-meta" style={{ flex: 1 }}>
+                    <div className="nm">{s.name}</div>
+                    <div className="st">{isSimLive(s.id) ? 'connected' : 'offline'}</div>
+                  </div>
+                  {s.id === source && <Icon name="check" size={16} style={{ color: 'var(--accent)' }} />}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* main */}
+        <div className="main">
+          <div className="topbar">
+            <div>
+              <div className="page-title">{pt}</div>
+              <div className="page-sub">{ps}</div>
+            </div>
+            <div className="topbar-actions">
+              <button className="btn ghost" style={{ padding: 9 }}>
+                <Icon name="bell" size={18} />
+              </button>
+              <button className="btn primary" onClick={goLive}>
+                <Icon name="play" size={16} fill />
+                Go Live
+              </button>
+            </div>
+          </div>
+
+          {screen === 'dashboard' && <Dashboard sim={sim} active={active} onGoLive={goLive} onEditor={() => setScreen('editor')} />}
+          {screen === 'library' && <Library active={active} onToggle={toggle} onEditor={() => setScreen('editor')} />}
+          {screen === 'editor' && <LayoutEditor layout={layout} setLayout={setLayout} active={active} onToggle={toggle} onGoLive={goLive} />}
+          {screen === 'profiles' && (
+            <Profiles
+              layout={layout}
+              active={active}
+              onApply={(p) => {
+                setLayout(p.layout);
+                setActive(p.active);
+                setSource(p.source);
+              }}
+              onEditor={() => setScreen('editor')}
+            />
+          )}
+          {screen === 'settings' && <Settings />}
+        </div>
+      </div>
+
+      {/* In-app preview (browser fallback for "Go Live"). */}
+      {live && <LiveOverlay layout={layout} active={active} onExit={() => setLive(false)} />}
+
+      {/* Real overlay is live in its own transparent window (Tauri). */}
+      {armed && (
+        <div
+          style={{
+            position: 'absolute',
+            top: 16,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 80,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 14,
+            background: 'rgba(5,8,12,0.92)',
+            border: '1px solid var(--line-2)',
+            borderRadius: 30,
+            padding: '10px 10px 10px 18px',
+            boxShadow: 'var(--shadow-pop)',
+          }}
+        >
+          <span className="dot live" />
+          <span style={{ fontSize: 13, fontWeight: 700, letterSpacing: '0.14em' }}>
+            OVERLAY <b style={{ color: 'var(--good)' }}>LIVE</b>
+          </span>
+          <span style={{ fontSize: 11.5, color: 'var(--tx-2)', fontFamily: 'var(--mono)' }}>F8 show / hide</span>
+          <button className="btn" onClick={exitOverlay} style={{ padding: '6px 12px' }}>
+            <Icon name="close" size={14} />
+            Exit overlay
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}

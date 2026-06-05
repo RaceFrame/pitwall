@@ -1,0 +1,38 @@
+[package]
+name = "app"
+version = "1.0.0"
+description = "PITWALL — simracing telemetry overlays"
+authors = ["lmourer"]
+license = ""
+repository = "https://github.com/RaceFrame/pit-wall"
+edition = "2021"
+rust-version = "1.77.2"
+
+# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+
+[lib]
+name = "app_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2.6.2", features = [] }
+
+[dependencies]
+serde_json = "1.0"
+serde = { version = "1.0", features = ["derive"] }
+log = "0.4"
+# `macos-private-api` enables transparent overlay windows on macOS.
+tauri = { version = "2.11.2", features = ["macos-private-api"] }
+tauri-plugin-log = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"] }
+async-trait = "0.1"
+thiserror = "2"
+tauri-plugin-global-shortcut = "2.3.2"
+
+# Real-sim telemetry (iRacing / ACC) is Windows-only: the underlying SDK and
+# shared-memory transports do not exist on macOS/Linux. Gating it here keeps
+# macOS builds from pulling the dependency at all.
+# default-features = false drops the optional `with_r3e` (RaceRoom) and
+# `with_truck_simulator` connectors. We only use iRacing / ACC (core, always
+# compiled), and `with_r3e` pulls in bindgen → libclang, which we don't ship.
+simetry = { version = "0.2.3", default-features = false }

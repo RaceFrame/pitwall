@@ -1,0 +1,231 @@
+/* ============================================================
+   PITWALL — shared telemetry simulator (single rAF loop) + hook.
+
+   This is the prototype's live-data source: one simulator drives every
+   widget. It produces a rich, design-specific snapshot ({@link SimState})
+   that is a superset of the canonical `@simracing/telemetry` TelemetryFrame.
+
+   Wiring this to the real Rust feed (Tauri "telemetry" events → SimState)
+   is a follow-up; for UI development and the browser fallback the simulator
+   stands alone, exactly like the design prototype.
+   ============================================================ */
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
+
+/** Rich telemetry snapshot consumed by the PITWALL widgets. */
+export interface SimState {
+  /** Seconds since the simulator started. */
+  t: number;
+  /** Current lap number. */
+  lap: number;
+  /** Position around the lap, normalised `0..1`. */
+  lapPhase: number;
+  /** Elapsed time on the current lap, seconds. */
+  lapTime: number;
+  /** Speed in km/h. */
+  speed: number;
+  /** Engine speed, rpm. */
+  rpm: number;
+  /** Selected gear (1..6). */
+  gear: number;
+  /** Throttle `0..1`. */
+  throttle: number;
+  /** Brake `0..1`. */
+  brake: number;
+  /** Steering, roughly `-1..1`. */
+  steer: number;
+  /** Tyre surface temps °C, `[FL, FR, RL, RR]`. */
+  tires: number[];
+  /** Tyre pressures (psi), `[FL, FR, RL, RR]`. */
+  tirePress: number[];
+  /** Tyre wear %, `[FL, FR, RL, RR]`. */
+  tireWear: number[];
+  /** Fuel remaining, litres. */
+  fuel: number;
+  /** Fuel burn per lap, litres. */
+  fuelPerLap: number;
+  /** Estimated laps of fuel left. */
+  lapsLeft: number;
+  /** Delta vs best lap, seconds (negative = faster). */
+  delta: number;
+  /** Last completed lap, seconds. */
+  lastLap: number;
+  /** Best lap, seconds. */
+  bestLap: number;
+  /** Track temperature °C. */
+  trackTemp: number;
+  /** Air temperature °C. */
+  airTemp: number;
+}
+
+type Subscriber = (state: SimState) => void;
+
+const Telemetry = (() => {
+  let subs: Subscriber[] = [];
+  const state: SimState = {
+    t: 0,
+    lap: 14,
+    lapPhase: 0,
+    lapTime: 0,
+    speed: 0,
+    rpm: 0,
+    gear: 3,
+    throttle: 0,
+    brake: 0,
+    steer: 0,
+    tires: [88, 91, 96, 99], // FL FR RL RR temps °C
+    tirePress: [27.2, 27.4, 26.9, 27.1],
+    tireWear: [96, 95, 92, 90],
+    fuel: 38.4,
+    fuelPerLap: 2.62,
+    lapsLeft: 21,
+    delta: -0.18,
+    lastLap: 92.842,
+    bestLap: 91.205,
+    trackTemp: 31,
+    airTemp: 22,
+  };
+
+  // corner profile around the lap (phase 0..1): 1 = full straight, 0 = tight corner
+  function speedProfile(p: number): number {
+    const corners: [number, number, number][] = [
+      [0.08, 0.05, 0.35],
+      [0.22, 0.04, 0.55],
+      [0.34, 0.06, 0.25],
+      [0.5, 0.05, 0.6],
+      [0.63, 0.04, 0.3],
+      [0.78, 0.07, 0.5],
+      [0.9, 0.04, 0.4],
+    ];
+    let s = 1;
+    for (const [c, w, depth] of corners) {
+      const d = Math.min(Math.abs(p - c), Math.abs(p - c - 1), Math.abs(p - c + 1));
+      s -= depth * Math.exp(-(d * d) / (2 * w * w));
+    }
+    return Math.max(0.12, s);
+  }
+
+  let last = performance.now();
+  function tick(now: number) {
+    let dt = (now - last) / 1000;
+    last = now;
+    if (dt > 0.1) dt = 0.016;
+    state.t += dt;
+    const prevPhase = state.lapPhase;
+    state.lapPhase = (state.lapPhase + dt / 30) % 1;
+    if (state.lapPhase < prevPhase) {
+      state.lap += 1;
+      state.lastLap = 91 + Math.random() * 2.4;
+      state.fuel = Math.max(0, state.fuel - state.fuelPerLap);
+      state.lapsLeft = Math.floor(state.fuel / state.fuelPerLap);
+    }
+    const p = state.lapPhase;
+    const sp = speedProfile(p);
+    const targetSpeed = 70 + sp * 218; // km/h
+    state.speed += (targetSpeed - state.speed) * Math.min(1, dt * 3.5);
+    // throttle / brake from speed gradient
+    const ahead = speedProfile((p + 0.012) % 1);
+    const grad = ahead - sp;
+    let thr: number;
+    let brk: number;
+    if (grad < -0.02) {
+      brk = Math.min(1, -grad * 9);
+      thr = 0;
+    } else {
+      thr = Math.min(1, 0.45 + sp * 0.6);
+      brk = 0;
+    }
+    state.throttle += (thr - state.throttle) * Math.min(1, dt * 8);
+    state.brake += (brk - state.brake) * Math.min(1, dt * 10);
+    // steering ~ inverse of speed profile with sign wobble
+    const corner = 1 - sp;
+    state.steer = corner * Math.sin(p * 28) * 0.9;
+    // gear + rpm
+    state.speed = Math.max(0, state.speed);
+    state.gear = Math.max(1, Math.min(6, Math.floor(state.speed / 48) + 1));
+    const gearSpan = 48;
+    state.rpm = 3200 + ((state.speed % gearSpan) / gearSpan) * 4600 + state.throttle * 600;
+    state.rpm = Math.min(8200, state.rpm);
+    // tires heat with load
+    const load = corner * (state.brake + state.throttle * 0.4);
+    const base = [86, 89, 94, 97];
+    for (let i = 0; i < 4; i++) {
+      const target = base[i] + load * 22 + (i % 2 === (state.steer > 0 ? 1 : 0) ? 6 : 0);
+      state.tires[i] += (target - state.tires[i]) * Math.min(1, dt * 1.2);
+    }
+    state.lapTime = p * 92.0;
+    // delta wanders
+    state.delta += (Math.sin(state.t * 0.7) * 0.25 - state.delta) * dt * 0.8 + (Math.random() - 0.5) * dt * 0.04;
+    subs.forEach((fn) => fn(state));
+    requestAnimationFrame(tick);
+  }
+
+  // Only run the loop in a browser/webview (guard SSR / test environments).
+  if (typeof requestAnimationFrame !== 'undefined') {
+    requestAnimationFrame(tick);
+  }
+
+  return {
+    subscribe(fn: Subscriber) {
+      subs.push(fn);
+      return () => {
+        subs = subs.filter((x) => x !== fn);
+      };
+    },
+    get() {
+      return state;
+    },
+  };
+})();
+
+/**
+ * Optional external telemetry source. When a {@link TelemetryProvider} supplies
+ * a `SimState`, widgets read it (the "real" feed); otherwise they fall back to
+ * the built-in simulator (used by library previews, the web app, and tests).
+ */
+const SimStateContext = createContext<SimState | null>(null);
+
+/** Feed widgets an external telemetry snapshot (e.g. mapped from the Rust feed). */
+export const TelemetryProvider = SimStateContext.Provider;
+
+/**
+ * Latest telemetry snapshot.
+ *
+ * If wrapped in a {@link TelemetryProvider}, returns the provided `SimState`
+ * (re-rendering when the provider updates). Otherwise subscribes to the
+ * built-in simulator, re-rendering at a capped `fps`.
+ */
+export function useTelemetry(fps = 18): SimState {
+  const provided = useContext(SimStateContext);
+  const controlled = provided !== null;
+  const [, force] = useState(0);
+  const lastRef = useRef(0);
+  useEffect(() => {
+    if (controlled) return;
+    return Telemetry.subscribe(() => {
+      const now = performance.now();
+      if (now - lastRef.current >= 1000 / fps) {
+        lastRef.current = now;
+        force((n) => n + 1);
+      }
+    });
+  }, [fps, controlled]);
+  return provided ?? Telemetry.get();
+}
+
+/* ---------- shared display helpers ---------- */
+
+/** Map a tyre temp °C to a cold→optimal→hot colour. */
+export const tireColor = (t: number): string => {
+  if (t < 78) return '#4aa3ff';
+  if (t < 92) return '#2ee6a0';
+  if (t < 102) return '#ffb020';
+  return '#ff3b46';
+};
+
+/** Format seconds as `m:ss.mmm`. */
+export const fmtTime = (s: number | null | undefined): string => {
+  if (s == null) return '--:--.---';
+  const m = Math.floor(s / 60);
+  const sec = s - m * 60;
+  return `${m}:${sec.toFixed(3).padStart(6, '0')}`;
+};

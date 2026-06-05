@@ -1,0 +1,151 @@
+/**
+ * Canonical telemetry contract shared between the Rust core (via Tauri events),
+ * the desktop overlay frontend, and the future web dashboard.
+ *
+ * This module is the single source of truth for the TypeScript shape of telemetry
+ * data. The Rust side serialises matching structs with serde `camelCase`, so the
+ * field names here MUST stay byte-for-byte identical to the emitted payloads.
+ */
+
+/** Identifies where a frame originated. `"mock"` is synthetic data for UI dev. */
+export type SimSource = 'iracing' | 'acc' | 'mock';
+
+/** The kind of on-track session currently running. */
+export type SessionType = 'practice' | 'qualifying' | 'race' | 'unknown';
+
+/**
+ * A fixed-length 4-tuple of corner-indexed values, ordered
+ * `[FL, FR, RL, RR]` (front-left, front-right, rear-left, rear-right).
+ */
+export type CornerValues = [number, number, number, number];
+
+/** Corner indices into a {@link CornerValues} tuple. */
+export const Corner = {
+  FrontLeft: 0,
+  FrontRight: 1,
+  RearLeft: 2,
+  RearRight: 3,
+} as const;
+
+/** Per-lap timing information for the current lap. */
+export interface LapInfo {
+  /** Current lap number (1-based). */
+  current: number;
+  /** Last completed lap time in milliseconds, or `null` if no lap finished yet. */
+  lastMs: number | null;
+  /** Best lap time in milliseconds, or `null` if no valid lap set yet. */
+  bestMs: number | null;
+  /** Elapsed time on the current lap in milliseconds. */
+  currentMs: number;
+  /**
+   * Delta versus the best lap in milliseconds.
+   * Negative = ahead/faster, positive = behind/slower. `null` if no best yet.
+   */
+  deltaMs: number | null;
+}
+
+/** Tyre state, with every reading corner-indexed as `[FL, FR, RL, RR]`. */
+export interface TyreInfo {
+  /** Tyre surface temperature in degrees Celsius. */
+  tempC: CornerValues;
+  /** Tyre pressure in kilopascals. */
+  pressureKpa: CornerValues;
+}
+
+/**
+ * A single sampled telemetry frame.
+ *
+ * Emitted by the Rust core on the `"telemetry"` Tauri event at the sim's tick
+ * rate (typically 60 Hz). All quantities are SI / metric unless noted.
+ */
+export interface TelemetryFrame {
+  /** Origin of this frame. */
+  source: SimSource;
+  /** Sample time as epoch milliseconds. */
+  timestamp: number;
+  /** Vehicle speed in metres per second. */
+  speedMs: number;
+  /** Engine speed in revolutions per minute. */
+  rpm: number;
+  /** Selected gear: `-1` = reverse, `0` = neutral, `1..n` = forward gears. */
+  gear: number;
+  /** Throttle input, normalised `0..1`. */
+  throttle: number;
+  /** Brake input, normalised `0..1`. */
+  brake: number;
+  /** Clutch input, normalised `0..1` (`1` = fully engaged/pressed). */
+  clutch: number;
+  /** Steering angle in radians; negative = left, positive = right. */
+  steeringAngle: number;
+  /** Remaining fuel in litres. */
+  fuelLiters: number;
+  /** Average fuel burned per lap in litres (for strategy / laps-remaining). */
+  fuelPerLapL: number;
+  /** Position around the lap, normalised `0..1` (0 = start/finish line). */
+  lapDistPct: number;
+  /** Lap counter and timing. */
+  lap: LapInfo;
+  /** Race position (1-based). */
+  position: number;
+  /** Tyre temperatures and pressures. */
+  tyres: TyreInfo;
+}
+
+/**
+ * Static (or slowly-changing) session metadata.
+ *
+ * Emitted by the Rust core on the `"session"` Tauri event, typically once per
+ * session and whenever the track/car/session type changes.
+ */
+export interface SessionFrame {
+  /** Origin of this frame. */
+  source: SimSource;
+  /** Human-readable track name. */
+  trackName: string;
+  /** Human-readable car name. */
+  carName: string;
+  /** Session type. */
+  sessionType: SessionType;
+  /** Total race laps, or `null` for a timed session. */
+  totalLaps: number | null;
+  /** Track surface temperature in degrees Celsius. */
+  trackTempC: number;
+  /** Ambient air temperature in degrees Celsius. */
+  airTempC: number;
+}
+
+/**
+ * Build a zeroed {@link TelemetryFrame} for the given source.
+ *
+ * Useful as an initial store value and as a safe fallback before the first real
+ * frame arrives. `timestamp` is the only non-zero numeric field; it is stamped
+ * with `Date.now()` so consumers can reason about frame age immediately.
+ */
+export function emptyFrame(source: SimSource): TelemetryFrame {
+  return {
+    source,
+    timestamp: Date.now(),
+    speedMs: 0,
+    rpm: 0,
+    gear: 0,
+    throttle: 0,
+    brake: 0,
+    clutch: 0,
+    steeringAngle: 0,
+    fuelLiters: 0,
+    fuelPerLapL: 0,
+    lapDistPct: 0,
+    lap: {
+      current: 1,
+      lastMs: null,
+      bestMs: null,
+      currentMs: 0,
+      deltaMs: null,
+    },
+    position: 0,
+    tyres: {
+      tempC: [0, 0, 0, 0],
+      pressureKpa: [0, 0, 0, 0],
+    },
+  };
+}

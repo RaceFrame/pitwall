@@ -1,0 +1,49 @@
+//! SimRacing telemetry desktop app (Tauri backend).
+//!
+//! Exposes a telemetry engine that streams [`telemetry::model::Frame`]s from a
+//! sim (iRacing / ACC on Windows) or the always-available mock source, plus a
+//! separate transparent overlay window for RaceLab-style HUDs (see [`overlay`]).
+//! F8 is a global shortcut that toggles the overlay's visibility.
+
+mod overlay;
+mod telemetry;
+
+use telemetry::engine;
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_log::Builder::default().build())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .setup(|app| {
+            // Install the telemetry engine into managed state. The frontend
+            // starts/stops streaming explicitly via `start_telemetry`.
+            engine::register(&app.handle());
+
+            // F8 toggles the overlay on/off, system-wide (works while the game
+            // is focused). Desktop only — global shortcuts don't exist on mobile.
+            #[cfg(desktop)]
+            {
+                use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+                if let Err(err) =
+                    app.global_shortcut().on_shortcut("F8", |app, _shortcut, event| {
+                        if event.state == ShortcutState::Pressed {
+                            overlay::toggle_overlay(app);
+                        }
+                    })
+                {
+                    log::warn!("failed to register F8 global shortcut: {err}");
+                }
+            }
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            engine::start_telemetry,
+            engine::subscribe_telemetry,
+            engine::stop_telemetry,
+            overlay::open_overlay,
+            overlay::close_overlay,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running tauri application");
+}

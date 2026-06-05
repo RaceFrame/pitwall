@@ -1,0 +1,370 @@
+/* ============================================================
+   PITWALL — SIMS data, Dashboard, Widget Library, Settings.
+   ============================================================ */
+import { useState, type ReactNode } from 'react';
+import {
+  Icon,
+  WIDGET_CATALOG,
+  InputsWidget,
+  TiresWidget,
+  TrackMapWidget,
+  DeltaWidget,
+  fmtTime,
+  useTelemetry,
+} from '@simracing/ui';
+import type { SessionType, SimSource } from '@simracing/telemetry';
+import { useTelemetryStore } from '../store/telemetry';
+
+export interface Sim {
+  /** Telemetry source id — must be a real {@link SimSource} the engine streams. */
+  id: SimSource;
+  name: string;
+  short: string;
+  color: string;
+  bg: string;
+}
+
+// Only sources the engine can actually read: iRacing + ACC (real, Windows) and
+// the always-available mock. (Le Mans Ultimate isn't supported by `simetry`, so
+// it's intentionally absent — it could never connect.) All session details
+// (car / track / connection) now come live from the telemetry store.
+export const SIMS: Sim[] = [
+  { id: 'iracing', name: 'iRacing', short: 'iR', color: '#1f74d6', bg: 'rgba(31,116,214,0.16)' },
+  { id: 'acc', name: 'Assetto Corsa Comp.', short: 'ACC', color: '#d8323d', bg: 'rgba(216,50,61,0.16)' },
+  { id: 'mock', name: 'Demo (mock data)', short: 'DEMO', color: '#00e5ff', bg: 'rgba(0,229,255,0.14)' },
+];
+
+/** Display label for a session type. */
+const SESSION_TYPE_LABEL: Record<SessionType, string> = {
+  practice: 'Practice',
+  qualifying: 'Qualifying',
+  race: 'Race',
+  unknown: 'Session',
+};
+
+function StatTile({ label, value, unit, color, sub }: { label: string; value: ReactNode; unit?: ReactNode; color?: string; sub?: ReactNode }) {
+  return (
+    <div className="card" style={{ padding: 16 }}>
+      <div style={{ fontSize: 11, letterSpacing: '0.12em', color: 'var(--tx-2)', fontWeight: 700, textTransform: 'uppercase' }}>{label}</div>
+      <div style={{ display: 'flex', alignItems: 'baseline', gap: 4, marginTop: 8 }}>
+        <span className="kpi" style={{ fontSize: 30, color: color || 'var(--tx-0)' }}>{value}</span>
+        {unit && <span style={{ fontSize: 14, color: 'var(--tx-2)' }}>{unit}</span>}
+      </div>
+      {sub && <div style={{ fontSize: 12, color: 'var(--tx-2)', marginTop: 4 }}>{sub}</div>}
+    </div>
+  );
+}
+
+export { StatTile };
+
+export function Toggle({ on, onClick }: { on: boolean; onClick?: () => void }) {
+  return (
+    <button
+      onClick={onClick}
+      style={{ width: 38, height: 22, borderRadius: 20, padding: 2, background: on ? 'var(--accent)' : 'var(--bg-4)', transition: 'background .15s', flex: '0 0 38px' }}
+    >
+      <div style={{ width: 18, height: 18, borderRadius: '50%', background: on ? '#04141a' : 'var(--tx-2)', transform: on ? 'translateX(16px)' : 'none', transition: 'transform .15s' }} />
+    </button>
+  );
+}
+
+export function SectionHead({ title, sub, action, onAction }: { title: string; sub?: ReactNode; action?: ReactNode; onAction?: () => void }) {
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', padding: '16px 16px 14px' }}>
+      <div style={{ minWidth: 0 }}>
+        <div style={{ fontSize: 15, fontWeight: 700, whiteSpace: 'nowrap' }}>{title}</div>
+        {sub && <div style={{ fontSize: 12, color: 'var(--tx-2)', marginTop: 2, whiteSpace: 'nowrap' }}>{sub}</div>}
+      </div>
+      {action && (
+        <button className="btn ghost" style={{ marginLeft: 'auto', padding: '6px 12px' }} onClick={onAction}>
+          {action}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function MiniStat({ label, value, sub, accent }: { label: string; value: ReactNode; sub?: ReactNode; accent?: boolean }) {
+  return (
+    <div style={{ background: 'var(--bg-2)', padding: '16px 18px', display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+      <div style={{ fontSize: 10.5, letterSpacing: '0.12em', color: 'var(--tx-2)', fontWeight: 700 }}>{label.toUpperCase()}</div>
+      <div className="mono" style={{ fontSize: 19, fontWeight: 700, marginTop: 4, color: accent ? 'var(--accent)' : 'var(--tx-0)' }}>
+        {value}
+        {sub && <span style={{ fontSize: 12, color: 'var(--tx-2)', fontWeight: 400 }}> {sub}</span>}
+      </div>
+    </div>
+  );
+}
+
+/* tiny static scene for the dashboard preview */
+export function MiniScene() {
+  return (
+    <div style={{ position: 'absolute', inset: 0, fontSize: 6, transform: 'scale(1)', pointerEvents: 'none' }}>
+      <div style={{ position: 'absolute', left: '4%', bottom: '6%', width: '30%', transform: 'scale(0.62)', transformOrigin: 'bottom left' }}>
+        <InputsWidget compact />
+      </div>
+      <div style={{ position: 'absolute', right: '4%', top: '8%', width: '26%', transform: 'scale(0.62)', transformOrigin: 'top right' }}>
+        <TiresWidget />
+      </div>
+      <div style={{ position: 'absolute', right: '4%', bottom: '6%', width: '30%', transform: 'scale(0.62)', transformOrigin: 'bottom right' }}>
+        <TrackMapWidget />
+      </div>
+      <div style={{ position: 'absolute', left: '4%', top: '8%', width: '22%', transform: 'scale(0.62)', transformOrigin: 'top left' }}>
+        <DeltaWidget />
+      </div>
+    </div>
+  );
+}
+
+/* =================== DASHBOARD =================== */
+export function Dashboard({ sim, active, onGoLive, onEditor }: { sim: Sim; active: string[]; onGoLive: () => void; onEditor: () => void }) {
+  const tel = useTelemetry(3);
+  // Live session + connection state, straight from the store.
+  const connected = useTelemetryStore((s) => s.connected);
+  const session = useTelemetryStore((s) => s.session);
+  const position = useTelemetryStore((s) => s.frame.position);
+  const totalLaps = session?.totalLaps ?? null;
+  return (
+    <div className="scroll page-anim">
+      {/* session hero */}
+      <div className="card stagger" style={{ padding: 0, overflow: 'hidden', marginBottom: 22, animationDelay: '0s' }}>
+        <div style={{ display: 'flex', alignItems: 'stretch', minHeight: 168 }}>
+          <div style={{ flex: 1, padding: 26, display: 'flex', flexDirection: 'column' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
+              <span className={`dot ${connected ? 'live' : 'off'}`} />
+              <span style={{ fontSize: 12, letterSpacing: '0.16em', color: connected ? 'var(--good)' : 'var(--tx-2)', fontWeight: 700 }}>
+                {connected ? 'SESSION CONNECTED' : 'NO SIGNAL'}
+              </span>
+              {session && <span className="chip" style={{ marginLeft: 4 }}>{SESSION_TYPE_LABEL[session.sessionType]}</span>}
+            </div>
+            <div style={{ fontSize: 30, fontWeight: 700, letterSpacing: '-0.01em' }}>{session?.carName ?? 'No car'}</div>
+            <div style={{ fontSize: 16, color: 'var(--tx-1)', marginTop: 4 }}>
+              {session?.trackName ?? 'Waiting for telemetry'} · <span style={{ color: 'var(--tx-2)' }}>{sim.name}</span>
+            </div>
+            <div style={{ marginTop: 'auto', display: 'flex', gap: 10, paddingTop: 20 }}>
+              <button className="btn primary" onClick={onGoLive}>
+                <Icon name="play" size={16} fill />
+                Arm overlay
+              </button>
+              <button className="btn" onClick={onEditor}>
+                <Icon name="layout" size={16} />
+                Edit layout
+              </button>
+            </div>
+          </div>
+          <div style={{ width: 320, flex: '0 0 320px', borderLeft: '1px solid var(--line)', background: 'rgba(0,0,0,0.25)', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1 }}>
+            <MiniStat label="Best lap" value={fmtTime(tel.bestLap)} accent />
+            <MiniStat label="Last lap" value={fmtTime(tel.lastLap)} />
+            <MiniStat label="Position" value={connected ? `P${position}` : '—'} />
+            <MiniStat label="Lap" value={connected ? `${tel.lap}` : '—'} sub={connected && totalLaps ? `of ${totalLaps}` : undefined} />
+          </div>
+        </div>
+      </div>
+
+      {/* KPI row */}
+      <div className="grid stagger" style={{ gridTemplateColumns: 'repeat(4,1fr)', marginBottom: 22 }}>
+        <div style={{ animationDelay: '.04s' }}>
+          <StatTile label="Fuel" value={tel.fuel.toFixed(1)} unit="L" sub={`${tel.lapsLeft} laps remaining`} color={tel.lapsLeft < 8 ? 'var(--warn)' : 'var(--tx-0)'} />
+        </div>
+        <div style={{ animationDelay: '.08s' }}>
+          <StatTile label="Front temp" value={Math.round((tel.tires[0] + tel.tires[1]) / 2)} unit="°C" sub="Front axle avg" color="var(--good)" />
+        </div>
+        <div style={{ animationDelay: '.12s' }}>
+          <StatTile label="Delta" value={(tel.delta < 0 ? '−' : '+') + Math.abs(tel.delta).toFixed(2)} unit="s" sub="vs best lap" color={tel.delta < 0 ? 'var(--good)' : 'var(--bad)'} />
+        </div>
+        <div style={{ animationDelay: '.16s' }}>
+          <StatTile label="Track / Air" value={`${tel.trackTemp}°`} unit={`/ ${tel.airTemp}°`} sub="Track / ambient" />
+        </div>
+      </div>
+
+      {/* layout preview + active widgets */}
+      <div className="grid" style={{ gridTemplateColumns: '1.5fr 1fr', gap: 22 }}>
+        <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+          <SectionHead title="Active overlay" sub={session ? `${session.carName} · ${session.trackName}` : 'No active session'} action="Edit" onAction={onEditor} />
+          <div
+            onClick={onGoLive}
+            style={{
+              cursor: 'pointer',
+              position: 'relative',
+              aspectRatio: '16/9',
+              background: 'radial-gradient(120% 90% at 50% 0%, #14202b, #06080c 70%)',
+              margin: 16,
+              marginTop: 0,
+              borderRadius: 10,
+              border: '1px solid var(--line)',
+              overflow: 'hidden',
+            }}
+          >
+            <MiniScene />
+            <div
+              style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', opacity: 0, transition: 'opacity .2s', background: 'rgba(0,0,0,0.35)' }}
+              onMouseEnter={(e) => (e.currentTarget.style.opacity = '1')}
+              onMouseLeave={(e) => (e.currentTarget.style.opacity = '0')}
+            >
+              <span className="btn primary">
+                <Icon name="play" size={16} fill />
+                Preview live
+              </span>
+            </div>
+          </div>
+        </div>
+        <div className="card" style={{ padding: 0 }}>
+          <SectionHead title="Widgets on screen" sub={`${active.length} active`} />
+          <div style={{ padding: '4px 16px 16px' }}>
+            {WIDGET_CATALOG.map((w) => {
+              const on = active.includes(w.id);
+              return (
+                <div key={w.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 0', borderBottom: '1px solid var(--line)', opacity: on ? 1 : 0.5 }}>
+                  <div style={{ width: 32, height: 32, borderRadius: 8, background: 'var(--bg-3)', display: 'grid', placeItems: 'center', color: on ? 'var(--accent)' : 'var(--tx-2)' }}>
+                    <Icon name={w.icon} size={17} />
+                  </div>
+                  <div style={{ flex: 1 }}>
+                    <div style={{ fontSize: 13.5, fontWeight: 600 }}>{w.name}</div>
+                    <div style={{ fontSize: 11, color: 'var(--tx-2)' }}>{on ? w.cat : 'Hidden'}</div>
+                  </div>
+                  <Toggle on={on} />
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* =================== WIDGET LIBRARY =================== */
+export function Library({ active, onToggle }: { active: string[]; onToggle: (id: string) => void; onEditor?: () => void }) {
+  const [q, setQ] = useState('');
+  const [cat, setCat] = useState('All');
+  const cats = ['All', 'Driving', 'Car', 'Track', 'Timing', 'Strategy'];
+  const list = WIDGET_CATALOG.filter(
+    (w) =>
+      (cat === 'All' || w.cat === cat) &&
+      (w.name.toLowerCase().includes(q.toLowerCase()) || w.desc.toLowerCase().includes(q.toLowerCase())),
+  );
+  return (
+    <div className="scroll page-anim">
+      <div style={{ display: 'flex', gap: 12, marginBottom: 20, alignItems: 'center' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 9, background: 'var(--bg-2)', border: '1px solid var(--line)', borderRadius: 10, padding: '9px 14px', flex: 1, maxWidth: 360 }}>
+          <Icon name="search" size={17} style={{ color: 'var(--tx-2)' }} />
+          <input
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder={`Search ${WIDGET_CATALOG.length} widgets…`}
+            style={{ background: 'none', border: 'none', outline: 'none', color: 'var(--tx-0)', fontSize: 14, fontFamily: 'var(--sans)', width: '100%' }}
+          />
+        </div>
+        <div style={{ display: 'flex', gap: 6, marginLeft: 'auto' }}>
+          {cats.map((c) => (
+            <button
+              key={c}
+              onClick={() => setCat(c)}
+              className="chip"
+              style={{ cursor: 'pointer', background: cat === c ? 'var(--accent)' : 'var(--bg-3)', color: cat === c ? '#04141a' : 'var(--tx-1)', borderColor: cat === c ? 'transparent' : 'var(--line)', fontWeight: cat === c ? 700 : 400 }}
+            >
+              {c}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="grid stagger" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(330px, 1fr))' }}>
+        {list.map((w, i) => {
+          const on = active.includes(w.id);
+          const Comp = w.Comp;
+          return (
+            <div key={w.id} className="card inter" style={{ padding: 0, overflow: 'hidden', animationDelay: `${i * 0.04}s` }}>
+              <div style={{ background: 'radial-gradient(100% 100% at 50% 0%, #131d27, #0a0d12)', padding: 18, display: 'grid', placeItems: 'center', minHeight: 184 }}>
+                <div style={{ width: w.id === 'relative' ? 280 : 248 }}>
+                  <Comp />
+                </div>
+              </div>
+              <div style={{ padding: 16, borderTop: '1px solid var(--line)' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <div style={{ width: 30, height: 30, borderRadius: 7, background: 'var(--bg-3)', display: 'grid', placeItems: 'center', color: 'var(--accent)' }}>
+                    <Icon name={w.icon} size={16} />
+                  </div>
+                  <div style={{ fontSize: 15, fontWeight: 700, whiteSpace: 'nowrap' }}>{w.name}</div>
+                  {w.popular && (
+                    <span className="chip" style={{ marginLeft: 'auto', color: 'var(--accent)', borderColor: 'var(--accent-dim)' }}>
+                      Popular
+                    </span>
+                  )}
+                </div>
+                <div style={{ fontSize: 12.5, color: 'var(--tx-1)', marginTop: 10, lineHeight: 1.5, minHeight: 38 }}>{w.desc}</div>
+                <button onClick={() => onToggle(w.id)} className={`btn ${on ? '' : 'primary'}`} style={{ width: '100%', marginTop: 12, justifyContent: 'center' }}>
+                  {on ? (
+                    <>
+                      <Icon name="check" size={16} />
+                      On overlay
+                    </>
+                  ) : (
+                    <>
+                      <Icon name="plus" size={16} />
+                      Add to layout
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/* =================== SETTINGS =================== */
+export function Settings() {
+  const [opts, setOpts] = useState<Record<string, boolean>>({ launch: true, hotkeys: true, hardware: false, autohide: true, savetel: true });
+  const flip = (k: string) => setOpts((o) => ({ ...o, [k]: !o[k] }));
+  // Real connection state from the telemetry store (see App.tsx): a sim is only
+  // "Linked" if it is the source actually streaming frames right now.
+  const connected = useTelemetryStore((s) => s.connected);
+  const activeSource = useTelemetryStore((s) => s.session?.source ?? null);
+  const isSimLive = (id: string) => connected && activeSource === id;
+  const rows = [
+    { k: 'launch', t: 'Launch with Windows', d: 'Start PITWALL minimised on system boot.' },
+    { k: 'hotkeys', t: 'Global hotkeys', d: 'Toggle overlay with F8, cycle layouts with F9.' },
+    { k: 'autohide', t: 'Auto-hide in replays', d: 'Hide overlays during replay & spectator cam.' },
+    { k: 'hardware', t: 'Stream Deck integration', d: 'Bind layout actions to Stream Deck buttons.' },
+    { k: 'savetel', t: 'Record telemetry', d: 'Save MoTeC-compatible logs for every session.' },
+  ];
+  return (
+    <div className="scroll page-anim" style={{ maxWidth: 760 }}>
+      <div className="card" style={{ padding: 0, marginBottom: 22 }}>
+        <SectionHead title="Connection" sub="PITWALL reads live telemetry from your sim." />
+        <div style={{ padding: '0 16px 18px' }}>
+          {SIMS.filter((s) => s.id !== 'mock').map((s) => (
+            <div key={s.id} style={{ display: 'flex', alignItems: 'center', gap: 13, padding: '12px 0', borderTop: '1px solid var(--line)' }}>
+              <div className="sim-badge" style={{ background: s.bg, color: s.color }}>{s.short}</div>
+              <div style={{ flex: 1 }}>
+                <div style={{ fontSize: 14, fontWeight: 600 }}>{s.name}</div>
+                <div style={{ fontSize: 12, color: 'var(--tx-2)' }}>{isSimLive(s.id) ? 'API detected · reading shared memory' : 'Not running'}</div>
+              </div>
+              <span className="chip" style={{ color: isSimLive(s.id) ? 'var(--good)' : 'var(--tx-2)', borderColor: isSimLive(s.id) ? 'rgba(46,230,160,0.4)' : 'var(--line)' }}>
+                <span className={`dot ${isSimLive(s.id) ? 'live' : 'off'}`} />
+                {isSimLive(s.id) ? 'Linked' : 'Offline'}
+              </span>
+            </div>
+          ))}
+        </div>
+      </div>
+      <div className="card" style={{ padding: 0 }}>
+        <SectionHead title="Preferences" />
+        <div style={{ padding: '0 16px 18px' }}>
+          {rows.map((r) => (
+            <div key={r.k} style={{ display: 'flex', alignItems: 'center', gap: 16, padding: '14px 0', borderTop: '1px solid var(--line)' }}>
+              <div style={{ flex: 1 }}>
+                <div style={{ fontSize: 14, fontWeight: 600 }}>{r.t}</div>
+                <div style={{ fontSize: 12.5, color: 'var(--tx-2)', marginTop: 2 }}>{r.d}</div>
+              </div>
+              <Toggle on={opts[r.k]} onClick={() => flip(r.k)} />
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,7 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "installCommand": "npm ci",
+  "buildCommand": "npx nx build landing",
+  "outputDirectory": "dist/apps/landing",
+  "ignoreCommand": "npx nx-ignore landing"
+}

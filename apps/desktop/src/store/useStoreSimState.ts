@@ -1,0 +1,72 @@
+/**
+ * Adapts the canonical telemetry store ({@link TelemetryFrame} +
+ * {@link SessionFrame}) into the rich `SimState` shape the PITWALL widgets
+ * consume, and exposes it as a fps-capped React value.
+ *
+ * This is the bridge between the "real" feed (Rust core → Tauri events → store,
+ * or the browser mock → store) and the design's widget layer.
+ */
+import { useEffect, useRef, useState } from 'react';
+import type { SimState } from '@simracing/ui';
+import type { SessionFrame, TelemetryFrame } from '@simracing/telemetry';
+import { useTelemetryStore, type TelemetryState } from './telemetry';
+
+const KPA_TO_PSI = 0.1450377;
+/** Steering lock used to normalise radians into the widget's -1..1 range. */
+const STEER_LOCK_RAD = Math.PI / 2;
+/** Fallback per-lap burn when the sim doesn't report one (e.g. iRacing early). */
+const FALLBACK_FUEL_PER_LAP = 2.6;
+
+const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
+
+/** Map a canonical telemetry frame (+ session) onto the widgets' `SimState`. */
+export function toSimState(f: TelemetryFrame, s: SessionFrame | null): SimState {
+  const fuelPerLap = f.fuelPerLapL > 0 ? f.fuelPerLapL : FALLBACK_FUEL_PER_LAP;
+  return {
+    t: f.timestamp / 1000,
+    lap: f.lap.current,
+    lapPhase: clamp(f.lapDistPct, 0, 1),
+    lapTime: f.lap.currentMs / 1000,
+    speed: f.speedMs * 3.6,
+    rpm: f.rpm,
+    gear: f.gear,
+    throttle: f.throttle,
+    brake: f.brake,
+    steer: clamp(f.steeringAngle / STEER_LOCK_RAD, -1, 1),
+    tires: [...f.tyres.tempC],
+    tirePress: f.tyres.pressureKpa.map((kpa) => kpa * KPA_TO_PSI),
+    // Wear isn't in the contract yet; widgets don't render it, so default full.
+    tireWear: [100, 100, 100, 100],
+    fuel: f.fuelLiters,
+    fuelPerLap,
+    lapsLeft: fuelPerLap > 0 ? Math.floor(f.fuelLiters / fuelPerLap) : 0,
+    delta: (f.lap.deltaMs ?? 0) / 1000,
+    lastLap: (f.lap.lastMs ?? 0) / 1000,
+    bestLap: (f.lap.bestMs ?? 0) / 1000,
+    trackTemp: Math.round(s?.trackTempC ?? 0),
+    airTemp: Math.round(s?.airTempC ?? 0),
+  };
+}
+
+/**
+ * Subscribe to the telemetry store and return a `SimState` updated at most
+ * `fps` times per second (the store ticks at ~60 Hz; widgets don't need that).
+ */
+export function useStoreSimState(fps = 30): SimState {
+  const [state, setState] = useState<SimState>(() => {
+    const s = useTelemetryStore.getState();
+    return toSimState(s.frame, s.session);
+  });
+  const lastRef = useRef(0);
+  useEffect(() => {
+    const intervalMs = 1000 / fps;
+    return useTelemetryStore.subscribe((s: TelemetryState) => {
+      const now = performance.now();
+      if (now - lastRef.current >= intervalMs) {
+        lastRef.current = now;
+        setState(toSimState(s.frame, s.session));
+      }
+    });
+  }, [fps]);
+  return state;
+}

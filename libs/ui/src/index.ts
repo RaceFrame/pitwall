@@ -1,0 +1,40 @@
+/* Cockpit design system — load the shared tokens & classes as a side effect
+   so any app importing @simracing/ui gets the PITWALL theme. */
+import './pitwall/theme.css';
+
+/* ---- PITWALL design (cockpit HUD widgets + chrome) ---- */
+export { Icon, ICONS } from './pitwall/icons';
+export type { IconName, IconProps } from './pitwall/icons';
+
+export { WidgetFrame } from './pitwall/WidgetFrame';
+export type { WidgetFrameProps } from './pitwall/WidgetFrame';
+
+export { useTelemetry, TelemetryProvider, tireColor, fmtTime } from './pitwall/telemetry';
+export type { SimState } from './pitwall/telemetry';
+
+export {
+  InputsWidget,
+  TiresWidget,
+  TrackMapWidget,
+  DeltaWidget,
+  FuelWidget,
+  RelativeWidget,
+  WIDGET_CATALOG,
+} from './pitwall/widgets';
+export type { WidgetCatalogEntry } from './pitwall/widgets';
+
+/* ---- generic presentational primitives (also used by the web dashboard) ---- */
+export { Widget } from './lib/Widget';
+export type { WidgetProps } from './lib/Widget';
+
+export { Gauge } from './lib/Gauge';
+export type { GaugeProps } from './lib/Gauge';
+
+export { BarMeter } from './lib/BarMeter';
+export type { BarMeterProps } from './lib/BarMeter';
+
+export { ValueReadout } from './lib/ValueReadout';
+export type { ValueReadoutProps } from './lib/ValueReadout';
+
+export { TyreTempGrid } from './lib/TyreTempGrid';
+export type { TyreTempGridProps } from './lib/TyreTempGrid';
