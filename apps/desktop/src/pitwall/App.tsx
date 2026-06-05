@@ -10,6 +10,7 @@ import { Icon, WIDGET_CATALOG, type IconName } from '@pitwall/ui';
 import { Dashboard, Library, Settings, SIMS } from './screens';
 import { LayoutEditor, Profiles, LiveOverlay, DEFAULT_LAYOUT, type Layout } from './editor';
 import { useTelemetryStore } from '../store/telemetry';
+import { loadOverlayPrefs, saveOverlayPrefs } from '../store/overlayPrefs';
 
 type ScreenId = 'dashboard' | 'library' | 'editor' | 'profiles' | 'settings';
 
@@ -39,8 +40,14 @@ export function App() {
   const [screen, setScreen] = useState<ScreenId>('dashboard');
   const [live, setLive] = useState(false);
   const [simPop, setSimPop] = useState(false);
-  const [layout, setLayout] = useState<Layout>(DEFAULT_LAYOUT);
-  const [active, setActive] = useState<string[]>(WIDGET_CATALOG.filter((w) => w.id !== 'relative').map((w) => w.id));
+  // Overlay prefs persist across restarts (RaceLab-style: everything starts
+  // disabled; the user enables only what they want, once).
+  const [layout, setLayout] = useState<Layout>(() => loadOverlayPrefs().layout ?? DEFAULT_LAYOUT);
+  const [active, setActive] = useState<string[]>(() => {
+    // Drop ids that no longer exist in the catalog (e.g. retired widgets).
+    const known = new Set(WIDGET_CATALOG.map((w) => w.id));
+    return (loadOverlayPrefs().active ?? []).filter((id) => known.has(id));
+  });
   // The transparent overlay window is open (Tauri only).
   const [armed, setArmed] = useState(false);
 
@@ -76,6 +83,11 @@ export function App() {
   }, []);
 
   const toggle = (id: string) => setActive((a) => (a.includes(id) ? a.filter((x) => x !== id) : [...a, id]));
+
+  // Persist the overlay setup so a restart restores it as-is.
+  useEffect(() => {
+    saveOverlayPrefs({ layout, active });
+  }, [layout, active]);
 
   /**
    * "Go Live": in the Tauri app, open the real transparent overlay window

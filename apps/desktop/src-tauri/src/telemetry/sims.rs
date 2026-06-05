@@ -270,22 +270,20 @@ mod imp {
             let physics = &state.physics;
             let graphics = &state.graphics;
 
-            // ACC steering is normalized -1..1 (left..right). Scale to a
-            // representative lock of ~0.45 rad to match the radian contract,
-            // keeping positive = right.
-            let steering_angle = physics.steer_angle as f64 * 0.45;
+            // ACC steering is normalized -1..1 (left..right) of full lock; the
+            // shared memory doesn't expose the per-car rotation. Map to real
+            // wheel radians like iRacing using a representative GT3 lock of
+            // ~640° lock-to-lock (±320°), keeping positive = right.
+            const ACC_HALF_LOCK_RAD: f64 = 320.0 * std::f64::consts::PI / 180.0;
+            let steering_angle = physics.steer_angle as f64 * ACC_HALF_LOCK_RAD;
 
             let last_ms = acc_opt_ms(graphics.lap_timing.last.millis);
             let best_ms = acc_opt_ms(graphics.lap_timing.best.millis);
             let current_ms = graphics.lap_timing.current.millis.max(0) as f64;
-            let delta_ms = best_ms.map(|_| {
-                let mag = graphics.lap_timing.delta_lap.millis.max(0) as f64;
-                if graphics.is_delta_positive {
-                    mag
-                } else {
-                    -mag
-                }
-            });
+            // `iDeltaLapTime` is already signed (positive = slower than best),
+            // so pass it through as-is — don't re-derive the sign from
+            // `is_delta_positive`, which doesn't reliably track it.
+            let delta_ms = best_ms.map(|_| graphics.lap_timing.delta_lap.millis as f64);
 
             let tyres = Tyres {
                 temp_c: [

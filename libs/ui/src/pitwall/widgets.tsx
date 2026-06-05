@@ -382,7 +382,8 @@ export interface WidgetCatalogEntry {
 export const WIDGET_CATALOG: WidgetCatalogEntry[] = [
   { id: 'inputs', name: 'Pedal Inputs', icon: 'inputs', cat: 'Driving', desc: 'Throttle, brake & steering trace with live percentages.', Comp: InputsWidget, w: 248, popular: true },
   { id: 'tires', name: 'Tyre Temps', icon: 'tire', cat: 'Car', desc: 'Per-corner surface temp, pressure & wear, colour-coded.', Comp: TiresWidget, w: 248, popular: true },
-  { id: 'map', name: 'Track Map', icon: 'map', cat: 'Track', desc: 'Live position, rivals & sector splits on the circuit.', Comp: TrackMapWidget, w: 248, popular: true },
+  // TODO: re-enable the Track Map once the live position rendering works properly.
+  // { id: 'map', name: 'Track Map', icon: 'map', cat: 'Track', desc: 'Live position, rivals & sector splits on the circuit.', Comp: TrackMapWidget, w: 248, popular: true },
   { id: 'delta', name: 'Lap Delta', icon: 'delta', cat: 'Timing', desc: 'Gain/loss vs your best lap, updated continuously.', Comp: DeltaWidget, w: 248, popular: true },
   { id: 'fuel', name: 'Fuel Calc', icon: 'fuel', cat: 'Strategy', desc: 'Tank level, per-lap burn & laps-to-finish margin.', Comp: FuelWidget, w: 248, popular: true },
   { id: 'relative', name: 'Relative', icon: 'grid', cat: 'Timing', desc: 'Cars immediately around you with live gaps.', Comp: RelativeWidget, w: 270, popular: false },

@@ -9,7 +9,6 @@
  * visibility.
  */
 import { useEffect, useRef, useState } from 'react';
-import { WIDGET_CATALOG } from '@pitwall/ui';
 import { OverlayScene, DEFAULT_LAYOUT, type Layout } from './editor';
 
 /** Design reference width the layout percentages were authored against. */
@@ -27,10 +26,10 @@ function readParams(): { layout: Layout; active: string[] } {
       layout = DEFAULT_LAYOUT;
     }
   }
-  const rawActive = sp.get('active');
-  const active = rawActive
-    ? rawActive.split(',').filter(Boolean)
-    : WIDGET_CATALOG.map((w) => w.id);
+  // An empty `active` param means "no widgets enabled" — don't fall back to
+  // the full catalog (widgets are opt-in, RaceLab-style).
+  const rawActive = sp.get('active') ?? '';
+  const active = rawActive.split(',').filter(Boolean);
   return { layout, active };
 }
 

@@ -7,7 +7,7 @@ import {
   WIDGET_CATALOG,
   InputsWidget,
   TiresWidget,
-  TrackMapWidget,
+  FuelWidget,
   DeltaWidget,
   fmtTime,
   useTelemetry,
@@ -24,14 +24,14 @@ export interface Sim {
   bg: string;
 }
 
-// Only sources the engine can actually read: iRacing + ACC (real, Windows) and
-// the always-available mock. (Le Mans Ultimate isn't supported by `simetry`, so
-// it's intentionally absent — it could never connect.) All session details
+// Only sources the engine can actually read: iRacing + ACC (real, Windows).
+// (Le Mans Ultimate isn't supported by `simetry`, so it's intentionally absent —
+// it could never connect. The mock source still exists for browser dev via the
+// bridge fallback, but isn't user-selectable.) All session details
 // (car / track / connection) now come live from the telemetry store.
 export const SIMS: Sim[] = [
   { id: 'iracing', name: 'iRacing', short: 'iR', color: '#1f74d6', bg: 'rgba(31,116,214,0.16)' },
   { id: 'acc', name: 'Assetto Corsa Comp.', short: 'ACC', color: '#d8323d', bg: 'rgba(216,50,61,0.16)' },
-  { id: 'mock', name: 'Demo (mock data)', short: 'DEMO', color: '#00e5ff', bg: 'rgba(0,229,255,0.14)' },
 ];
 
 /** Display label for a session type. */
@@ -107,7 +107,7 @@ export function MiniScene() {
         <TiresWidget />
       </div>
       <div style={{ position: 'absolute', right: '4%', bottom: '6%', width: '30%', transform: 'scale(0.62)', transformOrigin: 'bottom right' }}>
-        <TrackMapWidget />
+        <FuelWidget />
       </div>
       <div style={{ position: 'absolute', left: '4%', top: '8%', width: '22%', transform: 'scale(0.62)', transformOrigin: 'top left' }}>
         <DeltaWidget />
@@ -336,7 +336,7 @@ export function Settings() {
       <div className="card" style={{ padding: 0, marginBottom: 22 }}>
         <SectionHead title="Connection" sub="PITWALL reads live telemetry from your sim." />
         <div style={{ padding: '0 16px 18px' }}>
-          {SIMS.filter((s) => s.id !== 'mock').map((s) => (
+          {SIMS.map((s) => (
             <div key={s.id} style={{ display: 'flex', alignItems: 'center', gap: 13, padding: '12px 0', borderTop: '1px solid var(--line)' }}>
               <div className="sim-badge" style={{ background: s.bg, color: s.color }}>{s.short}</div>
               <div style={{ flex: 1 }}>

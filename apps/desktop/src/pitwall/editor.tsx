@@ -20,7 +20,7 @@ export const DEFAULT_LAYOUT: Layout = {
   delta: { x: 2.5, y: 5 },
   tires: { x: 80, y: 5 },
   inputs: { x: 2.5, y: 66 },
-  map: { x: 76, y: 60 },
+  // map: { x: 76, y: 60 }, // TODO: restore with the Track Map widget
   fuel: { x: 41, y: 76 },
   relative: { x: 37, y: 5 },
 };
