@@ -14,7 +14,7 @@ track map and relative.
 — or grab a specific version from the [releases page](https://github.com/RaceFrame/pitwall/releases).
 
 > **SmartScreen note:** the installer isn't code-signed (yet), so Windows may show a
-> "Windows protected your PC" screen. Click *More info* → *Run anyway*. The entire
+> "Windows protected your PC" screen. Click _More info_ → _Run anyway_. The entire
 > source code is public in this repo, so you can audit exactly what runs on your machine.
 
 Quick start: install → pick your sim in the title bar → arrange widgets in the Layout
@@ -36,16 +36,16 @@ overlay at any time, even while the sim has focus.
 
 ## Stack
 
-| Layer            | Technology                                                       |
-| ---------------- | ---------------------------------------------------------------- |
-| Monorepo         | [Nx](https://nx.dev) 22 + npm                                    |
-| Language         | TypeScript 5.9 (frontend) / Rust 2021 (desktop backend)          |
-| Frontend         | React 19 + [Vite](https://vite.dev) 8                            |
-| Desktop shell    | [Tauri](https://v2.tauri.app) 2 (Rust)                           |
-| Sim connectors   | [`simetry`](https://crates.io/crates/simetry) (iRacing / ACC)    |
-| State            | [zustand](https://zustand.docs.pmnd.rs) 5                        |
-| Styling          | PITWALL design tokens (pure CSS, `libs/ui`); Tailwind v4 in `apps/web` |
-| Tests            | [Vitest](https://vitest.dev) 4                                   |
+| Layer          | Technology                                                             |
+| -------------- | ---------------------------------------------------------------------- |
+| Monorepo       | [Nx](https://nx.dev) 22 + npm                                          |
+| Language       | TypeScript 5.9 (frontend) / Rust 2021 (desktop backend)                |
+| Frontend       | React 19 + [Vite](https://vite.dev) 8                                  |
+| Desktop shell  | [Tauri](https://v2.tauri.app) 2 (Rust)                                 |
+| Sim connectors | [`simetry`](https://crates.io/crates/simetry) (iRacing / ACC)          |
+| State          | [zustand](https://zustand.docs.pmnd.rs) 5                              |
+| Styling        | PITWALL design tokens (pure CSS, `libs/ui`); Tailwind v4 in `apps/web` |
+| Tests          | [Vitest](https://vitest.dev) 4                                         |
 
 ## Monorepo layout
 
@@ -63,8 +63,8 @@ libs/
 The libraries are imported through TypeScript path aliases configured in
 `tsconfig.base.json`:
 
-| Alias                  | Resolves to                   |
-| ---------------------- | ----------------------------- |
+| Alias                | Resolves to                   |
+| -------------------- | ----------------------------- |
 | `@pitwall/ui`        | `libs/ui/src/index.ts`        |
 | `@pitwall/core`      | `libs/core/src/index.ts`      |
 | `@pitwall/telemetry` | `libs/telemetry/src/index.ts` |
@@ -99,18 +99,6 @@ npx nx run-many -t build               # build everything
 npx nx test <project>                  # vitest for a project (core, telemetry, ui, ...)
 ```
 
-### The macOS caveat
-
-iRacing and ACC expose telemetry only on **Windows** — iRacing through its SDK
-(memory-mapped file + Win32 events) and ACC through shared memory. The `simetry`
-dependency is therefore gated to Windows in `Cargo.toml`, and the real-sim source code is
-compiled only on that target.
-
-On **macOS** (and Linux), the desktop app and the web dashboard run on the deterministic
-**mock telemetry source** (`generateMockFrame`), which fakes a car lapping a circuit. This
-lets you build and iterate on the entire UI on a Mac; point it at a real sim by running the
-packaged app on a Windows machine.
-
 ### Releases
 
 Releases are built by CI: pushing a tag `v*` triggers
@@ -132,5 +120,5 @@ reserved for now. If you'd like to use the code beyond that, open an issue.
 
 ---
 
-*PITWALL is a community project, not affiliated with iRacing.com Motorsport Simulations
-or Kunos Simulazioni.*
+_PITWALL is a community project, not affiliated with iRacing.com Motorsport Simulations
+or Kunos Simulazioni._
