@@ -45,7 +45,7 @@ const RELEASES_URL = `${REPO_URL}/releases/latest`;
 const TICKER = [
   'THR 087%', 'BRK 000%', 'GEAR 4', 'SPD 212 KPH', 'DELTA -0.214',
   'FUEL 42.7 L', 'LAP 12/24', 'TYRE FL 84°C', 'S2 +0.06', 'P3 → P2',
-  'F8 OVERLAY ON', 'IRACING CONNECTED', '60 FPS', 'ACC CONNECTED',
+  'F8 OVERLAY ON', 'LMU CONNECTED', 'IRACING CONNECTED', '60 FPS', 'ACC CONNECTED',
 ];
 
 const FEATURES: { icon: string; title: string; body: ReactNode }[] = [
@@ -91,21 +91,21 @@ const FEATURES: { icon: string; title: string; body: ReactNode }[] = [
   },
   {
     icon: 'flag',
-    title: 'iRacing & ACC',
+    title: 'iRacing, ACC & LMU',
     body: (
       <>
-        Native connectors for iRacing and Assetto Corsa Competizione on Windows, with a
-        built-in synthetic feed for designing layouts away from the rig.
+        Native shared-memory connectors for iRacing, Assetto Corsa Competizione and Le Mans
+        Ultimate on Windows — no third-party DLL plugins required.
       </>
     ),
   },
   {
     icon: 'github',
-    title: 'Free, source on GitHub',
+    title: 'Open-source & verifiable',
     body: (
       <>
-        No subscription, no account, no telemetry about <i>you</i>. The whole codebase is
-        public on GitHub — see exactly what runs on your machine.
+        No subscription, no account, no admin prompt. Every Windows installer is built on
+        GitHub Actions with published SHA-256 checksums and build provenance attestations.
       </>
     ),
   },
@@ -144,7 +144,7 @@ export function Landing() {
         <div className="page-anim">
           <span className="lp-eyebrow">
             <span className="dot live" />
-            FREE · IRACING + ACC
+            FREE · IRACING · ACC · LMU
           </span>
           <h1 className="lp-title">
             Your pit wall.
@@ -166,14 +166,15 @@ export function Landing() {
             </a>
           </div>
           <div className="lp-meta">
-            Windows 10/11 · free forever · <span className="k">F8</span> toggles the overlay ·{' '}
+            Windows 10/11 · no admin required · built on GitHub Actions ·{' '}
+            <span className="k">F8</span> toggles the overlay ·{' '}
             <a
               href={RELEASES_URL}
               target="_blank"
               rel="noreferrer"
               style={{ color: 'var(--accent)', textDecoration: 'none' }}
             >
-              release notes
+              releases &amp; SHA-256
             </a>
           </div>
         </div>
@@ -265,8 +266,8 @@ export function Landing() {
           <div className="card lp-step">
             <h3>Download & launch</h3>
             <p>
-              Grab the Windows build, run it, and pick your sim in the title bar. PITWALL
-              detects iRacing and ACC automatically.
+              Run the lightweight per-user installer (no admin prompt) and pick your sim in
+              the sidebar. PITWALL connects natively to iRacing, ACC and Le Mans Ultimate.
             </p>
           </div>
           <div className="card lp-step">
@@ -299,7 +300,7 @@ export function Landing() {
               Download PITWALL for Windows
             </a>
           </div>
-          <div className="lp-meta">Windows 10/11 · free · no account required</div>
+          <div className="lp-meta">Windows 10/11 · free · no admin prompt · no account required</div>
         </div>
       </section>
 
@@ -315,7 +316,7 @@ export function Landing() {
           Report a bug
         </a>
         <span className="spacer" />
-        <span className="mono">not affiliated with iRacing.com or Kunos Simulazioni</span>
+        <span className="mono">not affiliated with iRacing.com, Kunos Simulazioni or Studio 397</span>
       </footer>
     </div>
   );

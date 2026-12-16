@@ -13,6 +13,8 @@ jobs:
     runs-on: windows-latest
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@v4
 
@@ -58,10 +60,9 @@ jobs:
           releaseDraft: true
           args: --bundles nsis
 
-      # Also attach a stable-named copy so the landing page can link to
-      # .../releases/latest/download/PITWALL-setup.exe forever. The versioned
-      # asset uploaded by tauri-action stays the canonical one.
-      - name: Upload stable-named installer alias
+      # Also attach a stable-named copy and SHA-256 checksums so users (and the
+      # landing page) have a permanent download URL plus verifiable hashes.
+      - name: Upload stable-named installer alias and SHA256SUMS
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -73,3 +74,20 @@ jobs:
             -H "Content-Type: application/octet-stream" \
             --data-binary @"$SETUP" \
             "https://uploads.github.com/repos/${GITHUB_REPOSITORY}/releases/${{ steps.tauri.outputs.releaseId }}/assets?name=PITWALL-setup.exe"
+
+          HASH=$(sha256sum "$SETUP" | awk '{print $1}')
+          SETUP_NAME=$(basename "$SETUP")
+          printf '%s  %s\n%s  PITWALL-setup.exe\n' "$HASH" "$SETUP_NAME" "$HASH" > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          curl -sf -X POST \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Content-Type: text/plain" \
+            --data-binary @SHA256SUMS.txt \
+            "https://uploads.github.com/repos/${GITHUB_REPOSITORY}/releases/${{ steps.tauri.outputs.releaseId }}/assets?name=SHA256SUMS.txt"
+
+      # Cryptographically attest that the installer was built by GitHub Actions
+      # from this public repository (verifiable via `gh attestation verify`).
+      - name: Generate build provenance attestation
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: apps/desktop/src-tauri/target/release/bundle/nsis/*-setup.exe
