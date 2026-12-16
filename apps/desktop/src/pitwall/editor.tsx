@@ -22,13 +22,15 @@ const CATALOG_BY_ID: Record<string, WidgetCatalogEntry> = Object.fromEntries(
 export const DEFAULT_LAYOUT: Layout = {
   delta: { x: 42, y: 2.5, frameless: true, opacity: 0.84 },
   brake: { x: 41.5, y: 15, frameless: true, opacity: 0.84 },
+  radar: { x: 44.5, y: 54, frameless: true, opacity: 0.78 },
   inputs: { x: 39, y: 78, frameless: true, opacity: 0.84 },
-  tires: { x: 82, y: 5, frameless: true, opacity: 0.82 },
-  // map: { x: 76, y: 60 }, // TODO: restore with the Track Map widget
-  fuel: { x: 2.5, y: 74, frameless: true, opacity: 0.82 },
-  energy: { x: 82, y: 58, frameless: true, opacity: 0.82 },
-  electronics: { x: 2.5, y: 36, frameless: true, opacity: 0.82 },
-  // relative: { x: 37, y: 5 }, // TODO: restore once Relative uses live standings
+  standings: { x: 2, y: 4, frameless: true, opacity: 0.82 },
+  relative: { x: 2, y: 66, frameless: true, opacity: 0.82 },
+  map: { x: 84, y: 30, frameless: true, opacity: 0.8 },
+  tires: { x: 84, y: 4, frameless: true, opacity: 0.82 },
+  fuel: { x: 22, y: 76, frameless: true, opacity: 0.82 },
+  energy: { x: 84, y: 62, frameless: true, opacity: 0.82 },
+  electronics: { x: 2, y: 40, frameless: true, opacity: 0.82 },
 };
 const REF_W = 1920; // design width for overlay scale
 

@@ -10,12 +10,14 @@
 
 use super::layout::{LmuScoringInfo, LmuVehicleScoring, LmuVehicleTelemetry};
 
-/// One coherent snapshot of the session scoring info and the player's rows.
+/// One coherent snapshot of the session scoring info, all active vehicle scoring rows,
+/// and the local player's telemetry.
 #[derive(Clone)]
 pub struct LmuSnapshot {
     pub scoring_info: LmuScoringInfo,
     pub player_scoring: Option<LmuVehicleScoring>,
     pub player_telemetry: LmuVehicleTelemetry,
+    pub vehicles: Vec<LmuVehicleScoring>,
 }
 
 #[cfg(windows)]
@@ -119,15 +121,14 @@ mod imp {
                     let scoring_count = scoring_num_before.clamp(0, MAX_MAPPED_VEHICLES as i32) as usize;
                     let player_id = player_telemetry.m_id;
                     let mut player_scoring: Option<LmuVehicleScoring> = None;
+                    let mut vehicles: Vec<LmuVehicleScoring> = Vec::with_capacity(scoring_count);
                     for i in 0..scoring_count {
                         let off = OFF_VEH_SCORING + i * size_of::<LmuVehicleScoring>();
                         let row: LmuVehicleScoring = self.read_at(off);
-                        if row.m_is_player != 0 || row.m_id == player_id {
+                        if row.m_is_player != 0 || (player_scoring.is_none() && row.m_id == player_id) {
                             player_scoring = Some(row);
-                            if row.m_is_player != 0 {
-                                break;
-                            }
                         }
+                        vehicles.push(row);
                     }
 
                     fence(Ordering::Acquire);
@@ -151,6 +152,7 @@ mod imp {
                             scoring_info,
                             player_scoring,
                             player_telemetry,
+                            vehicles,
                         });
                     }
                 }

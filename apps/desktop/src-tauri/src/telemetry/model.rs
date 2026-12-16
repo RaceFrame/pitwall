@@ -105,6 +105,79 @@ pub struct Endurance {
     pub lap_invalidated: bool,
 }
 
+/// Normalized racing class for multiclass color-coding (LMU / iRacing / ACC).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum VehicleClass {
+    Hypercar,
+    Lmp2,
+    Gt3,
+    Gte,
+    #[default]
+    Other,
+}
+
+impl VehicleClass {
+    /// Normalize a sim class label (e.g. `"Hypercar"`, `"LMP2"`, `"LMGT3"`, `"GTE"`).
+    pub fn parse_label(raw: &str) -> Self {
+        let up = raw.trim().to_ascii_uppercase();
+        if up.contains("HYPER") || up.contains("LMH") || up.contains("LMDH") || up.contains("GTP") {
+            VehicleClass::Hypercar
+        } else if up.contains("LMP2") || up.contains("P2") {
+            VehicleClass::Lmp2
+        } else if up.contains("GT3") {
+            VehicleClass::Gt3
+        } else if up.contains("GTE") || up.contains("GTLM") {
+            VehicleClass::Gte
+        } else {
+            VehicleClass::Other
+        }
+    }
+}
+
+/// A nearby rival car projected into the player car's local horizontal frame
+/// for the 360° Proximity Radar overlay.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NearbyCar {
+    pub id: i32,
+    /// Lateral offset in metres (negative = left, positive = right).
+    pub dx: f64,
+    /// Longitudinal offset in metres (positive = ahead, negative = behind).
+    pub dz: f64,
+    /// Relative yaw angle in radians (0 = aligned with player).
+    pub rel_yaw: f64,
+    pub car_class: VehicleClass,
+}
+
+/// One car entry in the live multiclass field (Relative, Standings & Live Track Map).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StandingsCar {
+    pub id: i32,
+    /// Overall race position (1-based).
+    pub place: u32,
+    /// Position within the car's own class (1-based).
+    pub class_place: u32,
+    pub driver_name: String,
+    pub car_name: String,
+    pub car_class: VehicleClass,
+    /// Normalized track position `0..1`.
+    pub lap_dist_pct: f64,
+    pub total_laps: i32,
+    /// Gap to the overall leader in seconds (`0.0` for leader).
+    pub gap_to_leader_s: f64,
+    pub laps_behind_leader: i32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub best_lap_ms: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_lap_ms: Option<f64>,
+    pub in_pits: bool,
+    pub is_player: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub world_pos: Option<[f64; 2]>,
+}
+
 /// A single telemetry frame. Mirrors the `TelemetryFrame` TS contract.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -140,6 +213,12 @@ pub struct Frame {
     /// Horizontal world coordinates `[x, z]` in metres (used to render real track maps).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub world_pos: Option<[f64; 2]>,
+    /// Nearby rival cars within ~28m in the player's local frame (360° Proximity Radar).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub radar: Option<Vec<NearbyCar>>,
+    /// Live multiclass field for Relative, Standings & Live Track Map.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub field: Option<Vec<StandingsCar>>,
 }
 
 /// Session metadata. Mirrors the `SessionFrame` TS contract.
@@ -226,6 +305,8 @@ mod tests {
                 ..Default::default()
             }),
             world_pos: Some([120.5, -340.25]),
+            radar: None,
+            field: None,
         };
 
         let val = serde_json::to_value(&frame).expect("serialize Frame");

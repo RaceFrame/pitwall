@@ -14,11 +14,17 @@
 pub mod layout;
 pub mod reader;
 
+use std::collections::HashMap;
+
 use crate::telemetry::model::{
-    Endurance, Frame, HybridMotorState, Lap, Session, SessionType, Source, Tyres,
+    Endurance, Frame, HybridMotorState, Lap, NearbyCar, Session, SessionType, Source, StandingsCar,
+    Tyres, VehicleClass,
 };
-use layout::cstr_to_string;
+use layout::{cstr_to_string, LmuVect3, LmuVehicleTelemetry};
 use reader::LmuSnapshot;
+
+/// Maximum horizontal distance (metres) for a rival to appear on the 360° Radar.
+const RADAR_RANGE_M: f64 = 28.0;
 
 const KELVIN_OFFSET: f64 = 273.15;
 /// Fallback full steering wheel range (lock-to-lock, degrees) when LMU reports 0.
@@ -319,6 +325,8 @@ pub fn extract_frame(
         lap_invalidated: telem.m_lap_invalidated != 0,
     };
 
+    let (radar, field) = extract_multicar(snap, telem, track_len);
+
     Frame {
         source: Source::Lmu,
         timestamp: timestamp_ms,
@@ -347,7 +355,145 @@ pub fn extract_frame(
         },
         endurance: Some(endurance),
         world_pos,
+        radar,
+        field,
     }
+}
+
+#[inline]
+fn dot3(a: LmuVect3, b: LmuVect3) -> f64 {
+    a.x * b.x + a.y * b.y + a.z * b.z
+}
+
+/// Extract nearby radar cars (in the player's oriented local frame) and the
+/// sorted multiclass field from `LmuSnapshot::vehicles`.
+fn extract_multicar(
+    snap: &LmuSnapshot,
+    telem: &LmuVehicleTelemetry,
+    track_len: f64,
+) -> (Option<Vec<NearbyCar>>, Option<Vec<StandingsCar>>) {
+    if snap.vehicles.is_empty() {
+        return (None, None);
+    }
+
+    let player_id = telem.m_id;
+    let p_pos = telem.m_pos;
+    let ori = telem.m_ori;
+    // rF2/LMU local basis: ori[0] = Left (+X), ori[1] = Up (+Y), ori[2] = Back (+Z).
+    // Check that ori is non-degenerate before projecting into the car's frame.
+    let ori_valid = dot3(ori[0], ori[0]) > 0.25 && dot3(ori[2], ori[2]) > 0.25;
+
+    let mut radar: Vec<NearbyCar> = Vec::new();
+    let mut field: Vec<StandingsCar> = Vec::with_capacity(snap.vehicles.len());
+
+    for v in &snap.vehicles {
+        let vid = v.m_id;
+        let is_player = v.m_is_player != 0 || vid == player_id;
+        let class_str = cstr_to_string(&v.m_vehicle_class);
+        let car_class = VehicleClass::parse_label(&class_str);
+        let driver_name = cstr_to_string(&v.m_driver_name);
+        let car_name = cstr_to_string(&v.m_vehicle_name);
+
+        let vpos = v.m_pos;
+        let v_world = if vpos.x.is_finite() && vpos.z.is_finite() && (vpos.x != 0.0 || vpos.z != 0.0)
+        {
+            Some([vpos.x, vpos.z])
+        } else {
+            None
+        };
+
+        // Radar projection for nearby non-player cars on track
+        if !is_player && v.m_in_garage_stall == 0 && vpos.x.is_finite() && vpos.z.is_finite() {
+            let rel = LmuVect3 {
+                x: vpos.x - p_pos.x,
+                y: vpos.y - p_pos.y,
+                z: vpos.z - p_pos.z,
+            };
+            let dist_sq = rel.x * rel.x + rel.z * rel.z;
+            if dist_sq <= RADAR_RANGE_M * RADAR_RANGE_M && dist_sq > 0.01 {
+                let (dx, dz, rel_yaw) = if ori_valid {
+                    // Convert rF2 (+X left, +Z back) -> Radar (+dx right, +dz ahead)
+                    let right_m = -dot3(rel, ori[0]);
+                    let ahead_m = -dot3(rel, ori[2]);
+                    // Rival forward direction (-ori_v[2]) projected into player's local frame
+                    let v_ori = v.m_ori;
+                    let v_fwd = LmuVect3 {
+                        x: -v_ori[2].x,
+                        y: -v_ori[2].y,
+                        z: -v_ori[2].z,
+                    };
+                    let fwd_right = -dot3(v_fwd, ori[0]);
+                    let fwd_ahead = -dot3(v_fwd, ori[2]);
+                    let yaw = if fwd_right.hypot(fwd_ahead) > 0.1 {
+                        fwd_right.atan2(fwd_ahead)
+                    } else {
+                        0.0
+                    };
+                    (right_m, ahead_m, yaw)
+                } else {
+                    (rel.x, rel.z, 0.0)
+                };
+
+                radar.push(NearbyCar {
+                    id: vid,
+                    dx,
+                    dz,
+                    rel_yaw,
+                    car_class,
+                });
+            }
+        }
+
+        let lap_dist_pct = if track_len > 0.0 {
+            let d = v.m_lap_dist;
+            (d / track_len).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+
+        let gap_leader = v.m_time_behind_leader;
+        field.push(StandingsCar {
+            id: vid,
+            place: (v.m_place as u32).max(1),
+            class_place: 0,
+            driver_name: if driver_name.is_empty() {
+                format!("Car #{vid}")
+            } else {
+                driver_name
+            },
+            car_name,
+            car_class,
+            lap_dist_pct,
+            total_laps: v.m_total_laps as i32,
+            gap_to_leader_s: if gap_leader.is_finite() && gap_leader > 0.0 {
+                gap_leader
+            } else {
+                0.0
+            },
+            laps_behind_leader: v.m_laps_behind_leader.max(0),
+            best_lap_ms: opt_lap_ms(v.m_best_lap_time),
+            last_lap_ms: opt_lap_ms(v.m_last_lap_time),
+            in_pits: v.m_in_pits != 0 || v.m_in_garage_stall != 0,
+            is_player,
+            world_pos: v_world,
+        });
+    }
+
+    field.sort_by_key(|c| c.place);
+    let mut class_counters: HashMap<VehicleClass, u32> = HashMap::new();
+    for c in &mut field {
+        let entry = class_counters.entry(c.car_class).or_insert(0);
+        *entry += 1;
+        c.class_place = *entry;
+    }
+
+    radar.sort_by(|a, b| {
+        let da = a.dx * a.dx + a.dz * a.dz;
+        let db = b.dx * b.dx + b.dz * b.dz;
+        da.total_cmp(&db)
+    });
+
+    (Some(radar), Some(field))
 }
 
 #[cfg(windows)]
@@ -548,6 +694,7 @@ mod tests {
             scoring_info: scoring,
             player_scoring: Some(veh_scoring),
             player_telemetry: telem,
+            vehicles: vec![veh_scoring],
         };
 
         let session = extract_session(&snap);
@@ -608,5 +755,75 @@ mod tests {
         assert!((tracker.update(3, 90.0) - 3.5).abs() < 1e-6);
         // Lap 4 starts with 86.2 L → 3.8 L burned on lap 3.
         assert!((tracker.update(4, 86.2) - 3.8).abs() < 1e-6);
+    }
+
+    #[test]
+    fn extracts_multiclass_field_and_local_radar_vectors() {
+        let mut scoring: LmuScoringInfo = zeroed();
+        scoring.m_lap_dist = 10_000.0;
+
+        let mut player_telem: LmuVehicleTelemetry = zeroed();
+        player_telem.m_id = 1;
+        player_telem.m_pos = LmuVect3 { x: 100.0, y: 0.0, z: 200.0 };
+        // Identity rF2 orientation: ori[0]=(1,0,0) Left, ori[1]=(0,1,0) Up, ori[2]=(0,0,1) Back
+        player_telem.m_ori = [
+            LmuVect3 { x: 1.0, y: 0.0, z: 0.0 },
+            LmuVect3 { x: 0.0, y: 1.0, z: 0.0 },
+            LmuVect3 { x: 0.0, y: 0.0, z: 1.0 },
+        ];
+
+        let mut p_row: LmuVehicleScoring = zeroed();
+        p_row.m_id = 1;
+        p_row.m_is_player = 1;
+        p_row.m_place = 2;
+        p_row.m_lap_dist = 5_000.0;
+        p_row.m_pos = player_telem.m_pos;
+        write_cstr(&mut p_row.m_driver_name, "L. Mourer");
+        write_cstr(&mut p_row.m_vehicle_class, "Hypercar");
+
+        // Rival 3m to the right (-X in rF2) and 6m ahead (-Z in rF2)
+        let mut rival: LmuVehicleScoring = zeroed();
+        rival.m_id = 2;
+        rival.m_place = 1;
+        rival.m_lap_dist = 5_006.0;
+        rival.m_pos = LmuVect3 { x: 97.0, y: 0.0, z: 194.0 };
+        rival.m_ori = player_telem.m_ori;
+        write_cstr(&mut rival.m_driver_name, "A. Pier Guidi");
+        write_cstr(&mut rival.m_vehicle_class, "Hypercar");
+
+        // GT3 car further down the track (outside radar range)
+        let mut gt3: LmuVehicleScoring = zeroed();
+        gt3.m_id = 3;
+        gt3.m_place = 3;
+        gt3.m_lap_dist = 7_500.0;
+        gt3.m_pos = LmuVect3 { x: 300.0, y: 0.0, z: 500.0 };
+        write_cstr(&mut gt3.m_driver_name, "V. Rossi");
+        write_cstr(&mut gt3.m_vehicle_class, "LMGT3");
+
+        let snap = LmuSnapshot {
+            scoring_info: scoring,
+            player_scoring: Some(p_row),
+            player_telemetry: player_telem,
+            vehicles: vec![gt3, p_row, rival],
+        };
+
+        let mut tracker = FuelTracker::default();
+        let frame = extract_frame(&snap, &mut tracker, 1_000.0);
+
+        let field = frame.field.expect("field present");
+        assert_eq!(field.len(), 3);
+        assert_eq!(field[0].driver_name, "A. Pier Guidi");
+        assert_eq!(field[0].class_place, 1);
+        assert_eq!(field[1].driver_name, "L. Mourer");
+        assert_eq!(field[1].class_place, 2);
+        assert!(field[1].is_player);
+        assert_eq!(field[2].car_class, VehicleClass::Gt3);
+        assert_eq!(field[2].class_place, 1);
+
+        let radar = frame.radar.expect("radar present");
+        assert_eq!(radar.len(), 1);
+        assert_eq!(radar[0].id, 2);
+        assert!((radar[0].dx - 3.0).abs() < 1e-6); // +3m right
+        assert!((radar[0].dz - 6.0).abs() < 1e-6); // +6m ahead
     }
 }

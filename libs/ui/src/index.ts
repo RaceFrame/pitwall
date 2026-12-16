@@ -38,6 +38,7 @@ export type { SimState } from './pitwall/telemetry';
 export {
   InputsWidget,
   BrakeIndicatorWidget,
+  RadarWidget,
   TiresWidget,
   TrackMapWidget,
   DeltaWidget,
@@ -45,9 +46,19 @@ export {
   EnergyWidget,
   ElectronicsWidget,
   RelativeWidget,
+  StandingsWidget,
   WIDGET_CATALOG,
 } from './pitwall/widgets';
 export type { WidgetCatalogEntry } from './pitwall/widgets';
+
+export {
+  CLASS_META,
+  computeRelativeRows,
+  evaluateBlindSpots,
+  formatStandingsGap,
+  signedTrackDist,
+} from './pitwall/multicarUtils';
+export type { BlindSpotAlert, ClassBadgeMeta, RelativeRow } from './pitwall/multicarUtils';
 
 /* ---- generic presentational primitives (also used by the web dashboard) ---- */
 export { Widget } from './lib/Widget';

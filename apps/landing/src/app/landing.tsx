@@ -141,11 +141,12 @@ const FEATURES: { icon: string; title: string; body: ReactNode }[] = [
   },
   {
     icon: 'shield',
-    title: 'Open-source & verifiable',
+    title: '100% offline & zero account',
     body: (
       <>
-        MIT licensed, zero account, zero user tracking. Per-user installer (no admin prompt),
-        signed in-app auto-updates, published SHA-256 checksums and GitHub build provenance.
+        <b>No login, no sign-up, no email</b>, and zero telemetry sent to any server. MIT open
+        source with verifiable SHA-256 CI builds — future cloud sharing &amp; leaderboards will
+        always remain strictly <b>opt-in</b>.
       </>
     ),
   },
@@ -383,16 +384,16 @@ export function Landing() {
         <div className="page-anim">
           <span className="lp-eyebrow">
             <span className="dot live" />
-            FREE &amp; MIT · LMU · IRACING · ACC
+            FREE · 100% OFFLINE · NO ACCOUNT · LMU · IRACING · ACC
           </span>
           <h1 className="lp-title">
             Your pit wall.
             <span className="stroke">On your screen.</span>
           </h1>
           <p className="lp-sub">
-            PITWALL floats <b>live telemetry overlays</b> over your sim and records every lap
-            locally for <b>post-session analysis</b> — pedal traces, tyre temps &amp; wear,
-            LMU virtual energy &amp; hybrid, electronics, fuel strategy and lap delta.
+            PITWALL floats <b>pro esports overlays</b> over your sim and records every lap
+            locally for <b>2D Ghost Replay &amp; analysis</b> — <b>no account, no login, no email
+            required</b>. Everything stays offline on your PC.
           </p>
           <div className="lp-hero-cta">
             <a className="btn primary lg" href={RELEASES_URL} target="_blank" rel="noreferrer">
@@ -405,8 +406,8 @@ export function Landing() {
             </a>
           </div>
           <div className="lp-meta">
-            Early Access · Windows code signing pending (SignPath Foundation) ·{' '}
-            <span className="k">F8</span> toggles overlay · verify SHA-256 &amp; source on GitHub
+            No sign-up · No email · Zero tracking ·{' '}
+            <span className="k">F8</span> toggles overlay · Windows code signing in review (SignPath)
           </div>
         </div>
 
@@ -415,13 +416,13 @@ export function Landing() {
             <span className="dot live" />
             LIVE DEMO — REAL WIDGETS
           </span>
-          <div className="lp-float f1" style={{ width: 248 }}>
-            <InputsWidget />
+          <div className="lp-float f1" style={{ width: 290 }}>
+            <InputsWidget compact />
           </div>
-          <div className="lp-float f2" style={{ width: 248 }}>
+          <div className="lp-float f2" style={{ width: 280 }}>
             <DeltaWidget />
           </div>
-          <div className="lp-float f3" style={{ width: 248 }}>
+          <div className="lp-float f3" style={{ width: 256 }}>
             <EnergyWidget />
           </div>
         </div>
@@ -480,7 +481,7 @@ export function Landing() {
         <div className="lp-widgets stagger">
           {WIDGET_CATALOG.map(({ id, name, icon, cat, desc, Comp, w }) => (
             <div key={id} className="lp-widget-cell">
-              <div className="lp-widget-live" style={{ width: w }}>
+              <div className="lp-widget-live" style={{ width: Math.min(w, 340), maxWidth: '100%' }}>
                 <Comp />
               </div>
               <div>
@@ -561,12 +562,61 @@ export function Landing() {
           </div>
         </div>
 
+        <div
+          className="card"
+          style={{
+            marginTop: 28,
+            padding: '20px 24px',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 18,
+            flexWrap: 'wrap',
+            borderColor: 'rgba(46,230,160,0.32)',
+            background: 'linear-gradient(135deg, rgba(46,230,160,0.06), rgba(0,229,255,0.04))',
+          }}
+        >
+          <div
+            style={{
+              width: 42,
+              height: 42,
+              borderRadius: 10,
+              background: 'rgba(46,230,160,0.14)',
+              color: 'var(--good)',
+              display: 'grid',
+              placeItems: 'center',
+              flex: '0 0 42px',
+            }}
+          >
+            <LIcon name="shield" size={22} />
+          </div>
+          <div style={{ flex: 1, minWidth: 260 }}>
+            <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--tx-0)' }}>
+              Privacy-first &amp; offline by default — no account, no email, no login.
+            </div>
+            <div style={{ fontSize: 13.5, color: 'var(--tx-1)', marginTop: 4, lineHeight: 1.55 }}>
+              Launch PITWALL and hit the track immediately: no sign-up wall, no account creation, no
+              email required, and zero telemetry leaving your machine. Upcoming online features like
+              shared stint links, leaderboards, and community lap comparisons will always remain{' '}
+              <b style={{ color: 'var(--tx-0)' }}>strictly optional (opt-in)</b>.
+            </div>
+          </div>
+          <a
+            className="btn ghost"
+            href={`${REPO_URL}/blob/main/PRIVACY.md`}
+            target="_blank"
+            rel="noreferrer"
+            style={{ fontSize: 12.5 }}
+          >
+            Read PRIVACY.md →
+          </a>
+        </div>
+
         <div className="lp-trust">
           <div className="lp-trust-item">
             <LIcon name="shield" size={18} />
             <div>
-              <b>No admin privileges</b>
-              <span>Per-user NSIS install straight into your user profile.</span>
+              <b>Zero account · Offline-first</b>
+              <span>No login, no email, no tracking — future cloud features stay opt-in.</span>
             </div>
           </div>
           <div className="lp-trust-item">
@@ -586,8 +636,8 @@ export function Landing() {
           <div className="lp-trust-item">
             <LIcon name="bolt" size={18} />
             <div>
-              <b>Signed auto-updates</b>
-              <span>Ed25519-verified 1-click updates right from the top bar.</span>
+              <b>No admin &amp; signed updates</b>
+              <span>Per-user installer + Ed25519-verified 1-click updates.</span>
             </div>
           </div>
         </div>

@@ -86,6 +86,8 @@ export function useReferenceLapLoader(): ReferenceLap | null {
           thr: s.thr,
           brk: s.brk,
           steer: Math.max(-1, Math.min(1, s.steer / 180)),
+          ...(s.x != null ? { x: s.x } : {}),
+          ...(s.z != null ? { z: s.z } : {}),
         }));
 
         setRefLap({
