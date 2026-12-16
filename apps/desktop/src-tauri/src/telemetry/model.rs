@@ -57,6 +57,21 @@ pub struct Tyres {
     /// Remaining tyre life `0..100` `[FL, FR, RL, RR]`, when reported by the sim.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub wear_pct: Option<[f64; 4]>,
+    /// Inner carcass temperatures in °C `[FL, FR, RL, RR]`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub carcass_temp_c: Option<[f64; 4]>,
+    /// Brake disc temperatures in °C `[FL, FR, RL, RR]`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub brake_temp_c: Option<[f64; 4]>,
+    /// Optimal tyre operating temperature in °C `[FL, FR, RL, RR]`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub optimal_temp_c: Option<[f64; 4]>,
+    /// Front tyre compound name (e.g. `"Soft"`, `"Medium"`, `"Hard"`, `"Wet"`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub front_compound: Option<String>,
+    /// Rear tyre compound name.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rear_compound: Option<String>,
 }
 
 /// Hybrid electric boost motor mode.
@@ -103,6 +118,44 @@ pub struct Endurance {
     pub abs_active: bool,
     pub speed_limiter_active: bool,
     pub lap_invalidated: bool,
+    /// 8-zone body damage severity (`0` = clean, `1` = light, `2` = heavy).
+    pub dent_severity: [u8; 8],
+    /// Whether any aero/wheel part has detached.
+    pub detached: bool,
+    /// Whether the engine is overheating.
+    pub overheating: bool,
+    /// LMU accumulated track-limit steps.
+    pub track_limits_steps: u8,
+    /// LMU steps required to trigger a track-limits penalty.
+    pub track_limits_per_penalty: u8,
+    /// LMU steps per single track-limit point (typically 2).
+    pub track_limits_per_point: u8,
+    /// LMU lift-and-coast guidance progress (`0..100`).
+    pub lift_and_coast_pct: u8,
+}
+
+/// Live weather, track wetness, grip, and flag state (LMU `LmuScoringInfo`).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Weather {
+    /// Rain intensity `0..1`.
+    pub raining: f64,
+    /// Average racing-line wetness `0..1`.
+    pub avg_wetness: f64,
+    pub min_wetness: f64,
+    pub max_wetness: f64,
+    /// Cloud coverage `0..100`.
+    pub cloud_coverage: u8,
+    /// Track grip level enum reported by LMU.
+    pub track_grip_level: u8,
+    pub track_temp_c: f64,
+    pub air_temp_c: f64,
+    /// Wind speed in m/s.
+    pub wind_speed_ms: f64,
+    /// Global yellow / FCY state (`0` = none, `>0` = yellow/FCY phase).
+    pub yellow_flag_state: i8,
+    /// Per-sector flag states `[S1, S2, S3]` (`1` = yellow).
+    pub sector_flags: [u8; 3],
 }
 
 /// Normalized racing class for multiclass color-coding (LMU / iRacing / ACC).
@@ -219,6 +272,9 @@ pub struct Frame {
     /// Live multiclass field for Relative, Standings & Live Track Map.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub field: Option<Vec<StandingsCar>>,
+    /// Live weather, wetness & track flags (populated natively by LMU).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub weather: Option<Weather>,
 }
 
 /// Session metadata. Mirrors the `SessionFrame` TS contract.
@@ -293,6 +349,7 @@ mod tests {
                 temp_c: [85.0, 86.0, 88.0, 87.0],
                 pressure_kpa: [185.0; 4],
                 wear_pct: Some([95.0, 94.0, 93.0, 92.0]),
+                ..Default::default()
             },
             endurance: Some(Endurance {
                 virtual_energy_pct: 72.5,
@@ -307,6 +364,7 @@ mod tests {
             world_pos: Some([120.5, -340.25]),
             radar: None,
             field: None,
+            weather: None,
         };
 
         let val = serde_json::to_value(&frame).expect("serialize Frame");

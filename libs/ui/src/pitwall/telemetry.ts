@@ -10,7 +10,7 @@
    stands alone, exactly like the design prototype.
    ============================================================ */
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
-import type { NearbyCar, StandingsCar } from '@pitwall/telemetry';
+import type { NearbyCar, StandingsCar, WeatherInfo } from '@pitwall/telemetry';
 
 /** Rich telemetry snapshot consumed by the PITWALL widgets. */
 export interface SimState {
@@ -44,6 +44,24 @@ export interface SimState {
   tirePress: number[];
   /** Tyre wear %, `[FL, FR, RL, RR]`. */
   tireWear: number[];
+  /** Tyre inner carcass temps °C, `[FL, FR, RL, RR]`. */
+  tireCarcass?: number[];
+  /** Brake disc temps °C, `[FL, FR, RL, RR]`. */
+  brakeTemps?: number[];
+  /** Front & rear tyre compound labels. */
+  frontCompound?: string;
+  rearCompound?: string;
+  /** 8-zone damage severity (`0..2`), detached & overheat alerts. */
+  dentSeverity?: number[];
+  detached?: boolean;
+  overheating?: boolean;
+  /** LMU track limits & lift-and-coast guidance. */
+  trackLimitsSteps?: number;
+  trackLimitsPerPenalty?: number;
+  trackLimitsPerPoint?: number;
+  liftAndCoastPct?: number;
+  /** Live weather, wetness & sector flags. */
+  weather?: WeatherInfo;
   /** Fuel remaining, litres. */
   fuel: number;
   /** Fuel burn per lap, litres. */
@@ -110,6 +128,30 @@ const Telemetry = (() => {
     tires: [88, 91, 96, 99], // FL FR RL RR temps °C
     tirePress: [27.2, 27.4, 26.9, 27.1],
     tireWear: [96, 95, 92, 90],
+    tireCarcass: [84, 86, 91, 93],
+    brakeTemps: [410, 420, 340, 345],
+    frontCompound: 'Medium',
+    rearCompound: 'Medium',
+    dentSeverity: [0, 0, 0, 0, 0, 0, 0, 0],
+    detached: false,
+    overheating: false,
+    trackLimitsSteps: 3,
+    trackLimitsPerPenalty: 6,
+    trackLimitsPerPoint: 2,
+    liftAndCoastPct: 0,
+    weather: {
+      raining: 0,
+      avgWetness: 0.04,
+      minWetness: 0,
+      maxWetness: 0.08,
+      cloudCoverage: 42,
+      trackGripLevel: 3,
+      trackTempC: 31,
+      airTempC: 22,
+      windSpeedMs: 3.6,
+      yellowFlagState: 0,
+      sectorFlags: [0, 0, 0],
+    },
     fuel: 38.4,
     fuelPerLap: 2.62,
     lapsLeft: 21,
@@ -204,6 +246,18 @@ const Telemetry = (() => {
       const target = base[i] + load * 22 + (i % 2 === (state.steer > 0 ? 1 : 0) ? 6 : 0);
       state.tires[i] += (target - state.tires[i]) * Math.min(1, dt * 1.2);
     }
+    state.tireCarcass = state.tires.map((v) => v - 4);
+    const frontBrake = 320 + state.brake * 410;
+    const rearBrake = 260 + state.brake * 280;
+    const prevBrk = state.brakeTemps ?? [360, 360, 300, 300];
+    state.brakeTemps = [
+      prevBrk[0] + (frontBrake - prevBrk[0]) * Math.min(1, dt * 3.5),
+      prevBrk[1] + (frontBrake + 8 - prevBrk[1]) * Math.min(1, dt * 3.5),
+      prevBrk[2] + (rearBrake - prevBrk[2]) * Math.min(1, dt * 3.5),
+      prevBrk[3] + (rearBrake + 5 - prevBrk[3]) * Math.min(1, dt * 3.5),
+    ];
+    state.liftAndCoastPct =
+      state.throttle < 0.35 && state.brake < 0.08 ? Math.round(55 + Math.sin(state.t * 2) * 30) : 0;
     state.lapTime = p * 92.0;
     // delta wanders
     state.delta += (Math.sin(state.t * 0.7) * 0.25 - state.delta) * dt * 0.8 + (Math.random() - 0.5) * dt * 0.04;

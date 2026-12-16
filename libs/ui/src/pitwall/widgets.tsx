@@ -5,7 +5,7 @@
 import type { ComponentType } from 'react';
 import { type IconName } from './icons';
 import { WidgetFrame } from './WidgetFrame';
-import { fmtTime, tireColor, useTelemetry } from './telemetry';
+import { fmtTime, useTelemetry } from './telemetry';
 import { InputsWidget } from './ProInputsWidget';
 import { BrakeIndicatorWidget } from './BrakeIndicatorWidget';
 import {
@@ -14,6 +14,11 @@ import {
   StandingsWidget,
   TrackMapWidget,
 } from './multicarWidgets';
+import {
+  LmuRaceCraftWidget,
+  TiresWidget,
+  WeatherFlagsWidget,
+} from './enduranceWidgets';
 
 export { InputsWidget } from './ProInputsWidget';
 export { BrakeIndicatorWidget } from './BrakeIndicatorWidget';
@@ -23,71 +28,11 @@ export {
   StandingsWidget,
   TrackMapWidget,
 } from './multicarWidgets';
-
-/* =================== 2. TIRES =================== */
-export function TiresWidget() {
-  const tel = useTelemetry(8);
-  const labels = ['FL', 'FR', 'RL', 'RR'];
-  return (
-    <WidgetFrame title="Tyres" accentWord="TEMP" tag="°C">
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-        {tel.tires.map((t, i) => {
-          const c = tireColor(t);
-          return (
-            <div
-              key={i}
-              style={{
-                background: 'rgba(255,255,255,0.03)',
-                borderRadius: 8,
-                padding: 8,
-                display: 'flex',
-                gap: 9,
-                alignItems: 'center',
-              }}
-            >
-              <div
-                style={{
-                  position: 'relative',
-                  width: 26,
-                  height: 38,
-                  borderRadius: 4,
-                  background: '#1a1d24',
-                  overflow: 'hidden',
-                  flex: '0 0 26px',
-                  border: '1px solid rgba(255,255,255,0.08)',
-                }}
-              >
-                <div
-                  style={{
-                    position: 'absolute',
-                    inset: 0,
-                    background: `linear-gradient(0deg, ${c} ${t - 60}%, transparent ${t - 60}%)`,
-                    opacity: 0.85,
-                  }}
-                />
-                {[0.33, 0.66].map((g) => (
-                  <div
-                    key={g}
-                    style={{ position: 'absolute', left: 0, right: 0, top: `${g * 100}%`, height: 1, background: 'rgba(0,0,0,0.4)' }}
-                  />
-                ))}
-              </div>
-              <div>
-                <div style={{ fontSize: 10, color: 'var(--tx-2)', fontWeight: 700, letterSpacing: '0.1em' }}>{labels[i]}</div>
-                <div className="mono" style={{ fontSize: 17, fontWeight: 700, color: c, lineHeight: 1.1 }}>
-                  {Math.round(t)}°
-                </div>
-                <div className="mono" style={{ fontSize: 10, color: 'var(--tx-2)' }}>
-                  {tel.tirePress[i].toFixed(1)} psi · {Math.round(tel.tireWear[i])}%
-                </div>
-              </div>
-            </div>
-          );
-        })}
-      </div>
-    </WidgetFrame>
-  );
-}
+export {
+  LmuRaceCraftWidget,
+  TiresWidget,
+  WeatherFlagsWidget,
+} from './enduranceWidgets';
 
 /* =================== 4. DELTA (Esports Pro Delta Bar) =================== */
 export function DeltaWidget() {
@@ -390,7 +335,9 @@ export const WIDGET_CATALOG: WidgetCatalogEntry[] = [
   { id: 'relative', name: 'Multiclass Relative', icon: 'grid', cat: 'Timing', desc: 'Cars immediately ahead & behind on track with HYP/P2/GT3 badges & lap flags.', Comp: RelativeWidget, w: 304, popular: true },
   { id: 'standings', name: 'Live Standings', icon: 'trophy', cat: 'Timing', desc: 'Multiclass leaderboard with overall/class rank, best laps, gaps & pit status.', Comp: StandingsWidget, w: 336, popular: true },
   { id: 'map', name: 'Live Track Map', icon: 'map', cat: 'Track', desc: 'Real circuit outline with live class-colored positions for the entire field.', Comp: TrackMapWidget, w: 248, popular: true },
-  { id: 'tires', name: 'Tyre Temps', icon: 'tire', cat: 'Car', desc: 'Per-corner surface temp, pressure & wear, colour-coded.', Comp: TiresWidget, w: 248, popular: true },
+  { id: 'tires', name: 'Tyres, Brakes & Damage', icon: 'tire', cat: 'Car', desc: 'Surface + carcass temps, brake disc heat, compound badge, wear & 8-zone damage.', Comp: TiresWidget, w: 276, popular: true },
+  { id: 'weather', name: 'Weather & Flags', icon: 'weather', cat: 'Track', desc: 'Live rain, track wetness, grip level, wind & sector/FCY flag alerts.', Comp: WeatherFlagsWidget, w: 262, popular: true },
+  { id: 'lmu_hud', name: 'LMU Track Limits & LiCo', icon: 'flag', cat: 'Strategy', desc: 'Track-limit penalty points counter, lift-and-coast meter & overheat/pit alerts.', Comp: LmuRaceCraftWidget, w: 268, popular: true },
   { id: 'fuel', name: 'Fuel Calc', icon: 'fuel', cat: 'Strategy', desc: 'Tank level, per-lap burn & laps-to-finish margin.', Comp: FuelWidget, w: 248, popular: true },
   { id: 'energy', name: 'Energy & Hybrid', icon: 'bolt', cat: 'Strategy', desc: 'LMU virtual energy, battery SoC & live hybrid deploy/regen.', Comp: EnergyWidget, w: 248, popular: true },
   { id: 'electronics', name: 'Electronics', icon: 'chip', cat: 'Car', desc: 'Live TC, TC Slip/Cut, ABS, brake bias & motor map.', Comp: ElectronicsWidget, w: 248, popular: true },

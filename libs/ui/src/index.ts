@@ -40,6 +40,8 @@ export {
   BrakeIndicatorWidget,
   RadarWidget,
   TiresWidget,
+  WeatherFlagsWidget,
+  LmuRaceCraftWidget,
   TrackMapWidget,
   DeltaWidget,
   FuelWidget,
