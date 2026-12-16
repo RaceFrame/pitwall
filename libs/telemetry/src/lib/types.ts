@@ -8,7 +8,7 @@
  */
 
 /** Identifies where a frame originated. `"mock"` is synthetic data for UI dev. */
-export type SimSource = 'iracing' | 'acc' | 'mock';
+export type SimSource = 'iracing' | 'acc' | 'lmu' | 'mock';
 
 /** The kind of on-track session currently running. */
 export type SessionType = 'practice' | 'qualifying' | 'race' | 'unknown';

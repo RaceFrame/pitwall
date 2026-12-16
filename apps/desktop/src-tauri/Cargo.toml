@@ -36,3 +36,10 @@ tauri-plugin-global-shortcut = "2.3.2"
 # `with_truck_simulator` connectors. We only use iRacing / ACC (core, always
 # compiled), and `with_r3e` pulls in bindgen → libclang, which we don't ship.
 simetry = { version = "0.2.3", default-features = false }
+
+[target.'cfg(windows)'.dependencies]
+# Win32 named shared memory APIs for reading LMU's native `LMU_Data` mapping.
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_System_Memory",
+] }

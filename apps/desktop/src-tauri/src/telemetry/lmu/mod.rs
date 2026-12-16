@@ -1,0 +1,466 @@
+//! Le Mans Ultimate native shared-memory telemetry source.
+//!
+//! Reads LMU's built-in `LMU_Data` memory-mapped interface (available natively
+//! since LMU v1.2, without any third-party DLL plugin) and translates snapshots
+//! into the canonical PITWALL [`Frame`] / [`Session`] wire contract.
+//!
+//! The binary layout ([`layout`]) and pure mapping logic live unconditionally
+//! on all platforms so they compile and run unit tests on macOS/Linux; only the
+//! Win32 file-mapping transport in [`reader`] and [`LmuSource`] is gated to
+//! Windows.
+
+#![cfg_attr(not(windows), allow(dead_code))]
+
+pub mod layout;
+pub mod reader;
+
+use crate::telemetry::model::{Frame, Lap, Session, SessionType, Source, Tyres};
+use layout::cstr_to_string;
+use reader::LmuSnapshot;
+
+const KELVIN_OFFSET: f64 = 273.15;
+/// Fallback full steering wheel range (lock-to-lock, degrees) when LMU reports 0.
+const DEFAULT_STEER_RANGE_DEG: f64 = 540.0;
+/// LMU/rF2 encodes timed sessions with `mMaxLaps == i32::MAX` (or very large sentinel).
+const MAX_FINITE_LAPS: i32 = 100_000;
+
+/// Tracks per-lap fuel burn from lap-to-lap `mFuel` drops, ignoring refuels.
+#[derive(Debug, Default)]
+pub struct FuelTracker {
+    last_lap: u32,
+    fuel_at_lap_start: Option<f64>,
+    fuel_per_lap_l: f64,
+}
+
+impl FuelTracker {
+    pub fn update(&mut self, lap_current: u32, fuel_liters: f64) -> f64 {
+        match self.fuel_at_lap_start {
+            None => self.fuel_at_lap_start = Some(fuel_liters),
+            Some(start) if lap_current > self.last_lap => {
+                let used = start - fuel_liters;
+                if used > 0.0 {
+                    self.fuel_per_lap_l = used;
+                }
+                self.fuel_at_lap_start = Some(fuel_liters);
+            }
+            Some(_) if lap_current < self.last_lap => {
+                // Session reset / restarted from lap 1.
+                self.fuel_at_lap_start = Some(fuel_liters);
+                self.fuel_per_lap_l = 0.0;
+            }
+            _ => {}
+        }
+        self.last_lap = lap_current;
+        self.fuel_per_lap_l
+    }
+}
+
+/// Map LMU's `mSession` integer onto PITWALL's [`SessionType`].
+///
+/// `0` = TestDay, `1..=4` = Practice, `5..=8` = Qualifying, `9` = Warmup,
+/// `10..=13` = Race.
+pub fn map_session_type(raw: i32) -> SessionType {
+    match raw {
+        0..=4 | 9 => SessionType::Practice,
+        5..=8 => SessionType::Qualifying,
+        10..=13 => SessionType::Race,
+        _ => SessionType::Unknown,
+    }
+}
+
+/// Convert Kelvin to °C, returning `0.0` for uninitialized zero values.
+fn kelvin_to_celsius(kelvin: f64) -> f64 {
+    if kelvin > 100.0 {
+        kelvin - KELVIN_OFFSET
+    } else {
+        0.0
+    }
+}
+
+/// Convert an LMU lap time in seconds (`<= 0.0` means unset) to milliseconds.
+fn opt_lap_ms(secs: f64) -> Option<f64> {
+    if secs > 0.0 && secs.is_finite() {
+        Some(secs * 1_000.0)
+    } else {
+        None
+    }
+}
+
+/// Extract PITWALL [`Session`] metadata from an [`LmuSnapshot`].
+pub fn extract_session(snap: &LmuSnapshot) -> Session {
+    let scoring = &snap.scoring_info;
+    let telem = &snap.player_telemetry;
+
+    let track_name = {
+        let s = cstr_to_string(&scoring.m_track_name);
+        if !s.is_empty() {
+            s
+        } else {
+            let fallback = cstr_to_string(&telem.m_track_name);
+            if !fallback.is_empty() {
+                fallback
+            } else {
+                "Unknown Track".to_string()
+            }
+        }
+    };
+
+    let car_name = {
+        let model = cstr_to_string(&telem.m_vehicle_model);
+        if !model.is_empty() {
+            model
+        } else {
+            let name = cstr_to_string(&telem.m_vehicle_name);
+            if !name.is_empty() {
+                name
+            } else {
+                "Unknown Car".to_string()
+            }
+        }
+    };
+
+    let max_laps = scoring.m_max_laps;
+    let total_laps = if max_laps > 0 && max_laps < MAX_FINITE_LAPS {
+        Some(max_laps as u32)
+    } else {
+        None
+    };
+
+    Session {
+        source: Source::Lmu,
+        track_name,
+        car_name,
+        session_type: map_session_type(scoring.m_session),
+        total_laps,
+        track_temp_c: scoring.m_track_temp,
+        air_temp_c: scoring.m_ambient_temp,
+    }
+}
+
+/// Extract a canonical PITWALL [`Frame`] from an [`LmuSnapshot`].
+pub fn extract_frame(
+    snap: &LmuSnapshot,
+    fuel_tracker: &mut FuelTracker,
+    timestamp_ms: f64,
+) -> Frame {
+    let scoring = &snap.scoring_info;
+    let telem = &snap.player_telemetry;
+
+    // Copy packed fields by value to avoid unaligned references.
+    let vel = telem.m_local_vel;
+    let speed_ms = (vel.x * vel.x + vel.y * vel.y + vel.z * vel.z).sqrt();
+
+    let raw_rpm = telem.m_engine_rpm;
+    let rpm = raw_rpm.max(0.0);
+    let gear = telem.m_gear;
+
+    let raw_throttle = telem.m_unfiltered_throttle;
+    let raw_brake = telem.m_unfiltered_brake;
+    let raw_clutch = telem.m_unfiltered_clutch;
+    let throttle = raw_throttle.clamp(0.0, 1.0);
+    let brake = raw_brake.clamp(0.0, 1.0);
+    let clutch = raw_clutch.clamp(0.0, 1.0);
+
+    // LMU reports `mUnfilteredSteering` in -1..1 (left..right), matching our
+    // positive = right contract. Scale by half of the car's lock-to-lock range
+    // (degrees → radians) so widgets see real wheel radians like iRacing/ACC.
+    let phys_range = telem.m_physical_steering_wheel_range as f64;
+    let vis_range = telem.m_visual_steering_wheel_range as f64;
+    let range_deg = if phys_range > 10.0 {
+        phys_range
+    } else if vis_range > 10.0 {
+        vis_range
+    } else {
+        DEFAULT_STEER_RANGE_DEG
+    };
+    let raw_steer = telem.m_unfiltered_steering;
+    let steering_angle = raw_steer * (range_deg * 0.5).to_radians();
+
+    let raw_fuel = telem.m_fuel;
+    let fuel_liters = raw_fuel.max(0.0);
+
+    let lap_current = snap
+        .player_scoring
+        .as_ref()
+        .map(|s| {
+            let completed = s.m_total_laps;
+            (completed.max(0) as u32) + 1
+        })
+        .unwrap_or_else(|| {
+            let lap_num = telem.m_lap_number;
+            (lap_num.max(0) as u32) + 1
+        });
+    let fuel_per_lap_l = fuel_tracker.update(lap_current, fuel_liters);
+
+    let track_len = scoring.m_lap_dist;
+    let lap_dist_pct = match snap.player_scoring.as_ref() {
+        Some(s) if track_len > 0.0 => {
+            let d = s.m_lap_dist;
+            (d / track_len).clamp(0.0, 1.0)
+        }
+        _ => 0.0,
+    };
+
+    let last_ms = snap
+        .player_scoring
+        .as_ref()
+        .and_then(|s| opt_lap_ms(s.m_last_lap_time));
+    let best_ms = snap
+        .player_scoring
+        .as_ref()
+        .and_then(|s| opt_lap_ms(s.m_best_lap_time));
+    let elapsed = telem.m_elapsed_time;
+    let lap_start = telem.m_lap_start_et;
+    let current_ms = if lap_start >= 0.0 && elapsed >= lap_start {
+        (elapsed - lap_start) * 1_000.0
+    } else {
+        0.0
+    };
+    // `mDeltaBest` is in seconds, negative = faster than best.
+    let delta_best = telem.m_delta_best;
+    let delta_ms = best_ms.and_then(|_| {
+        if delta_best.is_finite() {
+            Some(delta_best * 1_000.0)
+        } else {
+            None
+        }
+    });
+
+    let position = snap
+        .player_scoring
+        .as_ref()
+        .map(|s| {
+            let place = s.m_place;
+            place.max(1) as u32
+        })
+        .unwrap_or(1);
+
+    let wheels = telem.m_wheels;
+    let mut temp_c = [0.0; 4];
+    let mut pressure_kpa = [0.0; 4];
+    for (i, w) in wheels.iter().enumerate() {
+        let temps = w.m_temperature;
+        let surf_center = temps[1];
+        let carcass = w.m_tire_carcass_temperature;
+        let raw_k = if surf_center > 100.0 {
+            surf_center
+        } else {
+            carcass
+        };
+        temp_c[i] = kelvin_to_celsius(raw_k);
+        pressure_kpa[i] = { w.m_pressure }.max(0.0);
+    }
+
+    Frame {
+        source: Source::Lmu,
+        timestamp: timestamp_ms,
+        speed_ms,
+        rpm,
+        gear,
+        throttle,
+        brake,
+        clutch,
+        steering_angle,
+        fuel_liters,
+        fuel_per_lap_l,
+        lap_dist_pct,
+        lap: Lap {
+            current: lap_current,
+            last_ms,
+            best_ms,
+            current_ms,
+            delta_ms,
+        },
+        position,
+        tyres: Tyres {
+            temp_c,
+            pressure_kpa,
+        },
+    }
+}
+
+#[cfg(windows)]
+mod imp {
+    use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+    use async_trait::async_trait;
+
+    use super::{extract_frame, extract_session, FuelTracker};
+    use crate::telemetry::lmu::reader::{LmuSharedMemory, LmuSnapshot};
+    use crate::telemetry::model::{Frame, Session};
+    use crate::telemetry::{Result, TelemetrySource};
+
+    /// Retry cadence while waiting for LMU to start or for the player to enter a car.
+    const RETRY_DELAY: Duration = Duration::from_millis(250);
+    /// Poll delay while waiting between sessions / in the garage.
+    const MENU_WAIT_DELAY: Duration = Duration::from_millis(100);
+
+    fn epoch_ms() -> f64 {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs_f64() * 1_000.0)
+            .unwrap_or_default()
+    }
+
+    /// Live Le Mans Ultimate telemetry source backed by the `LMU_Data` shared mapping.
+    pub struct LmuSource {
+        shm: LmuSharedMemory,
+        initial: Option<LmuSnapshot>,
+        fuel_tracker: FuelTracker,
+    }
+
+    impl LmuSource {
+        /// Wait until LMU's `LMU_Data` mapping is open and the player is in a car.
+        /// Cancellable via Tokio task abort if the user switches sims.
+        pub async fn connect() -> Result<Self> {
+            let shm = loop {
+                match LmuSharedMemory::open() {
+                    Ok(shm) => break shm,
+                    Err(_) => tokio::time::sleep(RETRY_DELAY).await,
+                }
+            };
+
+            let initial = loop {
+                if let Some(snap) = shm.read_snapshot() {
+                    break snap;
+                }
+                tokio::time::sleep(RETRY_DELAY).await;
+            };
+
+            Ok(Self {
+                shm,
+                initial: Some(initial),
+                fuel_tracker: FuelTracker::default(),
+            })
+        }
+    }
+
+    #[async_trait]
+    impl TelemetrySource for LmuSource {
+        async fn session(&mut self) -> Option<Session> {
+            let snap = self.initial.as_ref().cloned().or_else(|| self.shm.read_snapshot())?;
+            Some(extract_session(&snap))
+        }
+
+        async fn next_frame(&mut self) -> Result<Frame> {
+            let snap = if let Some(first) = self.initial.take() {
+                first
+            } else {
+                loop {
+                    if let Some(s) = self.shm.read_snapshot() {
+                        break s;
+                    }
+                    tokio::time::sleep(MENU_WAIT_DELAY).await;
+                }
+            };
+
+            Ok(extract_frame(&snap, &mut self.fuel_tracker, epoch_ms()))
+        }
+    }
+}
+
+#[cfg(windows)]
+pub use imp::LmuSource;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use layout::{LmuScoringInfo, LmuVehicleScoring, LmuVehicleTelemetry};
+
+    fn zeroed<T>() -> T {
+        // SAFETY: All LMU layout structs are plain-old-data C structs where
+        // all-zero bytes are a valid bit representation.
+        unsafe { std::mem::zeroed() }
+    }
+
+    fn write_cstr(dst: &mut [u8], s: &str) {
+        let bytes = s.as_bytes();
+        let len = bytes.len().min(dst.len().saturating_sub(1));
+        dst[..len].copy_from_slice(&bytes[..len]);
+        dst[len] = 0;
+    }
+
+    #[test]
+    fn maps_session_and_frame_units_correctly() {
+        let mut scoring: LmuScoringInfo = zeroed();
+        write_cstr(&mut scoring.m_track_name, "Circuit de la Sarthe");
+        scoring.m_session = 10; // Race1
+        scoring.m_max_laps = i32::MAX; // timed race
+        scoring.m_lap_dist = 13_626.0;
+        scoring.m_track_temp = 34.5;
+        scoring.m_ambient_temp = 24.0;
+
+        let mut veh_scoring: LmuVehicleScoring = zeroed();
+        veh_scoring.m_is_player = 1;
+        veh_scoring.m_total_laps = 2; // 2 completed → on lap 3
+        veh_scoring.m_lap_dist = 6_813.0; // half lap
+        veh_scoring.m_last_lap_time = 207.45;
+        veh_scoring.m_best_lap_time = 205.10;
+        veh_scoring.m_place = 4;
+
+        let mut telem: LmuVehicleTelemetry = zeroed();
+        write_cstr(&mut telem.m_vehicle_model, "Ferrari 499P");
+        telem.m_elapsed_time = 650.0;
+        telem.m_lap_start_et = 550.0;
+        telem.m_local_vel.z = 80.0; // 80 m/s = 288 km/h
+        telem.m_local_vel.x = 60.0; // 3-4-5 triangle → 100 m/s
+        telem.m_engine_rpm = 7_850.0;
+        telem.m_gear = 5;
+        telem.m_unfiltered_throttle = 0.92;
+        telem.m_unfiltered_brake = 0.0;
+        telem.m_unfiltered_clutch = 0.0;
+        telem.m_unfiltered_steering = 0.5; // half-lock right
+        telem.m_physical_steering_wheel_range = 360.0; // ±180° → half-lock = 90° = π/2
+        telem.m_fuel = 68.5;
+        telem.m_delta_best = -0.35; // 0.35s faster than best
+        for i in 0..4 {
+            telem.m_wheels[i].m_temperature = [353.15, 363.15 + i as f64, 358.15];
+            telem.m_wheels[i].m_pressure = 185.0 + i as f64;
+        }
+
+        let snap = LmuSnapshot {
+            scoring_info: scoring,
+            player_scoring: Some(veh_scoring),
+            player_telemetry: telem,
+        };
+
+        let session = extract_session(&snap);
+        assert_eq!(session.source, Source::Lmu);
+        assert_eq!(session.track_name, "Circuit de la Sarthe");
+        assert_eq!(session.car_name, "Ferrari 499P");
+        assert_eq!(session.session_type, SessionType::Race);
+        assert_eq!(session.total_laps, None);
+        assert!((session.track_temp_c - 34.5).abs() < 1e-6);
+        assert!((session.air_temp_c - 24.0).abs() < 1e-6);
+
+        let mut fuel_tracker = FuelTracker::default();
+        let frame = extract_frame(&snap, &mut fuel_tracker, 123_456.0);
+        assert_eq!(frame.source, Source::Lmu);
+        assert!((frame.speed_ms - 100.0).abs() < 1e-6);
+        assert_eq!(frame.gear, 5);
+        assert!((frame.steering_angle - std::f64::consts::FRAC_PI_2).abs() < 1e-6);
+        assert!((frame.lap_dist_pct - 0.5).abs() < 1e-6);
+        assert_eq!(frame.lap.current, 3);
+        assert_eq!(frame.lap.last_ms, Some(207_450.0));
+        assert_eq!(frame.lap.best_ms, Some(205_100.0));
+        assert!((frame.lap.current_ms - 100_000.0).abs() < 1e-6);
+        assert!((frame.lap.delta_ms.unwrap() - (-350.0)).abs() < 1e-6);
+        assert_eq!(frame.position, 4);
+        assert!((frame.tyres.temp_c[0] - 90.0).abs() < 1e-6);
+        assert!((frame.tyres.temp_c[3] - 93.0).abs() < 1e-6);
+        assert!((frame.tyres.pressure_kpa[0] - 185.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn fuel_tracker_measures_burn_and_ignores_refuels() {
+        let mut tracker = FuelTracker::default();
+        assert_eq!(tracker.update(1, 70.0), 0.0);
+        assert_eq!(tracker.update(1, 68.2), 0.0);
+        // Lap 2 starts with 66.5 L → 3.5 L burned on lap 1.
+        assert!((tracker.update(2, 66.5) - 3.5).abs() < 1e-6);
+        // Pit stop refuel during lap 2 → lap 3 starts with 90.0 L; keep 3.5 L/lap.
+        assert!((tracker.update(3, 90.0) - 3.5).abs() < 1e-6);
+        // Lap 4 starts with 86.2 L → 3.8 L burned on lap 3.
+        assert!((tracker.update(4, 86.2) - 3.8).abs() < 1e-6);
+    }
+}

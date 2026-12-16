@@ -7,6 +7,7 @@
 //! (not the global event system — see [`engine`] for why).
 
 pub mod engine;
+pub mod lmu;
 pub mod model;
 pub mod mock;
 pub mod sims;

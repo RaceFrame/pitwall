@@ -1,10 +1,10 @@
-//! Real-sim telemetry sources (iRacing and Assetto Corsa Competizione).
+//! Real-sim telemetry sources (iRacing, Assetto Corsa Competizione, and Le Mans Ultimate).
 //!
-//! These are gated to Windows because the underlying [`simetry`] crate talks to
-//! the iRacing SDK (memory-mapped file + Win32 events) and the ACC shared
-//! memory, neither of which exist on macOS/Linux. On non-Windows targets the
-//! constructors compile to stubs that return [`Error::Unsupported`], so the
-//! crate (and the mock path) still builds everywhere.
+//! These are gated to Windows because the underlying transports (iRacing SDK,
+//! ACC shared memory, and LMU's native `LMU_Data` shared memory) only exist on
+//! Windows. On non-Windows targets the constructors compile to stubs that
+//! return [`Error::Unsupported`], so the crate (and the mock path) still builds
+//! everywhere.
 
 #[cfg(not(windows))]
 mod imp {
@@ -55,6 +55,7 @@ mod imp {
         match source {
             Source::Iracing => Ok(Box::new(IracingSource::connect().await?)),
             Source::Acc => Ok(Box::new(AccSource::connect().await?)),
+            Source::Lmu => Ok(Box::new(crate::telemetry::lmu::LmuSource::connect().await?)),
             Source::Mock => {
                 Err(Error::Unsupported("mock is not a sim source".to_string()))
             }
