@@ -1,5 +1,6 @@
 /**
- * Post-session telemetry analysis models and pure interpolation/delta math.
+ * Post-session telemetry analysis models, validation, export helpers, and pure
+ * interpolation / delta / track-projection math.
  *
  * Types mirror `apps/desktop/src-tauri/src/telemetry/recorder.rs` (serde camelCase).
  */
@@ -107,7 +108,207 @@ export interface TrackDeltaMap {
   maxAbsRateS: number;
 }
 
+export interface SimBadgeMeta {
+  id: SimSource;
+  name: string;
+  short: string;
+  color: string;
+  bg: string;
+}
+
+export const SIM_BADGE_META: Record<SimSource, SimBadgeMeta> = {
+  lmu: {
+    id: 'lmu',
+    name: 'Le Mans Ultimate',
+    short: 'LMU',
+    color: '#f5b700',
+    bg: 'rgba(245,183,0,0.16)',
+  },
+  iracing: {
+    id: 'iracing',
+    name: 'iRacing',
+    short: 'iR',
+    color: '#1f74d6',
+    bg: 'rgba(31,116,214,0.16)',
+  },
+  acc: {
+    id: 'acc',
+    name: 'Assetto Corsa Comp.',
+    short: 'ACC',
+    color: '#d8323d',
+    bg: 'rgba(216,50,61,0.16)',
+  },
+  mock: {
+    id: 'mock',
+    name: 'Demo',
+    short: 'SIM',
+    color: '#00e5ff',
+    bg: 'rgba(0,229,255,0.14)',
+  },
+};
+
+const VALID_SOURCES = new Set<SimSource>(['lmu', 'iracing', 'acc', 'mock']);
+const VALID_SESSION_TYPES = new Set<SessionType>(['practice', 'qualifying', 'race', 'unknown']);
+
 const lerp = (a: number, b: number, f: number) => a + (b - a) * f;
+
+/** Human-readable "time since" label for a saved-at timestamp (epoch ms). */
+export function formatRelativeTime(ts: number, now = Date.now()): string {
+  const sec = Math.max(0, Math.floor((now - ts) / 1000));
+  if (sec < 60) return 'Just now';
+  const min = Math.floor(sec / 60);
+  if (min < 60) return `${min} min ago`;
+  const hr = Math.floor(min / 60);
+  if (hr < 24) return `${hr}h ago`;
+  const day = Math.floor(hr / 24);
+  if (day === 1) return 'Yesterday';
+  if (day < 7) return `${day} days ago`;
+  const wk = Math.floor(day / 7);
+  if (wk < 5) return `${wk} week${wk > 1 ? 's' : ''} ago`;
+  const mo = Math.floor(day / 30);
+  return `${mo} month${mo > 1 ? 's' : ''} ago`;
+}
+
+/** Build a lightweight summary card model from a full recorded session. */
+export function summarizeSession(session: RecordedSession): RecordedSessionSummary {
+  const bestIdx = findBestLapIndex(session.laps);
+  return {
+    id: session.id,
+    source: session.source,
+    trackName: session.trackName,
+    carName: session.carName,
+    sessionType: session.sessionType,
+    startedAtMs: session.startedAtMs,
+    lapCount: session.laps.length,
+    bestLapMs: bestIdx >= 0 ? session.laps[bestIdx].lapTimeMs : null,
+  };
+}
+
+function asFiniteNumber(v: unknown, fallback = 0): number {
+  return typeof v === 'number' && Number.isFinite(v) ? v : fallback;
+}
+
+/**
+ * Validate and normalize an unknown JSON payload (from file import or remote
+ * storage) into a strict {@link RecordedSession}. Throws a descriptive Error if
+ * required structure is missing.
+ */
+export function parseRecordedSessionJson(raw: unknown): RecordedSession {
+  if (!raw || typeof raw !== 'object') {
+    throw new Error('Invalid session file: expected a JSON object.');
+  }
+  const obj = raw as Record<string, unknown>;
+  if (!Array.isArray(obj.laps) || obj.laps.length === 0) {
+    throw new Error('Invalid session file: expected at least one recorded lap in "laps".');
+  }
+
+  const rawSource = typeof obj.source === 'string' ? obj.source.toLowerCase() : 'lmu';
+  const source: SimSource = VALID_SOURCES.has(rawSource as SimSource)
+    ? (rawSource as SimSource)
+    : 'lmu';
+
+  const rawType = typeof obj.sessionType === 'string' ? obj.sessionType.toLowerCase() : 'unknown';
+  const sessionType: SessionType = VALID_SESSION_TYPES.has(rawType as SessionType)
+    ? (rawType as SessionType)
+    : 'unknown';
+
+  const laps: RecordedLap[] = [];
+  for (let i = 0; i < obj.laps.length; i++) {
+    const rawLap = obj.laps[i];
+    if (!rawLap || typeof rawLap !== 'object') continue;
+    const lapObj = rawLap as Record<string, unknown>;
+    if (!Array.isArray(lapObj.samples) || lapObj.samples.length === 0) continue;
+
+    const samples: LapSample[] = [];
+    for (const rawSample of lapObj.samples) {
+      if (!rawSample || typeof rawSample !== 'object') continue;
+      const s = rawSample as Record<string, unknown>;
+      if (typeof s.d !== 'number' || typeof s.t !== 'number') continue;
+      const sample: LapSample = {
+        d: s.d,
+        t: s.t,
+        spd: asFiniteNumber(s.spd),
+        rpm: asFiniteNumber(s.rpm),
+        g: asFiniteNumber(s.g),
+        thr: asFiniteNumber(s.thr),
+        brk: asFiniteNumber(s.brk),
+        steer: asFiniteNumber(s.steer),
+        fuel: asFiniteNumber(s.fuel),
+        tFl: asFiniteNumber(s.tFl, 85),
+        tFr: asFiniteNumber(s.tFr, 85),
+        tRl: asFiniteNumber(s.tRl, 85),
+        tRr: asFiniteNumber(s.tRr, 85),
+      };
+      if (typeof s.ve === 'number' && Number.isFinite(s.ve)) sample.ve = s.ve;
+      if (typeof s.soc === 'number' && Number.isFinite(s.soc)) sample.soc = s.soc;
+      if (typeof s.x === 'number' && Number.isFinite(s.x)) sample.x = s.x;
+      if (typeof s.z === 'number' && Number.isFinite(s.z)) sample.z = s.z;
+      samples.push(sample);
+    }
+
+    if (!samples.length) continue;
+    const maxSpeed = samples.reduce((acc, s) => Math.max(acc, s.spd), 0);
+    laps.push({
+      lapNumber: asFiniteNumber(lapObj.lapNumber, i + 1),
+      lapTimeMs: asFiniteNumber(lapObj.lapTimeMs, samples[samples.length - 1].t * 1000),
+      valid: typeof lapObj.valid === 'boolean' ? lapObj.valid : true,
+      fuelUsedL: asFiniteNumber(lapObj.fuelUsedL),
+      maxSpeedKmh: asFiniteNumber(lapObj.maxSpeedKmh, maxSpeed),
+      samples,
+    });
+  }
+
+  if (!laps.length) {
+    throw new Error('Invalid session file: no laps with valid telemetry samples found.');
+  }
+
+  return {
+    id:
+      typeof obj.id === 'string' && obj.id.trim()
+        ? obj.id.trim()
+        : `import_${Date.now().toString(36)}`,
+    source,
+    trackName:
+      typeof obj.trackName === 'string' && obj.trackName.trim()
+        ? obj.trackName.trim()
+        : 'Unknown Track',
+    carName:
+      typeof obj.carName === 'string' && obj.carName.trim()
+        ? obj.carName.trim()
+        : 'Unknown Car',
+    sessionType,
+    startedAtMs: asFiniteNumber(obj.startedAtMs, Date.now()),
+    trackTempC: asFiniteNumber(obj.trackTempC, 28),
+    airTempC: asFiniteNumber(obj.airTempC, 22),
+    laps,
+  };
+}
+
+/** Build a clean, filesystem-safe filename for an exported session JSON. */
+export function buildExportFilename(session: RecordedSession): string {
+  const slug = (s: string) =>
+    s
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 32) || 'session';
+  const date = new Date(session.startedAtMs || Date.now()).toISOString().slice(0, 10);
+  return `pitwall-${session.source}-${slug(session.trackName)}-${date}.json`;
+}
+
+/** Trigger a browser/webview download of the session as a standalone `.json` file. */
+export function downloadSessionJson(session: RecordedSession): void {
+  if (typeof document === 'undefined' || typeof URL === 'undefined') return;
+  const blob = new Blob([JSON.stringify(session, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = buildExportFilename(session);
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 
 /**
  * Filter out non-monotonic distance jumps (e.g. pit-exit wraps recorded on

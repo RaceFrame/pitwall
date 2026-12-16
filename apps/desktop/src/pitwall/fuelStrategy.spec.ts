@@ -3,7 +3,7 @@ import {
   DEFAULT_FUEL_CONFIG,
   deriveBaselineFromSession,
 } from './fuelStrategy';
-import { generateDemoSession } from './analysisUtils';
+import { generateDemoSession } from '@pitwall/analysis';
 
 describe('fuelStrategy', () => {
   it('computes sprint race fuel with zero pit stops', () => {
