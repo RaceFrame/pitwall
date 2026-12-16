@@ -15,20 +15,43 @@ plus local post-session lap comparison.
 — or grab a specific version from the [releases page](https://github.com/RaceFrame/pitwall/releases).
 
 > **SmartScreen note:** the installer isn't code-signed (yet), so Windows may show a
-> "Windows protected your PC" screen. Click _More info_ → _Run anyway_. The entire
-> source code is public in this repo, so you can audit exactly what runs on your machine.
+> "Windows protected your PC" screen. Click _More info_ → _Run anyway_. Every release is
+> built transparently on GitHub Actions with published `SHA256SUMS.txt` checksums and
+> verifiable GitHub build provenance attestations (`gh attestation verify`).
 
-Quick start: install → pick your sim in the title bar → arrange widgets in the Layout
-Editor → set your sim to **borderless/windowed** → hit **Go Live**. **F8** toggles the
-overlay at any time, even while the sim has focus.
+Quick start: run the per-user installer (no admin prompt) → pick your sim in the sidebar
+(**Active Sim**) → arrange widgets in the **Layout Editor** → set your sim to
+**borderless/windowed** → hit **Go Live**. **F8** toggles the overlay at any time, even
+while the sim has focus.
+
+> **Le Mans Ultimate setup:** enable **Settings → Gameplay → Enable Plugins** inside LMU.
+> PITWALL reads LMU's native `LMU_Data` shared memory directly — no third-party DLL plugin
+> required.
+
+## What's new in v1.1.0
+
+- **Native Le Mans Ultimate support** — direct Rust reader for LMU's built-in `LMU_Data`
+  shared memory with witness-read coherence checks and automatic reconnection across all sims.
+- **Endurance & Car widgets** — new **Energy & Hybrid** (Virtual Energy %, Battery SoC %,
+  live deploy/regen kW) and **Electronics** (TC, TC Slip, TC Cut, ABS, Brake Bias %, Motor
+  Map) widgets, plus per-corner tyre wear `%` in **Tyres**.
+- **Local post-session Analysis** — non-blocking background lap recorder + new **Analysis**
+  tab to compare any two laps (**Ref A** vs **Cmp B**) across synchronized distance charts
+  (cumulative time delta, speed, pedals, steering, and LMU Virtual Energy / SoC).
+- **Smoother & verifiable releases** — branded per-user NSIS installer, signed in-app
+  auto-updates (`tauri-plugin-updater`), `SHA256SUMS.txt`, SLSA build provenance, MIT
+  license, and [`PRIVACY.md`](PRIVACY.md).
 
 ## How it works
 
 - **Go Live** opens a separate transparent, borderless, always-on-top, **click-through**
   window that floats over the game — it never steals your mouse.
-- Telemetry is read natively in Rust (via the
-  [`simetry`](https://crates.io/crates/simetry) crate) and streamed to the UI over a
-  dedicated IPC channel, without touching your frame times.
+- Telemetry is read natively in Rust (direct Windows shared memory for **Le Mans Ultimate**
+  `LMU_Data`, and [`simetry`](https://crates.io/crates/simetry) for **iRacing** and
+  **ACC**), streamed over a dedicated Tauri IPC channel at 60 Hz with automatic
+  reconnection.
+- Completed laps are recorded locally in the background (non-blocking) for the built-in
+  **Analysis** lap-comparison view.
 - Layouts are arranged on a virtual canvas in the **Layout Editor** and saved as
   per-discipline **profiles**.
 - A built-in **synthetic feed** powers everything off-Windows, so layouts can be designed
@@ -37,16 +60,16 @@ overlay at any time, even while the sim has focus.
 
 ## Stack
 
-| Layer          | Technology                                                             |
-| -------------- | ---------------------------------------------------------------------- |
-| Monorepo       | [Nx](https://nx.dev) 22 + npm                                          |
-| Language       | TypeScript 5.9 (frontend) / Rust 2021 (desktop backend)                |
-| Frontend       | React 19 + [Vite](https://vite.dev) 8                                  |
-| Desktop shell  | [Tauri](https://v2.tauri.app) 2 (Rust)                                 |
-| Sim connectors | [`simetry`](https://crates.io/crates/simetry) (iRacing / ACC)          |
-| State          | [zustand](https://zustand.docs.pmnd.rs) 5                              |
-| Styling        | PITWALL design tokens (pure CSS, `libs/ui`); Tailwind v4 in `apps/web` |
-| Tests          | [Vitest](https://vitest.dev) 4                                         |
+| Layer          | Technology                                                                       |
+| -------------- | -------------------------------------------------------------------------------- |
+| Monorepo       | [Nx](https://nx.dev) 22 + npm                                                    |
+| Language       | TypeScript 5.9 (frontend) / Rust 2021 (desktop backend)                          |
+| Frontend       | React 19 + [Vite](https://vite.dev) 8                                            |
+| Desktop shell  | [Tauri](https://v2.tauri.app) 2 (Rust) + `tauri-plugin-updater`                  |
+| Sim connectors | Native `LMU_Data` shared memory (LMU) · [`simetry`](https://crates.io/crates/simetry) (iRacing / ACC) |
+| State          | [zustand](https://zustand.docs.pmnd.rs) 5                                        |
+| Styling        | PITWALL design tokens (pure CSS, `libs/ui`); Tailwind v4 in `apps/web`           |
+| Tests & CI     | [Vitest](https://vitest.dev) 4 · `cargo test` / `clippy` (GitHub Actions)        |
 
 ## Monorepo layout
 
@@ -103,10 +126,11 @@ npx nx test <project>                  # vitest for a project (core, telemetry, 
 ### Releases
 
 Releases are built by CI: pushing a tag `v*` triggers
-[`release.yml`](.github/workflows/release.yml), which builds the NSIS installer on a
-Windows runner (the installer version is synced from the tag) and attaches it to a draft
-GitHub release — including a stable-named `PITWALL-setup.exe` alias so the
-`releases/latest` download link never changes.
+[`release.yml`](.github/workflows/release.yml), which builds the per-user NSIS installer
+on a Windows runner (version synced from the tag), signs updater artifacts (`latest.json`
++ `.sig`), generates `SHA256SUMS.txt` and a GitHub build provenance attestation, and
+attaches everything (plus the stable `PITWALL-setup.exe` alias) to a draft GitHub release.
+See [`docs/releasing.md`](docs/releasing.md) for signing details.
 
 ## Further reading
 
