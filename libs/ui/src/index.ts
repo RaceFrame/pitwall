@@ -18,6 +18,8 @@ export {
   TrackMapWidget,
   DeltaWidget,
   FuelWidget,
+  EnergyWidget,
+  ElectronicsWidget,
   RelativeWidget,
   WIDGET_CATALOG,
 } from './pitwall/widgets';

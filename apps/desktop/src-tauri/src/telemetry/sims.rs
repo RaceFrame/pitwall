@@ -195,6 +195,7 @@ mod imp {
                     state.read_name::<f32>("LRpress").unwrap_or(0.0) as f64,
                     state.read_name::<f32>("RRpress").unwrap_or(0.0) as f64,
                 ],
+                wear_pct: None,
             };
 
             Ok(Frame {
@@ -219,6 +220,7 @@ mod imp {
                 },
                 position,
                 tyres,
+                endurance: None,
             })
         }
     }
@@ -300,6 +302,7 @@ mod imp {
                     physics.wheels.rear_left.tyre_pressure as f64 * PSI_TO_KPA,
                     physics.wheels.rear_right.tyre_pressure as f64 * PSI_TO_KPA,
                 ],
+                wear_pct: None,
             };
 
             Ok(Frame {
@@ -326,6 +329,7 @@ mod imp {
                 },
                 position: graphics.position.max(1) as u32,
                 tyres,
+                endurance: None,
             })
         }
     }

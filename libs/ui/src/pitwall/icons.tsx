@@ -32,6 +32,8 @@ export const ICONS = {
   bell: 'M6 9a6 6 0 1112 0c0 5 2 6 2 6H4s2-1 2-6zM10 21h4',
   link: 'M9 15l6-6M10 6l1-1a4 4 0 016 6l-1 1M14 18l-1 1a4 4 0 01-6-6l1-1',
   speed: 'M12 14a2 2 0 100-4 2 2 0 000 4zm0-10a9 9 0 00-9 9M21 13a9 9 0 00-4-7M13 12l5-4',
+  bolt: 'M13 2L4 14h6l-1 8 9-12h-6l1-8z',
+  chip: 'M7 7h10v10H7V7zm3-5v5m4-5v5m-4 10v5m4-5v5M2 10h5m-5 4h5m10-4h5m-5 4h5',
 } as const;
 
 export type IconName = keyof typeof ICONS;

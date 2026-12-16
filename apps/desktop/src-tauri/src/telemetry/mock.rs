@@ -8,7 +8,7 @@ use std::time::Instant;
 
 use async_trait::async_trait;
 
-use super::model::{Frame, Lap, Session, SessionType, Source, Tyres};
+use super::model::{Endurance, Frame, HybridMotorState, Lap, Session, SessionType, Source, Tyres};
 use super::{Result, TelemetrySource};
 
 /// Length of a simulated lap, in seconds.
@@ -138,6 +138,36 @@ impl TelemetrySource for MockSource {
                 160.0 + 0.1 * (base_temp + side),
                 160.0 + 0.1 * (base_temp - side),
             ],
+            wear_pct: Some([96.0, 95.0, 92.0, 90.0]),
+        };
+
+        let motor_state = if brake > 0.15 {
+            HybridMotorState::Regen
+        } else if throttle > 0.7 {
+            HybridMotorState::Propulsion
+        } else {
+            HybridMotorState::Inactive
+        };
+        let endurance = Endurance {
+            virtual_energy_pct: (82.0 - t * 0.03).clamp(0.0, 100.0),
+            soc_pct: (58.0 + (phase * std::f64::consts::TAU).sin() * 14.0).clamp(0.0, 100.0),
+            regen_kw: if brake > 0.15 { brake * 200.0 } else { 0.0 },
+            motor_state,
+            brake_bias_pct: 55.5,
+            tc: 4,
+            tc_max: 10,
+            tc_slip: 3,
+            tc_slip_max: 10,
+            tc_cut: 2,
+            tc_cut_max: 10,
+            abs: 5,
+            abs_max: 12,
+            motor_map: 2,
+            motor_map_max: 5,
+            tc_active: throttle > 0.92 && side.abs() > 2.5,
+            abs_active: brake > 0.75,
+            speed_limiter_active: false,
+            lap_invalidated: false,
         };
 
         Ok(Frame {
@@ -162,6 +192,7 @@ impl TelemetrySource for MockSource {
             },
             position: 1,
             tyres,
+            endurance: Some(endurance),
         })
     }
 }

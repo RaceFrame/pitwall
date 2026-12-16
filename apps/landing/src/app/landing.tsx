@@ -212,7 +212,7 @@ export function Landing() {
       <section id="widgets" className="lp-section">
         <div className="lp-kicker">WIDGET LIBRARY</div>
         <h2 className="lp-h2">
-          Six widgets. <b>All live.</b>
+          {WIDGET_CATALOG.length} widgets. <b>All live.</b>
         </h2>
         <p className="lp-lead">
           These aren't screenshots — every widget below is the real component running on the
