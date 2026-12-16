@@ -51,6 +51,9 @@ export function App() {
   });
   // The transparent overlay window is open (Tauri only).
   const [armed, setArmed] = useState(false);
+  // Signed update available via `tauri-plugin-updater` (Tauri desktop only).
+  const [availableUpdate, setAvailableUpdate] = useState<{ version: string; notes?: string | null } | null>(null);
+  const [updating, setUpdating] = useState(false);
 
   // The selected sim *is* the telemetry source — picking one in the switcher
   // calls `setSource`, which restarts the engine on that source (see the bridge
@@ -71,6 +74,30 @@ export function App() {
   useEffect(() => {
     document.documentElement.style.setProperty('--accent', ACCENT);
   }, []);
+
+  // Check once on startup for a newer signed GitHub Release (no-op outside
+  // Tauri or in builds without an embedded updater pubkey).
+  useEffect(() => {
+    if (!isTauri()) return;
+    let cancelled = false;
+    invoke<{ version: string; notes?: string | null } | null>('check_update')
+      .then((info) => {
+        if (!cancelled && info) setAvailableUpdate(info);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const installUpdate = useCallback(() => {
+    if (updating) return;
+    setUpdating(true);
+    invoke('install_update').catch((err) => {
+      console.error('install_update failed', err);
+      setUpdating(false);
+    });
+  }, [updating]);
 
   // Keep the armed state in sync if the overlay is closed elsewhere (F8 only
   // toggles visibility, so this fires on open/close).
@@ -251,6 +278,17 @@ export function App() {
               <div className="page-sub">{ps}</div>
             </div>
             <div className="topbar-actions">
+              {availableUpdate && (
+                <button
+                  className="btn"
+                  onClick={installUpdate}
+                  disabled={updating}
+                  title={availableUpdate.notes ?? `Install PITWALL v${availableUpdate.version}`}
+                  style={{ borderColor: 'var(--accent-dim)', color: 'var(--accent)' }}
+                >
+                  {updating ? 'Updating…' : `Update v${availableUpdate.version}`}
+                </button>
+              )}
               <button className="btn ghost" style={{ padding: 9 }}>
                 <Icon name="bell" size={18} />
               </button>

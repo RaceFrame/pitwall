@@ -33,8 +33,13 @@ jobs:
 
       # The installer's version comes from tauri.conf.json, not the git tag —
       # sync it from the tag (v1.0.2 → 1.0.2) so they can never drift apart.
-      - name: Sync version from tag
+      # When updater signing keys are configured in repo secrets, also enable
+      # `createUpdaterArtifacts` so tauri-action signs the installer and uploads
+      # `latest.json` + `.sig` for in-app auto-updates.
+      - name: Sync version & updater config
         shell: bash
+        env:
+          HAS_UPDATER_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' && secrets.PITWALL_UPDATER_PUBKEY != '' }}
         run: |
           V="${GITHUB_REF_NAME#v}"
           node -e '
@@ -42,9 +47,13 @@ jobs:
             const f = "apps/desktop/src-tauri/tauri.conf.json";
             const j = JSON.parse(fs.readFileSync(f, "utf8"));
             j.version = process.argv[1];
+            if (process.env.HAS_UPDATER_KEY === "true") {
+              j.bundle = j.bundle || {};
+              j.bundle.createUpdaterArtifacts = true;
+            }
             fs.writeFileSync(f, JSON.stringify(j, null, 2) + "\n");
           ' "$V"
-          echo "tauri.conf.json version set to $V"
+          echo "tauri.conf.json version set to $V (updater artifacts: $HAS_UPDATER_KEY)"
 
       # Builds the frontend (beforeBuildCommand: `npx nx build desktop`), compiles
       # the Rust app and bundles the NSIS installer, then uploads it to a draft
@@ -53,11 +62,15 @@ jobs:
         id: tauri
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          PITWALL_UPDATER_PUBKEY: ${{ secrets.PITWALL_UPDATER_PUBKEY }}
         with:
           projectPath: apps/desktop
           tagName: ${{ github.ref_name }}
           releaseName: 'PITWALL ${{ github.ref_name }}'
           releaseDraft: true
+          includeUpdaterJson: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' && secrets.PITWALL_UPDATER_PUBKEY != '' }}
           args: --bundles nsis
 
       # Also attach a stable-named copy and SHA-256 checksums so users (and the

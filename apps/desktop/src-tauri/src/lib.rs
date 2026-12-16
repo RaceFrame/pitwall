@@ -7,6 +7,7 @@
 
 mod overlay;
 mod telemetry;
+mod updater;
 
 use telemetry::engine;
 
@@ -19,6 +20,12 @@ pub fn run() {
             // Install the telemetry engine into managed state. The frontend
             // starts/stops streaming explicitly via `start_telemetry`.
             engine::register(&app.handle());
+
+            #[cfg(desktop)]
+            {
+                app.handle()
+                    .plugin(tauri_plugin_updater::Builder::new().build())?;
+            }
 
             // F8 toggles the overlay on/off, system-wide (works while the game
             // is focused). Desktop only — global shortcuts don't exist on mobile.
@@ -43,6 +50,8 @@ pub fn run() {
             engine::stop_telemetry,
             overlay::open_overlay,
             overlay::close_overlay,
+            updater::check_update,
+            updater::install_update,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
