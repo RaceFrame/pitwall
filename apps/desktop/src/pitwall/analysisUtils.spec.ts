@@ -128,5 +128,15 @@ describe('analysisUtils', () => {
     const snapped = findNearestTrackPoint(map.points, mid!.x + 1, mid!.y - 1, 20);
     expect(snapped).not.toBeNull();
     expect(snapped!.d).toBeCloseTo(0.5, 1);
+
+    // DirectX (+X = East, +Z = North) counter-clockwise loop stays counter-clockwise
+    // in SVG (where Y grows downward, so CCW shoelace signed area is negative).
+    let signedArea = 0;
+    for (let i = 0; i < map.points.length - 1; i++) {
+      const a = map.points[i];
+      const b = map.points[i + 1];
+      signedArea += a.x * b.y - b.x * a.y;
+    }
+    expect(signedArea).toBeLessThan(0);
   });
 });

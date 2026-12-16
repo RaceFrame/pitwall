@@ -1,7 +1,7 @@
 //! Local post-session telemetry recorder and storage.
 //!
 //! Hooks into [`super::engine`] to capture completed laps for every supported
-//! sim (LMU, iRacing, ACC, and Mock) at ~250 distance-spaced samples per lap,
+//! sim (LMU, iRacing, ACC, and Mock) at ~650 distance-spaced samples per lap,
 //! flushing each session atomically as JSON under `<app_data_dir>/sessions/`.
 
 use std::fs;
@@ -15,12 +15,13 @@ use tokio::sync::mpsc;
 
 use super::model::{Frame, Session, SessionType, Source};
 
-/// Minimum normalized lap distance delta between stored samples (~250 pts/lap).
-const SAMPLE_DIST_STEP: f64 = 0.004;
+/// Minimum normalized lap distance delta between stored samples (~667 pts/lap,
+/// ~6.5 m per sample at Interlagos / ~20 m at Le Mans for crisp pedal traces).
+const SAMPLE_DIST_STEP: f64 = 0.0015;
 /// Minimum samples required before a lap rollover is saved (filters pit/out-lap noise).
 const MIN_SAMPLES_PER_LAP: usize = 15;
 /// Maximum samples retained for a single lap (safety cap against corrupted telemetry).
-const MAX_SAMPLES_PER_LAP: usize = 1_000;
+const MAX_SAMPLES_PER_LAP: usize = 2_000;
 /// Minimum plausible lap time in ms (5 seconds).
 const MIN_PLAUSIBLE_LAP_MS: f64 = 5_000.0;
 

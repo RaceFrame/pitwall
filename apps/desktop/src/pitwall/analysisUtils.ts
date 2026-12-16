@@ -222,7 +222,7 @@ export function findBestLapIndex(laps: readonly RecordedLap[]): number {
 
 interface ProjectionTransform {
   minX: number;
-  minZ: number;
+  maxZ: number;
   scale: number;
   offsetX: number;
   offsetY: number;
@@ -259,12 +259,13 @@ function buildTrackProjection(
   const scale = Math.min(usableW / Math.max(spanX, 1e-6), usableH / Math.max(spanZ, 1e-6));
   const offsetX = padding + (usableW - spanX * scale) / 2;
   const offsetY = padding + (usableH - spanZ * scale) / 2;
-  return { minX, minZ, scale, offsetX, offsetY };
+  return { minX, maxZ, scale, offsetX, offsetY };
 }
 
 /**
  * Project a lap's recorded world `(x, z)` coordinates into an SVG viewBox
- * while preserving true circuit aspect ratio and centering the outline.
+ * while preserving true circuit aspect ratio, orientation (+Z = North/Up in
+ * DirectX/LMU world space), and centering the outline.
  */
 export function projectTrackPoints(
   samples: readonly LapSample[],
@@ -280,16 +281,19 @@ export function projectTrackPoints(
     out.push({
       d: s.d,
       x: proj.offsetX + (s.x - proj.minX) * proj.scale,
-      y: proj.offsetY + (s.z - proj.minZ) * proj.scale,
+      y: proj.offsetY + (proj.maxZ - s.z) * proj.scale,
     });
   }
   return out;
 }
 
 /**
- * Build projected circuit segments coloured by local time gain/loss between
- * Reference (A) and Compare (B) laps. Negative `rateS` means B gained time on
- * that segment; positive `rateS` means B lost time.
+ * Build projected circuit segments coloured by smoothed local time gain/loss
+ * between Reference (A) and Compare (B) laps. Negative `rateS` means B gained
+ * time on that corner/segment; positive `rateS` means B lost time.
+ *
+ * `maxAbsRateS` is a robust 90th-percentile scale (with a small floor) so one
+ * sharp braking-point outlier cannot wash the rest of the circuit out to grey.
  */
 export function computeTrackDeltaSegments(
   refSamples: readonly LapSample[],
@@ -321,17 +325,21 @@ export function computeTrackDeltaSegments(
     points.push({
       d,
       x: proj.offsetX + (r.x - proj.minX) * proj.scale,
-      y: proj.offsetY + (r.z - proj.minZ) * proj.scale,
+      y: proj.offsetY + (proj.maxZ - r.z) * proj.scale,
     });
     deltas.push(c.t - r.t);
   }
 
+  const win = Math.min(3, Math.floor(points.length / 10));
   const segments: TrackDeltaSegment[] = [];
-  let maxAbsRateS = 0;
+  const absRates: number[] = [];
+
   for (let i = 0; i < points.length - 1; i++) {
-    const rateS = deltas[i + 1] - deltas[i];
-    const absRate = Math.abs(rateS);
-    if (absRate > maxAbsRateS) maxAbsRateS = absRate;
+    const loIdx = Math.max(0, i - win);
+    const hiIdx = Math.min(points.length - 1, i + 1 + win);
+    const span = Math.max(1, hiIdx - loIdx);
+    const rateS = (deltas[hiIdx] - deltas[loIdx]) / span;
+    absRates.push(Math.abs(rateS));
     segments.push({
       x1: points[i].x,
       y1: points[i].y,
@@ -341,6 +349,12 @@ export function computeTrackDeltaSegments(
       rateS,
     });
   }
+
+  absRates.sort((a, b) => a - b);
+  const p90 = absRates.length
+    ? absRates[Math.min(absRates.length - 1, Math.floor(absRates.length * 0.9))]
+    : 0;
+  const maxAbsRateS = Math.max(p90, 0.004);
 
   return { points, segments, maxAbsRateS };
 }
@@ -399,36 +413,36 @@ export function findNearestTrackPoint(
   return best;
 }
 
-// Closed-loop Circuit de la Sarthe-inspired waypoints (world metres, approx 13.6 km).
+// Closed-loop Circuit de la Sarthe-inspired waypoints (world metres, +X = East, +Z = North).
 const DEMO_LE_MANS_WAYPOINTS: readonly [number, number][] = [
-  [-120, -260],  // Start / Finish straight
-  [-80, -680],   // Dunlop sweep
-  [40, -900],    // Dunlop chicane
-  [180, -820],   // Dunlop bridge / Esses entry
-  [330, -960],   // Forest Esses
-  [540, -1040],  // Tertre Rouge
-  [820, -780],   // Mulsanne straight part 1
-  [1120, -470],  // Forza chicane entry
-  [1160, -400],  // Forza chicane
-  [1240, -340],  // Mulsanne straight part 2
-  [1520, -40],   // Michelin chicane entry
-  [1540, 40],    // Michelin chicane
-  [1620, 120],   // Mulsanne hump
-  [1920, 440],   // Mulsanne braking
-  [1980, 560],   // Mulsanne corner
-  [1620, 740],   // Straight toward Indianapolis
-  [1160, 880],   // Indianapolis fast right-left
-  [920, 1020],   // Arnage approach
-  [780, 960],    // Arnage hairpin
-  [640, 680],    // Straight toward Porsche curves
-  [440, 400],    // Porsche curves entry
-  [310, 320],    // Porsche curves fast left
-  [240, 160],    // Corvette curves
-  [90, 110],     // Karting
-  [-40, 140],    // Ford chicane 1
-  [-130, 80],    // Ford chicane 2
-  [-140, -60],   // Pit straight entry
-  [-120, -260],  // Close loop at S/F
+  [-120, 260],   // Start / Finish straight
+  [-80, 680],    // Dunlop sweep
+  [40, 900],     // Dunlop chicane
+  [180, 820],    // Dunlop bridge / Esses entry
+  [330, 960],    // Forest Esses
+  [540, 1040],   // Tertre Rouge
+  [820, 780],    // Mulsanne straight part 1
+  [1120, 470],   // Forza chicane entry
+  [1160, 400],   // Forza chicane
+  [1240, 340],   // Mulsanne straight part 2
+  [1520, 40],    // Michelin chicane entry
+  [1540, -40],   // Michelin chicane
+  [1620, -120],  // Mulsanne hump
+  [1920, -440],  // Mulsanne braking
+  [1980, -560],  // Mulsanne corner
+  [1620, -740],  // Straight toward Indianapolis
+  [1160, -880],  // Indianapolis fast right-left
+  [920, -1020],  // Arnage approach
+  [780, -960],   // Arnage hairpin
+  [640, -680],   // Straight toward Porsche curves
+  [440, -400],   // Porsche curves entry
+  [310, -320],   // Porsche curves fast left
+  [240, -160],   // Corvette curves
+  [90, -110],    // Karting
+  [-40, -140],   // Ford chicane 1
+  [-130, -80],   // Ford chicane 2
+  [-140, 60],    // Pit straight entry
+  [-120, 260],   // Close loop at S/F
 ];
 
 function sampleClosedTrackLoop(waypoints: readonly [number, number][], d: number): [number, number] {

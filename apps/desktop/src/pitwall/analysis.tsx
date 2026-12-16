@@ -55,7 +55,7 @@ function SyncChart({ title, unit, height = 112, hoverDist, onHover, rightTag, ch
   };
 
   return (
-    <div style={{ background: 'rgba(255,255,255,0.02)', border: '1px solid var(--line)', borderRadius: 10, padding: '10px 12px' }}>
+    <div style={{ minWidth: 0, overflow: 'hidden', background: 'rgba(255,255,255,0.02)', border: '1px solid var(--line)', borderRadius: 10, padding: '10px 12px' }}>
       <div style={{ display: 'flex', alignItems: 'center', marginBottom: 6 }}>
         <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.12em', color: 'var(--tx-2)', textTransform: 'uppercase' }}>
           {title}
@@ -122,16 +122,16 @@ function blendRgb(a: [number, number, number], b: [number, number, number], t: n
 
 /** Map local delta rate (s/segment) to green (B faster) / slate (even) / red (B slower). */
 function deltaSegmentColor(rateS: number, maxAbsRateS: number): string {
-  const scale = Math.max(maxAbsRateS * 0.85, 0.012);
+  const scale = Math.max(maxAbsRateS, 0.004);
   const norm = Math.max(-1, Math.min(1, rateS / scale));
   const neutral: [number, number, number] = [92, 108, 130];
-  if (Math.abs(norm) < 0.08) return 'rgb(92,108,130)';
+  if (Math.abs(norm) < 0.05) return 'rgb(92,108,130)';
   if (norm < 0) {
     // Compare lap (B) gaining time -> emerald green
-    return blendRgb(neutral, [46, 230, 160], Math.pow(-norm, 0.7));
+    return blendRgb(neutral, [46, 230, 160], Math.pow(-norm, 0.58));
   }
   // Compare lap (B) losing time -> telemetry red
-  return blendRgb(neutral, [255, 59, 70], Math.pow(norm, 0.7));
+  return blendRgb(neutral, [255, 59, 70], Math.pow(norm, 0.58));
 }
 
 interface TrackMapCardProps {
@@ -447,6 +447,30 @@ export function Analysis() {
     [refSamples, cmpSamples],
   );
 
+  const hasSoc = useMemo(
+    () => Boolean(refSamples.some((s) => (s.soc ?? 0) > 1) || cmpSamples.some((s) => (s.soc ?? 0) > 1)),
+    [refSamples, cmpSamples],
+  );
+
+  const veRange = useMemo(() => {
+    let minV = Infinity;
+    let maxV = -Infinity;
+    const scan = (arr: readonly LapSample[]) => {
+      for (const s of arr) {
+        if (s.ve == null) continue;
+        if (s.ve < minV) minV = s.ve;
+        if (s.ve > maxV) maxV = s.ve;
+      }
+    };
+    scan(refSamples);
+    if (comparing) scan(cmpSamples);
+    if (!Number.isFinite(minV) || !Number.isFinite(maxV)) return { min: 0, max: 100 };
+    const pad = Math.max(0.5, (maxV - minV) * 0.15);
+    const lo = Math.max(0, minV - pad);
+    const hi = Math.min(100, Math.max(lo + 2, maxV + pad));
+    return { min: lo, max: hi };
+  }, [refSamples, cmpSamples, comparing]);
+
   const hoverRef = useMemo(
     () => (hoverDist !== null && refSamples.length ? interpolateSample(refSamples, hoverDist) : null),
     [hoverDist, refSamples],
@@ -615,7 +639,7 @@ export function Analysis() {
         </div>
 
         {/* ================= RIGHT: SYNCHRONIZED CHARTS ================= */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 14, minWidth: 0 }}>
           {/* Session & comparison summary header */}
           <div className="card" style={{ padding: '14px 18px', display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
             <div style={{ minWidth: 0 }}>
@@ -810,7 +834,7 @@ export function Analysis() {
 
           {/* 4. Steering & LMU Virtual Energy / Tyre Temp */}
           {refLap && (
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: 14 }}>
               <SyncChart
                 title="Steering Angle"
                 unit="deg"
@@ -835,21 +859,46 @@ export function Analysis() {
               </SyncChart>
 
               <SyncChart
-                title={hasVe ? 'Virtual Energy & SoC' : 'Avg Tyre Temp'}
+                title={hasVe ? (hasSoc ? 'Virtual Energy & SoC' : 'Virtual Energy') : 'Avg Tyre Temp'}
                 unit={hasVe ? '%' : '°C'}
                 height={96}
                 hoverDist={hoverDist}
                 onHover={setHoverDist}
-                rightTag={hasVe ? 'VE · SoC' : '60–120°C'}
+                rightTag={
+                  hasVe
+                    ? hasSoc
+                      ? 'VE · SoC (0–100%)'
+                      : `${veRange.min.toFixed(1)}–${veRange.max.toFixed(1)}%`
+                    : '60–120°C'
+                }
               >
                 {({ h, xOf }) => {
-                  if (hasVe) {
+                  if (hasVe && hasSoc) {
                     const yVe = (s: LapSample) => h - ((s.ve ?? 0) / 100) * (h - 8) - 4;
                     const ySoc = (s: LapSample) => h - ((s.soc ?? 0) / 100) * (h - 8) - 4;
                     return (
                       <>
                         <path d={buildPath(refSamples, xOf, yVe)} fill="none" stroke="#f5b700" strokeWidth={1.9} />
                         <path d={buildPath(refSamples, xOf, ySoc)} fill="none" stroke={REF_COLOR} strokeWidth={1.6} />
+                        {comparing && cmpSamples.length > 1 && (
+                          <>
+                            <path d={buildPath(cmpSamples, xOf, yVe)} fill="none" stroke="#f5b700" strokeOpacity={0.6} strokeWidth={1.4} strokeDasharray="4 3" />
+                            <path d={buildPath(cmpSamples, xOf, ySoc)} fill="none" stroke={REF_COLOR} strokeOpacity={0.6} strokeWidth={1.4} strokeDasharray="4 3" />
+                          </>
+                        )}
+                      </>
+                    );
+                  }
+                  if (hasVe) {
+                    const span = Math.max(0.1, veRange.max - veRange.min);
+                    const yVe = (s: LapSample) =>
+                      h - Math.max(0, Math.min(1, ((s.ve ?? veRange.min) - veRange.min) / span)) * (h - 8) - 4;
+                    return (
+                      <>
+                        <path d={buildPath(refSamples, xOf, yVe)} fill="none" stroke={REF_COLOR} strokeWidth={1.9} />
+                        {comparing && cmpSamples.length > 1 && (
+                          <path d={buildPath(cmpSamples, xOf, yVe)} fill="none" stroke={CMP_COLOR} strokeWidth={1.6} strokeDasharray="4 3" />
+                        )}
                       </>
                     );
                   }

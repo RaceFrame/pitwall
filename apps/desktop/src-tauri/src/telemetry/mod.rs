@@ -57,4 +57,10 @@ pub trait TelemetrySource: Send {
     ///
     /// Returns [`Error::Ended`] when the underlying stream has closed.
     async fn next_frame(&mut self) -> Result<Frame>;
+
+    /// Return updated [`Session`] metadata when the player switches car, track,
+    /// or session without dropping the shared-memory connection (e.g. LMU).
+    async fn poll_session_change(&mut self) -> Option<Session> {
+        None
+    }
 }
