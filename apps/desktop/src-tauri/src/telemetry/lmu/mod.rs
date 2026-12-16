@@ -14,7 +14,9 @@
 pub mod layout;
 pub mod reader;
 
-use crate::telemetry::model::{Frame, Lap, Session, SessionType, Source, Tyres};
+use crate::telemetry::model::{
+    Endurance, Frame, HybridMotorState, Lap, Session, SessionType, Source, Tyres,
+};
 use layout::cstr_to_string;
 use reader::LmuSnapshot;
 
@@ -238,6 +240,7 @@ pub fn extract_frame(
     let wheels = telem.m_wheels;
     let mut temp_c = [0.0; 4];
     let mut pressure_kpa = [0.0; 4];
+    let mut wear_pct = [0.0; 4];
     for (i, w) in wheels.iter().enumerate() {
         let temps = w.m_temperature;
         let surf_center = temps[1];
@@ -249,7 +252,60 @@ pub fn extract_frame(
         };
         temp_c[i] = kelvin_to_celsius(raw_k);
         pressure_kpa[i] = { w.m_pressure }.max(0.0);
+        // LMU `mWear` is remaining tyre life fraction 0.0..=1.0 (1.0 = fresh).
+        let raw_wear = w.m_wear;
+        wear_pct[i] = (raw_wear.clamp(0.0, 1.0)) * 100.0;
     }
+
+    let raw_ve = telem.m_virtual_energy as f64;
+    let virtual_energy_pct = if raw_ve <= 1.0 {
+        (raw_ve * 100.0).clamp(0.0, 100.0)
+    } else {
+        raw_ve.clamp(0.0, 100.0)
+    };
+    let raw_soc = telem.m_state_of_charge as f64;
+    let raw_batt = telem.m_battery_charge_fraction;
+    let soc_pct = if raw_soc > 0.0 {
+        raw_soc.clamp(0.0, 100.0)
+    } else {
+        (raw_batt * 100.0).clamp(0.0, 100.0)
+    };
+    let regen_kw = telem.m_regen as f64;
+    let motor_state = match telem.m_electric_boost_motor_state {
+        1 => HybridMotorState::Inactive,
+        2 => HybridMotorState::Propulsion,
+        3 => HybridMotorState::Regen,
+        _ => HybridMotorState::Unavailable,
+    };
+    // LMU reports `mRearBrakeBias` (fraction on rear); drivers read front bias %.
+    let rear_bb = telem.m_rear_brake_bias;
+    let brake_bias_pct = if rear_bb > 0.0 && rear_bb < 1.0 {
+        ((1.0 - rear_bb) * 100.0).clamp(0.0, 100.0)
+    } else {
+        50.0
+    };
+
+    let endurance = Endurance {
+        virtual_energy_pct,
+        soc_pct,
+        regen_kw,
+        motor_state,
+        brake_bias_pct,
+        tc: telem.m_tc,
+        tc_max: telem.m_tc_max,
+        tc_slip: telem.m_tc_slip,
+        tc_slip_max: telem.m_tc_slip_max,
+        tc_cut: telem.m_tc_cut,
+        tc_cut_max: telem.m_tc_cut_max,
+        abs: telem.m_abs,
+        abs_max: telem.m_abs_max,
+        motor_map: telem.m_motor_map,
+        motor_map_max: telem.m_motor_map_max,
+        tc_active: telem.m_tc_active != 0,
+        abs_active: telem.m_abs_active != 0,
+        speed_limiter_active: telem.m_speed_limiter_active != 0 || telem.m_speed_limiter != 0,
+        lap_invalidated: telem.m_lap_invalidated != 0,
+    };
 
     Frame {
         source: Source::Lmu,
@@ -275,7 +331,9 @@ pub fn extract_frame(
         tyres: Tyres {
             temp_c,
             pressure_kpa,
+            wear_pct: Some(wear_pct),
         },
+        endurance: Some(endurance),
     }
 }
 
@@ -413,9 +471,26 @@ mod tests {
         telem.m_physical_steering_wheel_range = 360.0; // ±180° → half-lock = 90° = π/2
         telem.m_fuel = 68.5;
         telem.m_delta_best = -0.35; // 0.35s faster than best
+        telem.m_virtual_energy = 0.74;
+        telem.m_state_of_charge = 62.5;
+        telem.m_regen = 145.0;
+        telem.m_electric_boost_motor_state = 3; // regen
+        telem.m_rear_brake_bias = 0.44; // 56% front
+        telem.m_tc = 4;
+        telem.m_tc_max = 10;
+        telem.m_tc_slip = 3;
+        telem.m_tc_slip_max = 10;
+        telem.m_tc_cut = 2;
+        telem.m_tc_cut_max = 10;
+        telem.m_abs = 5;
+        telem.m_abs_max = 12;
+        telem.m_motor_map = 2;
+        telem.m_motor_map_max = 5;
+        telem.m_tc_active = 1;
         for i in 0..4 {
             telem.m_wheels[i].m_temperature = [353.15, 363.15 + i as f64, 358.15];
             telem.m_wheels[i].m_pressure = 185.0 + i as f64;
+            telem.m_wheels[i].m_wear = 0.94 - (i as f64) * 0.02;
         }
 
         let snap = LmuSnapshot {
@@ -449,6 +524,20 @@ mod tests {
         assert!((frame.tyres.temp_c[0] - 90.0).abs() < 1e-6);
         assert!((frame.tyres.temp_c[3] - 93.0).abs() < 1e-6);
         assert!((frame.tyres.pressure_kpa[0] - 185.0).abs() < 1e-6);
+        let wear = frame.tyres.wear_pct.expect("LMU reports tyre wear");
+        assert!((wear[0] - 94.0).abs() < 1e-6);
+        assert!((wear[3] - 88.0).abs() < 1e-6);
+
+        let end = frame.endurance.expect("LMU reports endurance block");
+        assert!((end.virtual_energy_pct - 74.0).abs() < 1e-3);
+        assert!((end.soc_pct - 62.5).abs() < 1e-3);
+        assert!((end.regen_kw - 145.0).abs() < 1e-3);
+        assert_eq!(end.motor_state, HybridMotorState::Regen);
+        assert!((end.brake_bias_pct - 56.0).abs() < 1e-6);
+        assert_eq!(end.tc, 4);
+        assert_eq!(end.abs, 5);
+        assert!(end.tc_active);
+        assert!(!end.abs_active);
     }
 
     #[test]

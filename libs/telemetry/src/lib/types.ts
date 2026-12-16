@@ -50,6 +50,48 @@ export interface TyreInfo {
   tempC: CornerValues;
   /** Tyre pressure in kilopascals. */
   pressureKpa: CornerValues;
+  /** Remaining tyre life in percent `0..100` (100 = fresh), when reported. */
+  wearPct?: CornerValues;
+}
+
+/** Hybrid electric boost motor mode. */
+export type HybridMotorState = 'unavailable' | 'inactive' | 'propulsion' | 'regen';
+
+/** Endurance / LMU-specific energy, hybrid, and electronics channels. */
+export interface EnduranceInfo {
+  /** Virtual energy remaining in percent `0..100`. */
+  virtualEnergyPct: number;
+  /** Hybrid battery state of charge in percent `0..100`. */
+  socPct: number;
+  /** Hybrid motor regeneration power in kW (or deployment when negative). */
+  regenKw: number;
+  /** Current electric boost motor operating mode. */
+  motorState: HybridMotorState;
+  /** Front brake bias percentage `0..100`. */
+  brakeBiasPct: number;
+  /** Traction control level and max steps. */
+  tc: number;
+  tcMax: number;
+  /** Traction control slip level and max steps. */
+  tcSlip: number;
+  tcSlipMax: number;
+  /** Traction control power-cut level and max steps. */
+  tcCut: number;
+  tcCutMax: number;
+  /** ABS level and max steps. */
+  abs: number;
+  absMax: number;
+  /** Hybrid / engine motor map level and max steps. */
+  motorMap: number;
+  motorMapMax: number;
+  /** Whether TC is actively intervening. */
+  tcActive: boolean;
+  /** Whether ABS is actively intervening. */
+  absActive: boolean;
+  /** Whether pit speed limiter is active. */
+  speedLimiterActive: boolean;
+  /** Whether the current lap has been invalidated. */
+  lapInvalidated: boolean;
 }
 
 /**
@@ -89,6 +131,8 @@ export interface TelemetryFrame {
   position: number;
   /** Tyre temperatures and pressures. */
   tyres: TyreInfo;
+  /** Endurance / hybrid / electronics telemetry (populated natively by LMU). */
+  endurance?: EnduranceInfo;
 }
 
 /**

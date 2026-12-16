@@ -54,6 +54,55 @@ pub struct Tyres {
     pub temp_c: [f64; 4],
     /// Tyre pressures in kPa `[FL, FR, RL, RR]`.
     pub pressure_kpa: [f64; 4],
+    /// Remaining tyre life `0..100` `[FL, FR, RL, RR]`, when reported by the sim.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wear_pct: Option<[f64; 4]>,
+}
+
+/// Hybrid electric boost motor mode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum HybridMotorState {
+    Unavailable,
+    Inactive,
+    Propulsion,
+    Regen,
+}
+
+impl Default for HybridMotorState {
+    fn default() -> Self {
+        HybridMotorState::Unavailable
+    }
+}
+
+/// Endurance / LMU-specific energy, hybrid, and electronics telemetry.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Endurance {
+    /// Virtual energy remaining in percent `0..100`.
+    pub virtual_energy_pct: f64,
+    /// Hybrid battery state of charge in percent `0..100`.
+    pub soc_pct: f64,
+    /// Hybrid motor regeneration power in kW.
+    pub regen_kw: f64,
+    /// Electric boost motor operating state.
+    pub motor_state: HybridMotorState,
+    /// Front brake bias percentage `0..100`.
+    pub brake_bias_pct: f64,
+    pub tc: u8,
+    pub tc_max: u8,
+    pub tc_slip: u8,
+    pub tc_slip_max: u8,
+    pub tc_cut: u8,
+    pub tc_cut_max: u8,
+    pub abs: u8,
+    pub abs_max: u8,
+    pub motor_map: u8,
+    pub motor_map_max: u8,
+    pub tc_active: bool,
+    pub abs_active: bool,
+    pub speed_limiter_active: bool,
+    pub lap_invalidated: bool,
 }
 
 /// A single telemetry frame. Mirrors the `TelemetryFrame` TS contract.
@@ -85,6 +134,9 @@ pub struct Frame {
     /// Race position (1-based).
     pub position: u32,
     pub tyres: Tyres,
+    /// Endurance / hybrid / electronics data (populated natively by LMU).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub endurance: Option<Endurance>,
 }
 
 /// Session metadata. Mirrors the `SessionFrame` TS contract.

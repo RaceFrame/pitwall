@@ -135,7 +135,7 @@ export function TiresWidget() {
                   {Math.round(t)}°
                 </div>
                 <div className="mono" style={{ fontSize: 10, color: 'var(--tx-2)' }}>
-                  {tel.tirePress[i].toFixed(1)} psi
+                  {tel.tirePress[i].toFixed(1)} psi · {Math.round(tel.tireWear[i])}%
                 </div>
               </div>
             </div>
@@ -306,6 +306,109 @@ export function FuelWidget() {
   );
 }
 
+/* =================== 6. ENERGY & HYBRID (LMU) =================== */
+export function EnergyWidget() {
+  const tel = useTelemetry(8);
+  const ve = Math.max(0, Math.min(100, tel.virtualEnergyPct));
+  const soc = Math.max(0, Math.min(100, tel.socPct));
+  const modeMeta =
+    tel.motorState === 'regen'
+      ? { label: `REGEN ${Math.round(tel.regenKw)} kW`, color: 'var(--good)' }
+      : tel.motorState === 'propulsion'
+        ? { label: 'DEPLOY', color: 'var(--accent)' }
+        : tel.motorState === 'inactive'
+          ? { label: 'IDLE', color: 'var(--tx-2)' }
+          : { label: 'ICE', color: 'var(--tx-2)' };
+  return (
+    <WidgetFrame title="Energy" accentWord="HYBRID" tag={modeMeta.label}>
+      <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', marginBottom: 6 }}>
+        <div>
+          <div style={{ fontSize: 10, color: 'var(--tx-2)', letterSpacing: '0.1em', fontWeight: 700 }}>VIRTUAL ENERGY</div>
+          <div className="mono" style={{ fontSize: 32, fontWeight: 800, lineHeight: 1.05, color: ve < 15 ? 'var(--warn)' : '#f5b700' }}>
+            {ve.toFixed(1)}
+            <span style={{ fontSize: 14, color: 'var(--tx-2)' }}>%</span>
+          </div>
+        </div>
+        <div style={{ textAlign: 'right' }}>
+          <div style={{ fontSize: 10, color: 'var(--tx-2)', letterSpacing: '0.1em', fontWeight: 700 }}>BATTERY SoC</div>
+          <div className="mono" style={{ fontSize: 22, fontWeight: 800, lineHeight: 1.05, color: modeMeta.color }}>
+            {Math.round(soc)}
+            <span style={{ fontSize: 12, color: 'var(--tx-2)' }}>%</span>
+          </div>
+        </div>
+      </div>
+
+      <div className="bar-track" style={{ height: 8, marginBottom: 8 }}>
+        <div
+          className="bar-fill"
+          style={{
+            width: `${ve}%`,
+            background: ve < 15 ? 'var(--warn)' : 'linear-gradient(90deg, #b58300, #f5b700)',
+          }}
+        />
+      </div>
+
+      <div className="bar-track" style={{ height: 6 }}>
+        <div
+          className="bar-fill"
+          style={{
+            width: `${soc}%`,
+            background: tel.motorState === 'regen' ? 'var(--good)' : 'linear-gradient(90deg, var(--accent-dim), var(--accent))',
+          }}
+        />
+      </div>
+
+      <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 9, fontSize: 11 }}>
+        <span className="mono" style={{ color: 'var(--tx-2)' }}>
+          FUEL <b style={{ color: 'var(--tx-0)' }}>{tel.fuel.toFixed(1)}L</b>
+        </span>
+        <span className="mono" style={{ color: 'var(--tx-2)' }}>
+          MAP <b style={{ color: 'var(--accent)' }}>M{tel.motorMap}</b>
+        </span>
+      </div>
+    </WidgetFrame>
+  );
+}
+
+/* =================== 7. ELECTRONICS (TC / ABS / BB) =================== */
+export function ElectronicsWidget() {
+  const tel = useTelemetry(12);
+  const tiles = [
+    { label: 'TC', value: String(tel.tc), active: tel.tcActive, color: '#ffb020' },
+    { label: 'TC SLIP', value: String(tel.tcSlip), active: false, color: 'var(--tx-0)' },
+    { label: 'TC CUT', value: String(tel.tcCut), active: false, color: 'var(--tx-0)' },
+    { label: 'ABS', value: String(tel.abs), active: tel.absActive, color: '#ff3b46' },
+    { label: 'BIAS', value: `${tel.brakeBiasPct.toFixed(1)}%`, active: false, color: 'var(--accent)' },
+    { label: 'MAP', value: `M${tel.motorMap}`, active: false, color: 'var(--good)' },
+  ];
+  return (
+    <WidgetFrame
+      title="Electronics"
+      accentWord="CAR"
+      tag={tel.absActive ? 'ABS' : tel.tcActive ? 'TC' : 'LIVE'}
+    >
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 7 }}>
+        {tiles.map((t) => (
+          <div
+            key={t.label}
+            style={{
+              background: t.active ? 'rgba(255,176,32,0.16)' : 'rgba(255,255,255,0.03)',
+              border: `1px solid ${t.active ? t.color : 'rgba(255,255,255,0.06)'}`,
+              borderRadius: 7,
+              padding: '6px 8px',
+            }}
+          >
+            <div style={{ fontSize: 9, letterSpacing: '0.11em', color: 'var(--tx-2)', fontWeight: 700 }}>{t.label}</div>
+            <div className="mono" style={{ fontSize: 16, fontWeight: 800, color: t.color, lineHeight: 1.15, marginTop: 2 }}>
+              {t.value}
+            </div>
+          </div>
+        ))}
+      </div>
+    </WidgetFrame>
+  );
+}
+
 /* =================== bonus: RELATIVE =================== */
 export function RelativeWidget() {
   const rows = [
@@ -386,5 +489,7 @@ export const WIDGET_CATALOG: WidgetCatalogEntry[] = [
   // { id: 'map', name: 'Track Map', icon: 'map', cat: 'Track', desc: 'Live position, rivals & sector splits on the circuit.', Comp: TrackMapWidget, w: 248, popular: true },
   { id: 'delta', name: 'Lap Delta', icon: 'delta', cat: 'Timing', desc: 'Gain/loss vs your best lap, updated continuously.', Comp: DeltaWidget, w: 248, popular: true },
   { id: 'fuel', name: 'Fuel Calc', icon: 'fuel', cat: 'Strategy', desc: 'Tank level, per-lap burn & laps-to-finish margin.', Comp: FuelWidget, w: 248, popular: true },
+  { id: 'energy', name: 'Energy & Hybrid', icon: 'bolt', cat: 'Strategy', desc: 'LMU virtual energy, battery SoC & live hybrid deploy/regen.', Comp: EnergyWidget, w: 248, popular: true },
+  { id: 'electronics', name: 'Electronics', icon: 'chip', cat: 'Car', desc: 'Live TC, TC Slip/Cut, ABS, brake bias & motor map.', Comp: ElectronicsWidget, w: 248, popular: true },
   { id: 'relative', name: 'Relative', icon: 'grid', cat: 'Timing', desc: 'Cars immediately around you with live gaps.', Comp: RelativeWidget, w: 270, popular: false },
 ];

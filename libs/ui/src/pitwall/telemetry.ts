@@ -55,6 +55,25 @@ export interface SimState {
   trackTemp: number;
   /** Air temperature °C. */
   airTemp: number;
+  /** Virtual energy remaining `0..100` (LMU / WEC). */
+  virtualEnergyPct: number;
+  /** Hybrid battery state of charge `0..100`. */
+  socPct: number;
+  /** Hybrid regen power in kW. */
+  regenKw: number;
+  /** Electric motor operating mode. */
+  motorState: 'unavailable' | 'inactive' | 'propulsion' | 'regen';
+  /** Front brake bias percentage `0..100`. */
+  brakeBiasPct: number;
+  /** Electronics levels (TC, TC Slip, TC Cut, ABS, Motor Map). */
+  tc: number;
+  tcSlip: number;
+  tcCut: number;
+  abs: number;
+  motorMap: number;
+  /** Live intervention flags. */
+  tcActive: boolean;
+  absActive: boolean;
 }
 
 type Subscriber = (state: SimState) => void;
@@ -83,6 +102,18 @@ const Telemetry = (() => {
     bestLap: 91.205,
     trackTemp: 31,
     airTemp: 22,
+    virtualEnergyPct: 78.4,
+    socPct: 64.0,
+    regenKw: 0,
+    motorState: 'propulsion',
+    brakeBiasPct: 55.5,
+    tc: 4,
+    tcSlip: 3,
+    tcCut: 2,
+    abs: 5,
+    motorMap: 2,
+    tcActive: false,
+    absActive: false,
   };
 
   // corner profile around the lap (phase 0..1): 1 = full straight, 0 = tight corner
@@ -155,6 +186,22 @@ const Telemetry = (() => {
     state.lapTime = p * 92.0;
     // delta wanders
     state.delta += (Math.sin(state.t * 0.7) * 0.25 - state.delta) * dt * 0.8 + (Math.random() - 0.5) * dt * 0.04;
+    // endurance energy / hybrid simulation
+    state.virtualEnergyPct = Math.max(0, 82 - (state.t * 0.04) % 40);
+    if (state.brake > 0.15) {
+      state.motorState = 'regen';
+      state.regenKw = state.brake * 210;
+      state.socPct = Math.min(100, state.socPct + dt * 4.5 * state.brake);
+    } else if (state.throttle > 0.75) {
+      state.motorState = 'propulsion';
+      state.regenKw = 0;
+      state.socPct = Math.max(12, state.socPct - dt * 2.2 * state.throttle);
+    } else {
+      state.motorState = 'inactive';
+      state.regenKw = 0;
+    }
+    state.tcActive = state.throttle > 0.9 && Math.abs(state.steer) > 0.35;
+    state.absActive = state.brake > 0.72;
     subs.forEach((fn) => fn(state));
     requestAnimationFrame(tick);
   }

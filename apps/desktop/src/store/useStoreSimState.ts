@@ -22,6 +22,7 @@ const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(mi
 /** Map a canonical telemetry frame (+ session) onto the widgets' `SimState`. */
 export function toSimState(f: TelemetryFrame, s: SessionFrame | null): SimState {
   const fuelPerLap = f.fuelPerLapL > 0 ? f.fuelPerLapL : FALLBACK_FUEL_PER_LAP;
+  const end = f.endurance;
   return {
     t: f.timestamp / 1000,
     lap: f.lap.current,
@@ -35,8 +36,7 @@ export function toSimState(f: TelemetryFrame, s: SessionFrame | null): SimState 
     steer: clamp(f.steeringAngle / STEER_LOCK_RAD, -1, 1),
     tires: [...f.tyres.tempC],
     tirePress: f.tyres.pressureKpa.map((kpa) => kpa * KPA_TO_PSI),
-    // Wear isn't in the contract yet; widgets don't render it, so default full.
-    tireWear: [100, 100, 100, 100],
+    tireWear: f.tyres.wearPct ? [...f.tyres.wearPct] : [100, 100, 100, 100],
     fuel: f.fuelLiters,
     fuelPerLap,
     lapsLeft: fuelPerLap > 0 ? Math.floor(f.fuelLiters / fuelPerLap) : 0,
@@ -45,6 +45,18 @@ export function toSimState(f: TelemetryFrame, s: SessionFrame | null): SimState 
     bestLap: (f.lap.bestMs ?? 0) / 1000,
     trackTemp: Math.round(s?.trackTempC ?? 0),
     airTemp: Math.round(s?.airTempC ?? 0),
+    virtualEnergyPct: end?.virtualEnergyPct ?? 0,
+    socPct: end?.socPct ?? 0,
+    regenKw: end?.regenKw ?? 0,
+    motorState: end?.motorState ?? 'unavailable',
+    brakeBiasPct: end?.brakeBiasPct ?? 50,
+    tc: end?.tc ?? 0,
+    tcSlip: end?.tcSlip ?? 0,
+    tcCut: end?.tcCut ?? 0,
+    abs: end?.abs ?? 0,
+    motorMap: end?.motorMap ?? 0,
+    tcActive: end?.tcActive ?? false,
+    absActive: end?.absActive ?? false,
   };
 }
 
