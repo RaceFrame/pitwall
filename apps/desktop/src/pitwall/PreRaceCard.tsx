@@ -10,7 +10,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { emit } from '@tauri-apps/api/event';
 import { fmtTime } from '@pitwall/ui';
 import { useTelemetryStore } from '../store/telemetry';
-import type { RecordedSession, RecordedSessionSummary } from './analysisUtils';
+import type { RecordedSession, RecordedSessionSummary } from '@pitwall/analysis';
 import {
   calculateFuelStrategy,
   deriveBaselineFromSession,

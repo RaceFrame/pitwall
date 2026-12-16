@@ -14,6 +14,7 @@
     "skipLibCheck": true,
     "skipDefaultLibCheck": true,
     "paths": {
+      "@pitwall/analysis": ["./libs/analysis/src/index.ts"],
       "@pitwall/core": ["./libs/core/src/index.ts"],
       "@pitwall/telemetry": ["./libs/telemetry/src/index.ts"],
       "@pitwall/ui": ["./libs/ui/src/index.ts"]

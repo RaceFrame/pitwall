@@ -2,7 +2,7 @@
  * Pre-race fuel & LMU Virtual Energy stint strategy calculator + localStorage
  * persistence shared between the Dashboard and the Pre-Race Overlay HUD.
  */
-import type { RecordedSession } from './analysisUtils';
+import type { RecordedSession } from '@pitwall/analysis';
 
 export type RaceLengthMode = 'timed' | 'laps';
 

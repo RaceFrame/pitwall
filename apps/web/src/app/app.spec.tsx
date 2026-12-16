@@ -1,24 +1,27 @@
 import { render } from '@testing-library/react';
-import { BrowserRouter } from 'react-router-dom';
+import { MemoryRouter } from 'react-router-dom';
 
 import App from './app';
 
 describe('App', () => {
-  it('should render successfully', () => {
-    const { baseElement } = render(
-      <BrowserRouter>
+  it('renders the PITWALL web lap analyzer by default with Le Mans demo data', () => {
+    const { getAllByText, getByText } = render(
+      <MemoryRouter initialEntries={['/']}>
         <App />
-      </BrowserRouter>,
+      </MemoryRouter>,
     );
-    expect(baseElement).toBeTruthy();
+    expect(getByText(/Import Session JSON/i)).toBeTruthy();
+    expect(getAllByText(/Ferrari 499P/i).length).toBeGreaterThan(0);
+    expect(getByText('Track Map')).toBeTruthy();
   });
 
-  it('should render the dashboard title', () => {
+  it('handles /s/:id shared route gracefully when cloud env vars are not configured', () => {
     const { getByText } = render(
-      <BrowserRouter>
+      <MemoryRouter initialEntries={['/s/k7m4p9x2qf']}>
         <App />
-      </BrowserRouter>,
+      </MemoryRouter>,
     );
-    expect(getByText(/SimRacing Telemetry/i)).toBeTruthy();
+    expect(getByText(/CLOUD SHARING NOT CONFIGURED/i)).toBeTruthy();
+    expect(getByText(/Open Local Analyzer/i)).toBeTruthy();
   });
 });
