@@ -15,14 +15,14 @@ import {
   type TelemetryFrame,
 } from '@pitwall/telemetry';
 
-/** Default source: iRacing. The mock is no longer user-selectable — outside
- *  Tauri the bridge still falls back to the mock generator regardless. */
-export const DEFAULT_SOURCE: SimSource = 'iracing';
+/** Default source: Le Mans Ultimate. The mock is no longer user-selectable —
+ *  outside Tauri the bridge still falls back to the mock generator regardless. */
+export const DEFAULT_SOURCE: SimSource = 'lmu';
 
 const SOURCE_KEY = 'pitwall.source.v1';
 // 'mock' is intentionally absent so a previously-saved mock source migrates
 // back to the default real sim.
-const VALID_SOURCES: readonly SimSource[] = ['iracing', 'acc', 'lmu'];
+const VALID_SOURCES: readonly SimSource[] = ['lmu', 'iracing', 'acc'];
 
 /** The source the user last picked, persisted so the app reconnects to the real
  *  sim on the next launch instead of starting on the mock. */

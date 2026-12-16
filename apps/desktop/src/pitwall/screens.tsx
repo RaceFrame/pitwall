@@ -34,6 +34,14 @@ export interface Sim {
 // connection) come live from the telemetry store.
 export const SIMS: Sim[] = [
   {
+    id: 'lmu',
+    name: 'Le Mans Ultimate',
+    short: 'LMU',
+    color: '#f5b700',
+    bg: 'rgba(245,183,0,0.16)',
+    setupHint: 'Run LMU in Borderless/Windowed and enable Settings → Gameplay → Enable Plugins (no extra DLL needed).',
+  },
+  {
     id: 'iracing',
     name: 'iRacing',
     short: 'iR',
@@ -48,14 +56,6 @@ export const SIMS: Sim[] = [
     color: '#d8323d',
     bg: 'rgba(216,50,61,0.16)',
     setupHint: 'Run ACC in Borderless/Windowed mode · press F8 anytime to toggle the overlay.',
-  },
-  {
-    id: 'lmu',
-    name: 'Le Mans Ultimate',
-    short: 'LMU',
-    color: '#f5b700',
-    bg: 'rgba(245,183,0,0.16)',
-    setupHint: 'Run LMU in Borderless/Windowed and enable Settings → Gameplay → Enable Plugins (no extra DLL needed).',
   },
 ];
 
