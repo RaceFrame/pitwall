@@ -7,7 +7,7 @@
  * or the browser mock → store) and the design's widget layer.
  */
 import { useEffect, useRef, useState } from 'react';
-import type { SimState } from '@pitwall/ui';
+import type { SimState, TelemetryFeed } from '@pitwall/ui';
 import type { SessionFrame, TelemetryFrame } from '@pitwall/telemetry';
 import { useTelemetryStore, type TelemetryState } from './telemetry';
 
@@ -78,6 +78,52 @@ export function toSimState(f: TelemetryFrame, s: SessionFrame | null): SimState 
     field: f.field,
   };
 }
+
+/**
+ * High-frequency subscribable {@link TelemetryFeed} backed by the Zustand
+ * telemetry store. Converts each incoming Rust frame via {@link toSimState} at
+ * most once and forwards updates at full stream rate (~60 Hz) without
+ * re-rendering the root React tree.
+ */
+export const storeTelemetryFeed: TelemetryFeed = (() => {
+  let cachedFrame: TelemetryFrame | null = null;
+  let cachedSession: SessionFrame | null = null;
+  let cachedSim: SimState | null = null;
+  const subs = new Set<(state: SimState) => void>();
+  let unsubStore: (() => void) | null = null;
+
+  function latest(s: TelemetryState = useTelemetryStore.getState()): SimState {
+    if (cachedSim === null || s.frame !== cachedFrame || s.session !== cachedSession) {
+      cachedFrame = s.frame;
+      cachedSession = s.session;
+      cachedSim = toSimState(s.frame, s.session);
+    }
+    return cachedSim;
+  }
+
+  return {
+    get(): SimState {
+      return latest();
+    },
+    subscribe(fn: (state: SimState) => void): () => void {
+      subs.add(fn);
+      if (unsubStore === null) {
+        unsubStore = useTelemetryStore.subscribe((s: TelemetryState) => {
+          if (s.frame === cachedFrame && s.session === cachedSession) return;
+          const sim = latest(s);
+          subs.forEach((cb) => cb(sim));
+        });
+      }
+      return () => {
+        subs.delete(fn);
+        if (subs.size === 0 && unsubStore !== null) {
+          unsubStore();
+          unsubStore = null;
+        }
+      };
+    },
+  };
+})();
 
 /**
  * Subscribe to the telemetry store and return a `SimState` updated at most

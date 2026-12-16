@@ -7,10 +7,11 @@
    ============================================================ */
 import { useEffect, useRef } from 'react';
 import { WidgetFrame } from './WidgetFrame';
-import { useTelemetry } from './telemetry';
+import { useTelemetry, useTelemetryFeed } from './telemetry';
 import { sampleReferenceWindow, useOptionalReferenceLap } from './referenceLap';
 
 interface TracePoint {
+  t: number;
   thr: number;
   brk: number;
   clt: number;
@@ -18,9 +19,11 @@ interface TracePoint {
   tc: boolean;
 }
 
-const HISTORY_LEN = 120;
+/** Visible live history window (ms) to the left of the NOW line. */
+const TRACE_WINDOW_MS = 2400;
 const NOW_RATIO = 0.72; // 72% live history on left, 28% Ghost look-ahead on right
 const LED_COUNT = 12;
+const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
 
 function formatGear(g: number): string {
   if (g < 0) return 'R';
@@ -115,12 +118,16 @@ export interface InputsWidgetProps {
 }
 
 export function InputsWidget({ compact = false, showGhost = true }: InputsWidgetProps = {}) {
-  const tel = useTelemetry(60);
+  // Surrounding gauges (RPM LEDs, gear, bars, steering wheel) update at 30 Hz;
+  // the pedal trace canvas reads every incoming sample directly on rAF at native refresh.
+  const tel = useTelemetry(30);
+  const feed = useTelemetryFeed();
   const refLap = useOptionalReferenceLap();
   const hasGhost = Boolean(showGhost && refLap && refLap.samples.length > 10);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const histRef = useRef<TracePoint[]>([]);
   const peakRpmRef = useRef<number>(8500);
+  const ghostStateRef = useRef({ hasGhost, refLap });
+  ghostStateRef.current = { hasGhost, refLap };
 
   if (tel.rpmMax && tel.rpmMax > 3000) {
     peakRpmRef.current = tel.rpmMax;
@@ -128,175 +135,342 @@ export function InputsWidget({ compact = false, showGhost = true }: InputsWidget
     peakRpmRef.current = tel.rpm * 1.04;
   }
 
-  // Push latest telemetry sample and repaint the 60fps canvas directly (no SVG DOM churn).
+  // Subscribe directly to the raw 60 Hz feed and paint on rAF with time-based
+  // scrolling so the trace stays vsync-smooth at 60/120/144 Hz with zero React churn.
   useEffect(() => {
-    const h = histRef.current;
-    h.push({
-      thr: Math.max(0, Math.min(1, tel.throttle)),
-      brk: Math.max(0, Math.min(1, tel.brake)),
-      clt: Math.max(0, Math.min(1, tel.clutch ?? 0)),
-      abs: tel.absActive,
-      tc: tel.tcActive,
-    });
-    if (h.length > HISTORY_LEN) h.shift();
-
     const canvas = canvasRef.current;
     if (!canvas || (typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent))) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    const dpr = typeof window !== 'undefined' ? Math.min(2, window.devicePixelRatio || 1) : 1;
-    const cssW = canvas.clientWidth || (compact ? 170 : 212);
-    const cssH = compact ? 58 : 74;
-    if (canvas.width !== Math.round(cssW * dpr) || canvas.height !== Math.round(cssH * dpr)) {
-      canvas.width = Math.round(cssW * dpr);
-      canvas.height = Math.round(cssH * dpr);
+    let rawCtx: CanvasRenderingContext2D | null = null;
+    try {
+      rawCtx = canvas.getContext('2d');
+    } catch {
+      return;
     }
+    if (!rawCtx) return;
+    const ctx: CanvasRenderingContext2D = rawCtx;
 
-    ctx.save();
-    ctx.scale(dpr, dpr);
-    ctx.clearRect(0, 0, cssW, cssH);
+    const init = feed.get();
+    const now0 = performance.now();
+    let samples: TracePoint[] = [
+      {
+        t: now0,
+        thr: clamp01(init.throttle),
+        brk: clamp01(init.brake),
+        clt: clamp01(init.clutch ?? 0),
+        abs: init.absActive,
+        tc: init.tcActive,
+      },
+    ];
+    let head = 0;
 
+    const unsub = feed.subscribe((s) => {
+      const t = performance.now();
+      const last = samples[samples.length - 1];
+      // Reset history cleanly after tab sleep / long pause.
+      if (last && t - last.t > TRACE_WINDOW_MS) {
+        samples = [];
+        head = 0;
+      }
+      samples.push({
+        t,
+        thr: clamp01(s.throttle),
+        brk: clamp01(s.brake),
+        clt: clamp01(s.clutch ?? 0),
+        abs: s.absActive,
+        tc: s.tcActive,
+      });
+    });
+
+    const cssH = compact ? 58 : 74;
     const padY = 4;
     const usableH = cssH - padY * 2;
-    const yOf = (v: number) => padY + (1 - Math.max(0, Math.min(1, v))) * usableH;
-    const nowX = hasGhost ? cssW * NOW_RATIO : cssW;
+    const yOf = (v: number) => padY + (1 - clamp01(v)) * usableH;
 
-    // Subtle horizontal gridlines
-    ctx.strokeStyle = 'rgba(255,255,255,0.06)';
-    ctx.lineWidth = 1;
-    for (const g of [0.25, 0.5, 0.75]) {
-      const gy = Math.round(padY + g * usableH) + 0.5;
-      ctx.beginPath();
-      ctx.moveTo(0, gy);
-      ctx.lineTo(cssW, gy);
+    let backingW = 0;
+    let backingH = 0;
+    let dprUsed = 0;
+    let thrGrad: CanvasGradient | null = null;
+    let brkGrad: CanvasGradient | null = null;
+    let rafId = 0;
+
+    const drawBatchedStroke = (
+      xOf: (t: number) => number,
+      nowX: number,
+      latestVal: number,
+      latestActive: boolean,
+      getVal: (p: TracePoint) => number,
+      getActive: (p: TracePoint) => boolean,
+      normalColor: string,
+      activeColor: string,
+      normalWidth: number,
+      activeWidth: number,
+    ) => {
+      const len = samples.length;
+      if (len - head < 1) return;
+
+      let prevX = xOf(samples[head].t);
+      let prevY = yOf(getVal(samples[head]));
+      let curActive = head + 1 < len ? getActive(samples[head + 1]) : latestActive;
+
+      const beginRun = (active: boolean, x0: number, y0: number) => {
+        ctx.strokeStyle = active ? activeColor : normalColor;
+        ctx.lineWidth = active ? activeWidth : normalWidth;
+        ctx.beginPath();
+        ctx.moveTo(x0, y0);
+      };
+
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      beginRun(curActive, prevX, prevY);
+
+      for (let i = head + 1; i < len; i++) {
+        const pt = samples[i];
+        const x = xOf(pt.t);
+        const y = yOf(getVal(pt));
+        const active = getActive(pt);
+        if (active !== curActive) {
+          ctx.stroke();
+          curActive = active;
+          beginRun(curActive, prevX, prevY);
+        }
+        ctx.lineTo(x, y);
+        prevX = x;
+        prevY = y;
+      }
+
+      const endY = yOf(latestVal);
+      if (latestActive !== curActive) {
+        ctx.stroke();
+        beginRun(latestActive, prevX, prevY);
+      }
+      ctx.lineTo(nowX, endY);
       ctx.stroke();
-    }
+    };
 
-    // Look-ahead zone tint (upcoming ghost window on the right)
-    if (hasGhost && refLap) {
-      ctx.fillStyle = 'rgba(0, 229, 255, 0.035)';
-      ctx.fillRect(nowX, 0, cssW - nowX, cssH);
+    const draw = () => {
+      const now = performance.now();
+      const dpr = typeof window !== 'undefined' ? Math.min(2, window.devicePixelRatio || 1) : 1;
+      const cssW = canvas.clientWidth || (compact ? 170 : 212);
+      const targetW = Math.max(1, Math.round(cssW * dpr));
+      const targetH = Math.max(1, Math.round(cssH * dpr));
 
-      const ghostPts = sampleReferenceWindow(refLap.samples, tel.lapPhase, 0.048, 0.019, 64);
-      if (ghostPts.length > 1) {
-        // Dashed ghost throttle
+      if (targetW !== backingW || targetH !== backingH || dpr !== dprUsed) {
+        backingW = targetW;
+        backingH = targetH;
+        dprUsed = dpr;
+        canvas.width = targetW;
+        canvas.height = targetH;
+        thrGrad = ctx.createLinearGradient(0, padY, 0, cssH);
+        thrGrad.addColorStop(0, 'rgba(46, 230, 160, 0.28)');
+        thrGrad.addColorStop(1, 'rgba(46, 230, 160, 0.02)');
+        brkGrad = ctx.createLinearGradient(0, padY, 0, cssH);
+        brkGrad.addColorStop(0, 'rgba(255, 59, 70, 0.30)');
+        brkGrad.addColorStop(1, 'rgba(255, 59, 70, 0.02)');
+      }
+
+      // Retain one point just past the left edge so lines scroll in cleanly at x = 0.
+      const cutoff = now - TRACE_WINDOW_MS;
+      while (head + 1 < samples.length && samples[head + 1].t < cutoff) {
+        head += 1;
+      }
+      if (head > 128) {
+        samples = samples.slice(head);
+        head = 0;
+      }
+
+      const latest = feed.get();
+      const latestThr = clamp01(latest.throttle);
+      const latestBrk = clamp01(latest.brake);
+      const latestClt = clamp01(latest.clutch ?? 0);
+      const { hasGhost: ghostOn, refLap: activeRefLap } = ghostStateRef.current;
+      const nowX = ghostOn ? cssW * NOW_RATIO : cssW;
+
+      ctx.save();
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, cssW, cssH);
+
+      // Subtle horizontal gridlines
+      ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (const g of [0.25, 0.5, 0.75]) {
+        const gy = Math.round(padY + g * usableH) + 0.5;
+        ctx.moveTo(0, gy);
+        ctx.lineTo(cssW, gy);
+      }
+      ctx.stroke();
+
+      // Look-ahead zone tint (upcoming ghost window on the right)
+      if (ghostOn && activeRefLap) {
+        ctx.fillStyle = 'rgba(0, 229, 255, 0.035)';
+        ctx.fillRect(nowX, 0, cssW - nowX, cssH);
+
+        const ghostPts = sampleReferenceWindow(
+          activeRefLap.samples,
+          latest.lapPhase,
+          0.048,
+          0.019,
+          64,
+        );
+        if (ghostPts.length > 1) {
+          // Dashed ghost throttle
+          ctx.save();
+          ctx.setLineDash([4, 3]);
+          ctx.lineWidth = 1.4;
+          ctx.strokeStyle = 'rgba(46, 230, 160, 0.42)';
+          ctx.beginPath();
+          for (let idx = 0; idx < ghostPts.length; idx++) {
+            const p = ghostPts[idx];
+            const x = p.u * cssW;
+            const y = yOf(p.thr);
+            if (idx === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          }
+          ctx.stroke();
+
+          // Dashed ghost brake (stronger visibility so braking points jump out)
+          ctx.strokeStyle = 'rgba(255, 59, 70, 0.55)';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          for (let idx = 0; idx < ghostPts.length; idx++) {
+            const p = ghostPts[idx];
+            const x = p.u * cssW;
+            const y = yOf(p.brk);
+            if (idx === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          }
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // Vertical "NOW" laser line
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(Math.round(nowX) + 0.5, 0);
+        ctx.lineTo(Math.round(nowX) + 0.5, cssH);
+        ctx.stroke();
+      }
+
+      // Live history curves (0..nowX), clipped cleanly to the live side
+      if (samples.length - head > 0) {
+        const xOf = (t: number) => nowX * (1 - (now - t) / TRACE_WINDOW_MS);
+        const startX = xOf(samples[head].t);
+
         ctx.save();
-        ctx.setLineDash([4, 3]);
-        ctx.lineWidth = 1.4;
-        ctx.strokeStyle = 'rgba(46, 230, 160, 0.42)';
         ctx.beginPath();
-        ghostPts.forEach((p, idx) => {
-          const x = p.u * cssW;
-          const y = yOf(p.thr);
-          if (idx === 0) ctx.moveTo(x, y);
-          else ctx.lineTo(x, y);
-        });
-        ctx.stroke();
+        ctx.rect(0, 0, nowX, cssH);
+        ctx.clip();
 
-        // Dashed ghost brake (stronger visibility so braking points jump out)
-        ctx.strokeStyle = 'rgba(255, 59, 70, 0.55)';
-        ctx.lineWidth = 1.6;
-        ctx.beginPath();
-        ghostPts.forEach((p, idx) => {
-          const x = p.u * cssW;
-          const y = yOf(p.brk);
-          if (idx === 0) ctx.moveTo(x, y);
-          else ctx.lineTo(x, y);
-        });
-        ctx.stroke();
+        // Throttle area fill
+        if (thrGrad) {
+          ctx.fillStyle = thrGrad;
+          ctx.beginPath();
+          for (let i = head; i < samples.length; i++) {
+            const pt = samples[i];
+            const x = xOf(pt.t);
+            const y = yOf(pt.thr);
+            if (i === head) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          }
+          ctx.lineTo(nowX, yOf(latestThr));
+          ctx.lineTo(nowX, cssH - padY);
+          ctx.lineTo(startX, cssH - padY);
+          ctx.closePath();
+          ctx.fill();
+        }
+
+        // Brake area fill
+        if (brkGrad) {
+          ctx.fillStyle = brkGrad;
+          ctx.beginPath();
+          for (let i = head; i < samples.length; i++) {
+            const pt = samples[i];
+            const x = xOf(pt.t);
+            const y = yOf(pt.brk);
+            if (i === head) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          }
+          ctx.lineTo(nowX, yOf(latestBrk));
+          ctx.lineTo(nowX, cssH - padY);
+          ctx.lineTo(startX, cssH - padY);
+          ctx.closePath();
+          ctx.fill();
+        }
+
+        // Clutch line (if pressed at any point in window)
+        let hasClutch = latestClt > 0.02;
+        if (!hasClutch) {
+          for (let i = head; i < samples.length; i++) {
+            if (samples[i].clt > 0.02) {
+              hasClutch = true;
+              break;
+            }
+          }
+        }
+        if (hasClutch) {
+          ctx.strokeStyle = 'rgba(245, 183, 0, 0.85)';
+          ctx.lineWidth = 1.4;
+          ctx.lineJoin = 'round';
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          for (let i = head; i < samples.length; i++) {
+            const pt = samples[i];
+            const x = xOf(pt.t);
+            const y = yOf(pt.clt);
+            if (i === head) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          }
+          ctx.lineTo(nowX, yOf(latestClt));
+          ctx.stroke();
+        }
+
+        // Throttle stroke (highlights amber during TC intervention)
+        drawBatchedStroke(
+          xOf,
+          nowX,
+          latestThr,
+          latest.tcActive,
+          (p) => p.thr,
+          (p) => p.tc,
+          '#2ee6a0',
+          '#ffb020',
+          2.4,
+          3.0,
+        );
+
+        // Brake stroke (pulses brighter/thicker during ABS intervention)
+        drawBatchedStroke(
+          xOf,
+          nowX,
+          latestBrk,
+          latest.absActive,
+          (p) => p.brk,
+          (p) => p.abs,
+          '#ff3b46',
+          '#ff7b82',
+          2.4,
+          3.2,
+        );
+
         ctx.restore();
       }
 
-      // Vertical "NOW" laser line
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(Math.round(nowX) + 0.5, 0);
-      ctx.lineTo(Math.round(nowX) + 0.5, cssH);
-      ctx.stroke();
+      ctx.restore();
+      rafId = requestAnimationFrame(draw);
+    };
+
+    if (typeof requestAnimationFrame !== 'undefined') {
+      rafId = requestAnimationFrame(draw);
     }
 
-    // Live history curves (0..nowX)
-    if (h.length > 1) {
-      const stepX = nowX / (HISTORY_LEN - 1);
-      const startX = nowX - (h.length - 1) * stepX;
-
-      // Throttle area fill
-      const thrGrad = ctx.createLinearGradient(0, padY, 0, cssH);
-      thrGrad.addColorStop(0, 'rgba(46, 230, 160, 0.28)');
-      thrGrad.addColorStop(1, 'rgba(46, 230, 160, 0.02)');
-      ctx.fillStyle = thrGrad;
-      ctx.beginPath();
-      h.forEach((pt, idx) => {
-        const x = startX + idx * stepX;
-        const y = yOf(pt.thr);
-        if (idx === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      });
-      ctx.lineTo(nowX, cssH - padY);
-      ctx.lineTo(startX, cssH - padY);
-      ctx.closePath();
-      ctx.fill();
-
-      // Brake area fill
-      const brkGrad = ctx.createLinearGradient(0, padY, 0, cssH);
-      brkGrad.addColorStop(0, 'rgba(255, 59, 70, 0.30)');
-      brkGrad.addColorStop(1, 'rgba(255, 59, 70, 0.02)');
-      ctx.fillStyle = brkGrad;
-      ctx.beginPath();
-      h.forEach((pt, idx) => {
-        const x = startX + idx * stepX;
-        const y = yOf(pt.brk);
-        if (idx === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      });
-      ctx.lineTo(nowX, cssH - padY);
-      ctx.lineTo(startX, cssH - padY);
-      ctx.closePath();
-      ctx.fill();
-
-      // Clutch line (if pressed at any point in window)
-      if (h.some((p) => p.clt > 0.02)) {
-        ctx.strokeStyle = 'rgba(245, 183, 0, 0.85)';
-        ctx.lineWidth = 1.4;
-        ctx.beginPath();
-        h.forEach((pt, idx) => {
-          const x = startX + idx * stepX;
-          const y = yOf(pt.clt);
-          if (idx === 0) ctx.moveTo(x, y);
-          else ctx.lineTo(x, y);
-        });
-        ctx.stroke();
+    return () => {
+      unsub();
+      if (rafId && typeof cancelAnimationFrame !== 'undefined') {
+        cancelAnimationFrame(rafId);
       }
-
-      // Throttle stroke (highlights amber during TC intervention)
-      for (let i = 1; i < h.length; i++) {
-        const p0 = h[i - 1];
-        const p1 = h[i];
-        ctx.strokeStyle = p1.tc ? '#ffb020' : '#2ee6a0';
-        ctx.lineWidth = p1.tc ? 3.0 : 2.4;
-        ctx.beginPath();
-        ctx.moveTo(startX + (i - 1) * stepX, yOf(p0.thr));
-        ctx.lineTo(startX + i * stepX, yOf(p1.thr));
-        ctx.stroke();
-      }
-
-      // Brake stroke (pulses brighter/thicker during ABS intervention)
-      for (let i = 1; i < h.length; i++) {
-        const p0 = h[i - 1];
-        const p1 = h[i];
-        ctx.strokeStyle = p1.abs ? '#ff7b82' : '#ff3b46';
-        ctx.lineWidth = p1.abs ? 3.2 : 2.4;
-        ctx.beginPath();
-        ctx.moveTo(startX + (i - 1) * stepX, yOf(p0.brk));
-        ctx.lineTo(startX + i * stepX, yOf(p1.brk));
-        ctx.stroke();
-      }
-    }
-
-    ctx.restore();
-  }, [tel.t, tel.throttle, tel.brake, tel.clutch, tel.absActive, tel.tcActive, tel.lapPhase, compact, hasGhost, refLap]);
+    };
+  }, [feed, compact]);
 
   const rpmMax = Math.max(4000, tel.rpmMax && tel.rpmMax > 3000 ? tel.rpmMax : peakRpmRef.current);
   const rpmPct = Math.max(0, Math.min(1, tel.rpm / rpmMax));

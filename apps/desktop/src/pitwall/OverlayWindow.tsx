@@ -59,18 +59,39 @@ export function OverlayWindow() {
   const ref = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(1);
 
-  const connected = useTelemetryStore((s) => s.connected);
-  const lastFrameAt = useTelemetryStore((s) => s.lastFrameAt);
   const source = useTelemetryStore((s) => s.source);
-  const [now, setNow] = useState(() => Date.now());
+  const [isDriving, setIsDriving] = useState(() => {
+    const { connected, lastFrameAt } = useTelemetryStore.getState();
+    return connected && lastFrameAt > 0 && Date.now() - lastFrameAt < STALE_FRAME_MS;
+  });
 
-  // Tick once per second so we detect when the driver returns to the garage.
+  // Track driving vs garage state without subscribing React to the 60 Hz
+  // `lastFrameAt` updates (which would re-render the whole overlay 60×/s).
   useEffect(() => {
-    const id = window.setInterval(() => setNow(Date.now()), 1_000);
-    return () => window.clearInterval(id);
-  }, []);
+    const compute = () => {
+      const { connected, lastFrameAt } = useTelemetryStore.getState();
+      return connected && lastFrameAt > 0 && Date.now() - lastFrameAt < STALE_FRAME_MS;
+    };
+    let current = compute();
+    setIsDriving(current);
 
-  const isDriving = connected && lastFrameAt > 0 && now - lastFrameAt < STALE_FRAME_MS;
+    const sync = () => {
+      const next = compute();
+      if (next !== current) {
+        current = next;
+        setIsDriving(next);
+      }
+    };
+
+    // Flip immediately on the first live frame or source disconnect, zero re-renders while steady.
+    const unsub = useTelemetryStore.subscribe(sync);
+    // Poll at 1 Hz only to detect returning to the garage after STALE_FRAME_MS.
+    const id = window.setInterval(sync, 1_000);
+    return () => {
+      unsub();
+      window.clearInterval(id);
+    };
+  }, []);
 
   // Pick up live layout/active & pre-race fuel edits pushed by the control window.
   useEffect(() => {
