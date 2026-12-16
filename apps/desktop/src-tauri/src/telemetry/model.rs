@@ -241,6 +241,9 @@ pub struct Frame {
     /// Speed in metres per second.
     pub speed_ms: f64,
     pub rpm: f64,
+    /// Car's true redline / max engine RPM when reported by the sim.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rpm_max: Option<f64>,
     /// -1 = reverse, 0 = neutral, 1..n.
     pub gear: i32,
     /// 0..1.
@@ -329,6 +332,7 @@ mod tests {
             timestamp: 1_000.0,
             speed_ms: 50.0,
             rpm: 6_500.0,
+            rpm_max: Some(9_200.0),
             gear: 4,
             throttle: 0.9,
             brake: 0.0,

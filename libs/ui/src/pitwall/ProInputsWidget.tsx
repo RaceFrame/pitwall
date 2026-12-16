@@ -8,7 +8,7 @@
 import { useEffect, useRef } from 'react';
 import { WidgetFrame } from './WidgetFrame';
 import { useTelemetry } from './telemetry';
-import { sampleReferenceWindow, useReferenceLap } from './referenceLap';
+import { sampleReferenceWindow, useOptionalReferenceLap } from './referenceLap';
 
 interface TracePoint {
   thr: number;
@@ -66,13 +66,13 @@ function VerticalBar({
 }) {
   const pct = Math.max(0, Math.min(100, Math.round(value * 100)));
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', width: 22, gap: 3 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', width: 24, gap: 3 }}>
       <span
         className="mono"
         style={{
-          fontSize: 9,
-          fontWeight: 700,
-          color: alert ? color : 'var(--tx-1)',
+          fontSize: 10.5,
+          fontWeight: 800,
+          color: alert ? color : 'var(--tx-0)',
           lineHeight: 1,
         }}
       >
@@ -80,11 +80,11 @@ function VerticalBar({
       </span>
       <div
         style={{
-          width: 11,
+          width: 12,
           height: 54,
           borderRadius: 3,
-          background: 'rgba(255,255,255,0.07)',
-          border: `1px solid ${alert ? color : 'rgba(255,255,255,0.08)'}`,
+          background: 'rgba(255,255,255,0.08)',
+          border: `1px solid ${alert ? color : 'rgba(255,255,255,0.10)'}`,
           boxShadow: alert ? `0 0 8px ${color}` : 'none',
           position: 'relative',
           overflow: 'hidden',
@@ -102,7 +102,7 @@ function VerticalBar({
           }}
         />
       </div>
-      <span style={{ fontSize: 8.5, fontWeight: 700, letterSpacing: '0.06em', color: 'var(--tx-2)' }}>
+      <span style={{ fontSize: 9, fontWeight: 700, letterSpacing: '0.06em', color: 'var(--tx-1)' }}>
         {label}
       </span>
     </div>
@@ -116,9 +116,17 @@ export interface InputsWidgetProps {
 
 export function InputsWidget({ compact = false, showGhost = true }: InputsWidgetProps = {}) {
   const tel = useTelemetry(60);
-  const refLap = useReferenceLap();
+  const refLap = useOptionalReferenceLap();
+  const hasGhost = Boolean(showGhost && refLap && refLap.samples.length > 10);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const histRef = useRef<TracePoint[]>([]);
+  const peakRpmRef = useRef<number>(8500);
+
+  if (tel.rpmMax && tel.rpmMax > 3000) {
+    peakRpmRef.current = tel.rpmMax;
+  } else if (tel.rpm > peakRpmRef.current) {
+    peakRpmRef.current = tel.rpm * 1.04;
+  }
 
   // Push latest telemetry sample and repaint the 60fps canvas directly (no SVG DOM churn).
   useEffect(() => {
@@ -152,7 +160,7 @@ export function InputsWidget({ compact = false, showGhost = true }: InputsWidget
     const padY = 4;
     const usableH = cssH - padY * 2;
     const yOf = (v: number) => padY + (1 - Math.max(0, Math.min(1, v))) * usableH;
-    const nowX = showGhost ? cssW * NOW_RATIO : cssW;
+    const nowX = hasGhost ? cssW * NOW_RATIO : cssW;
 
     // Subtle horizontal gridlines
     ctx.strokeStyle = 'rgba(255,255,255,0.06)';
@@ -166,7 +174,7 @@ export function InputsWidget({ compact = false, showGhost = true }: InputsWidget
     }
 
     // Look-ahead zone tint (upcoming ghost window on the right)
-    if (showGhost && refLap.samples.length > 1) {
+    if (hasGhost && refLap) {
       ctx.fillStyle = 'rgba(0, 229, 255, 0.035)';
       ctx.fillRect(nowX, 0, cssW - nowX, cssH);
 
@@ -267,7 +275,7 @@ export function InputsWidget({ compact = false, showGhost = true }: InputsWidget
         const p0 = h[i - 1];
         const p1 = h[i];
         ctx.strokeStyle = p1.tc ? '#ffb020' : '#2ee6a0';
-        ctx.lineWidth = p1.tc ? 2.6 : 2;
+        ctx.lineWidth = p1.tc ? 3.0 : 2.4;
         ctx.beginPath();
         ctx.moveTo(startX + (i - 1) * stepX, yOf(p0.thr));
         ctx.lineTo(startX + i * stepX, yOf(p1.thr));
@@ -279,7 +287,7 @@ export function InputsWidget({ compact = false, showGhost = true }: InputsWidget
         const p0 = h[i - 1];
         const p1 = h[i];
         ctx.strokeStyle = p1.abs ? '#ff7b82' : '#ff3b46';
-        ctx.lineWidth = p1.abs ? 2.8 : 2;
+        ctx.lineWidth = p1.abs ? 3.2 : 2.4;
         ctx.beginPath();
         ctx.moveTo(startX + (i - 1) * stepX, yOf(p0.brk));
         ctx.lineTo(startX + i * stepX, yOf(p1.brk));
@@ -288,12 +296,12 @@ export function InputsWidget({ compact = false, showGhost = true }: InputsWidget
     }
 
     ctx.restore();
-  }, [tel.t, tel.throttle, tel.brake, tel.clutch, tel.absActive, tel.tcActive, tel.lapPhase, compact, showGhost, refLap]);
+  }, [tel.t, tel.throttle, tel.brake, tel.clutch, tel.absActive, tel.tcActive, tel.lapPhase, compact, hasGhost, refLap]);
 
-  const rpmMax = Math.max(4000, tel.rpmMax ?? 8400);
+  const rpmMax = Math.max(4000, tel.rpmMax && tel.rpmMax > 3000 ? tel.rpmMax : peakRpmRef.current);
   const rpmPct = Math.max(0, Math.min(1, tel.rpm / rpmMax));
-  const litLeds = Math.round(Math.max(0, (rpmPct - 0.52) / 0.45) * LED_COUNT);
-  const shiftFlash = rpmPct >= 0.94;
+  const litLeds = Math.round(Math.max(0, (rpmPct - 0.55) / 0.42) * LED_COUNT);
+  const shiftFlash = rpmPct >= 0.96;
 
   return (
     <WidgetFrame
@@ -392,20 +400,20 @@ export function InputsWidget({ compact = false, showGhost = true }: InputsWidget
             ref={canvasRef}
             style={{ display: 'block', width: '100%', height: compact ? 58 : 74 }}
           />
-          {showGhost && !compact && (
+          {hasGhost && !compact && (
             <span
               className="mono"
               style={{
                 position: 'absolute',
                 right: 5,
                 top: 3,
-                fontSize: 8,
+                fontSize: 8.5,
                 letterSpacing: '0.08em',
-                color: 'rgba(0, 229, 255, 0.72)',
+                color: 'rgba(0, 229, 255, 0.78)',
                 pointerEvents: 'none',
               }}
             >
-              GHOST →
+              {refLap?.label ?? 'GHOST'} →
             </span>
           )}
         </div>
@@ -421,7 +429,7 @@ export function InputsWidget({ compact = false, showGhost = true }: InputsWidget
         {!compact && (
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 }}>
             <SteeringWheelIcon steer={tel.steer} />
-            <span className="mono" style={{ fontSize: 9.5, color: 'var(--tx-2)' }}>
+            <span className="mono" style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--tx-1)' }}>
               {Math.round(tel.steer * 90)}°
             </span>
           </div>

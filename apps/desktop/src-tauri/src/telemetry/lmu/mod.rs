@@ -168,6 +168,12 @@ pub fn extract_frame(
 
     let raw_rpm = telem.m_engine_rpm;
     let rpm = raw_rpm.max(0.0);
+    let raw_rpm_max = telem.m_engine_max_rpm;
+    let rpm_max = if raw_rpm_max.is_finite() && raw_rpm_max > 1_000.0 {
+        Some(raw_rpm_max)
+    } else {
+        None
+    };
     let gear = telem.m_gear;
 
     let raw_throttle = telem.m_unfiltered_throttle;
@@ -364,6 +370,7 @@ pub fn extract_frame(
         timestamp: timestamp_ms,
         speed_ms,
         rpm,
+        rpm_max,
         gear,
         throttle,
         brake,
@@ -704,6 +711,7 @@ mod tests {
         telem.m_local_vel.z = 80.0; // 80 m/s = 288 km/h
         telem.m_local_vel.x = 60.0; // 3-4-5 triangle → 100 m/s
         telem.m_engine_rpm = 7_850.0;
+        telem.m_engine_max_rpm = 9_400.0;
         telem.m_gear = 5;
         telem.m_unfiltered_throttle = 0.92;
         telem.m_unfiltered_brake = 0.0;
@@ -762,6 +770,7 @@ mod tests {
         let frame = extract_frame(&snap, &mut fuel_tracker, 123_456.0);
         assert_eq!(frame.source, Source::Lmu);
         assert!((frame.speed_ms - 100.0).abs() < 1e-6);
+        assert_eq!(frame.rpm_max, Some(9_400.0));
         assert_eq!(frame.gear, 5);
         assert!((frame.steering_angle - std::f64::consts::FRAC_PI_2).abs() < 1e-6);
         assert!((frame.lap_dist_pct - 0.5).abs() < 1e-6);

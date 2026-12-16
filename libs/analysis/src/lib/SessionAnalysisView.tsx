@@ -4,8 +4,10 @@ import {
   computeDeltaCurve,
   computeTrackDeltaSegments,
   findBestLapIndex,
+  findSecondBestLapIndex,
   formatRelativeTime,
   interpolateSample,
+  isCompleteLap,
   projectTrackPoints,
   sanitizeLapSamples,
   SIM_BADGE_META,
@@ -91,8 +93,8 @@ export function SessionAnalysisView({
 }: SessionAnalysisViewProps) {
   const [refIdx, setRefIdx] = useState<number>(() => Math.max(0, findBestLapIndex(session.laps)));
   const [cmpIdx, setCmpIdx] = useState<number>(() => {
-    const best = findBestLapIndex(session.laps);
-    return best === 0 && session.laps.length > 1 ? 1 : 0;
+    const best = Math.max(0, findBestLapIndex(session.laps));
+    return findSecondBestLapIndex(session.laps, best);
   });
   const [hoverDist, setHoverDist] = useState<number | null>(null);
   const [viewMode, setViewMode] = useState<'charts' | 'replay'>('charts');
@@ -101,7 +103,7 @@ export function SessionAnalysisView({
   useEffect(() => {
     const best = Math.max(0, findBestLapIndex(session.laps));
     setRefIdx(best);
-    setCmpIdx(best === 0 && session.laps.length > 1 ? 1 : 0);
+    setCmpIdx(findSecondBestLapIndex(session.laps, best));
     setHoverDist(null);
   }, [session.id, session.laps]);
 
@@ -378,7 +380,8 @@ export function SessionAnalysisView({
                       </div>
                       <div className="mono" style={{ fontSize: 10.5, color: 'var(--tx-2)' }}>
                         {lap.fuelUsedL.toFixed(1)}L · {Math.round(lap.maxSpeedKmh)} km/h{' '}
-                        {!lap.valid && '· OFF'}
+                        {!isCompleteLap(lap) && '· PARTIAL'}
+                        {!lap.valid && ' · OFF'}
                         {idx !== refIdx && ` · ${fmtDelta(diff)}`}
                       </div>
                     </div>

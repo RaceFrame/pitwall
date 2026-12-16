@@ -215,6 +215,7 @@ impl TelemetrySource for MockSource {
             timestamp: epoch_ms(),
             speed_ms,
             rpm,
+            rpm_max: Some(RPM_MAX),
             gear,
             throttle,
             brake,

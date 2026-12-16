@@ -335,6 +335,16 @@ impl SessionRecorder {
             return;
         }
 
+        // Reject partial / aborted sub-lap fragments (e.g. pit-exit or ESC mid-lap
+        // covering < 70% of the track distance) so they can never be saved as fast
+        // "valid" laps and corrupt Track Map / Reference Lap / 2D Ghost Replay.
+        let first_d = self.samples.first().map(|s| s.d).unwrap_or(1.0);
+        let last_d = self.samples.last().map(|s| s.d).unwrap_or(0.0);
+        if (last_d - first_d) < 0.70 {
+            return;
+        }
+        let full_lap_span = first_d <= 0.12 && last_d >= 0.88;
+
         let fallback_ms = self
             .samples
             .last()
@@ -357,7 +367,7 @@ impl SessionRecorder {
         let lap = RecordedLap {
             lap_number,
             lap_time_ms,
-            valid: !self.lap_invalidated,
+            valid: !self.lap_invalidated && full_lap_span,
             fuel_used_l,
             max_speed_kmh: self.lap_max_speed_kmh,
             samples,
@@ -494,6 +504,7 @@ mod tests {
             timestamp: elapsed_ms,
             speed_ms: 65.0 + (dist * std::f64::consts::TAU).sin() * 20.0,
             rpm: 7_200.0,
+            rpm_max: Some(8_500.0),
             gear: 4,
             throttle: 0.85,
             brake: 0.0,
