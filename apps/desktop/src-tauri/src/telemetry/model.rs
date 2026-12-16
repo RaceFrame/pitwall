@@ -137,6 +137,9 @@ pub struct Frame {
     /// Endurance / hybrid / electronics data (populated natively by LMU).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub endurance: Option<Endurance>,
+    /// Horizontal world coordinates `[x, z]` in metres (used to render real track maps).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub world_pos: Option<[f64; 2]>,
 }
 
 /// Session metadata. Mirrors the `SessionFrame` TS contract.
@@ -222,6 +225,7 @@ mod tests {
                 tc_max: 10,
                 ..Default::default()
             }),
+            world_pos: Some([120.5, -340.25]),
         };
 
         let val = serde_json::to_value(&frame).expect("serialize Frame");
@@ -233,5 +237,7 @@ mod tests {
         assert_eq!(val["endurance"]["virtualEnergyPct"], 72.5);
         assert_eq!(val["endurance"]["motorState"], "regen");
         assert_eq!(val["endurance"]["brakeBiasPct"], 56.0);
+        assert_eq!(val["worldPos"][0], 120.5);
+        assert_eq!(val["worldPos"][1], -340.25);
     }
 }

@@ -33,6 +33,10 @@ export interface LapSample {
   ve?: number;
   /** LMU Battery SoC % (optional). */
   soc?: number;
+  /** World horizontal position X in metres (optional; recorded since v1.1.2). */
+  x?: number;
+  /** World horizontal position Z in metres (optional; recorded since v1.1.2). */
+  z?: number;
 }
 
 export interface RecordedLap {
@@ -72,6 +76,35 @@ export interface DeltaPoint {
   d: number;
   /** `cmp.t - ref.t` in seconds (negative = compare lap is faster). */
   deltaS: number;
+}
+
+export interface TrackPoint {
+  /** Normalised lap distance `0..1`. */
+  d: number;
+  /** Projected SVG X coordinate. */
+  x: number;
+  /** Projected SVG Y coordinate. */
+  y: number;
+}
+
+export interface TrackDeltaSegment {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  /** Midpoint normalised lap distance `0..1`. */
+  d: number;
+  /**
+   * Local time delta change across this segment in seconds (`delta[i+1] - delta[i]`).
+   * Negative = compare lap (B) gained time here; positive = compare lap (B) lost time here.
+   */
+  rateS: number;
+}
+
+export interface TrackDeltaMap {
+  points: TrackPoint[];
+  segments: TrackDeltaSegment[];
+  maxAbsRateS: number;
 }
 
 const lerp = (a: number, b: number, f: number) => a + (b - a) * f;
@@ -139,6 +172,8 @@ export function interpolateSample(samples: readonly LapSample[], dist: number): 
     tRr: lerp(a.tRr, b.tRr, f),
     ve: a.ve != null && b.ve != null ? lerp(a.ve, b.ve, f) : a.ve ?? b.ve,
     soc: a.soc != null && b.soc != null ? lerp(a.soc, b.soc, f) : a.soc ?? b.soc,
+    x: a.x != null && b.x != null ? lerp(a.x, b.x, f) : a.x ?? b.x,
+    z: a.z != null && b.z != null ? lerp(a.z, b.z, f) : a.z ?? b.z,
   };
 }
 
@@ -183,6 +218,238 @@ export function findBestLapIndex(laps: readonly RecordedLap[]): number {
     if (laps[i].lapTimeMs < laps[bestIdx].lapTimeMs) bestIdx = i;
   }
   return bestIdx;
+}
+
+interface ProjectionTransform {
+  minX: number;
+  minZ: number;
+  scale: number;
+  offsetX: number;
+  offsetY: number;
+}
+
+function buildTrackProjection(
+  samples: readonly LapSample[],
+  width: number,
+  height: number,
+  padding: number,
+): ProjectionTransform | null {
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minZ = Infinity;
+  let maxZ = -Infinity;
+  let count = 0;
+
+  for (const s of samples) {
+    if (s.x == null || s.z == null || !Number.isFinite(s.x) || !Number.isFinite(s.z)) continue;
+    if (s.x < minX) minX = s.x;
+    if (s.x > maxX) maxX = s.x;
+    if (s.z < minZ) minZ = s.z;
+    if (s.z > maxZ) maxZ = s.z;
+    count++;
+  }
+
+  if (count < 10) return null;
+  const spanX = maxX - minX;
+  const spanZ = maxZ - minZ;
+  if (spanX < 1 && spanZ < 1) return null;
+
+  const usableW = Math.max(1, width - padding * 2);
+  const usableH = Math.max(1, height - padding * 2);
+  const scale = Math.min(usableW / Math.max(spanX, 1e-6), usableH / Math.max(spanZ, 1e-6));
+  const offsetX = padding + (usableW - spanX * scale) / 2;
+  const offsetY = padding + (usableH - spanZ * scale) / 2;
+  return { minX, minZ, scale, offsetX, offsetY };
+}
+
+/**
+ * Project a lap's recorded world `(x, z)` coordinates into an SVG viewBox
+ * while preserving true circuit aspect ratio and centering the outline.
+ */
+export function projectTrackPoints(
+  samples: readonly LapSample[],
+  width: number,
+  height: number,
+  padding = 16,
+): TrackPoint[] {
+  const proj = buildTrackProjection(samples, width, height, padding);
+  if (!proj) return [];
+  const out: TrackPoint[] = [];
+  for (const s of samples) {
+    if (s.x == null || s.z == null || !Number.isFinite(s.x) || !Number.isFinite(s.z)) continue;
+    out.push({
+      d: s.d,
+      x: proj.offsetX + (s.x - proj.minX) * proj.scale,
+      y: proj.offsetY + (s.z - proj.minZ) * proj.scale,
+    });
+  }
+  return out;
+}
+
+/**
+ * Build projected circuit segments coloured by local time gain/loss between
+ * Reference (A) and Compare (B) laps. Negative `rateS` means B gained time on
+ * that segment; positive `rateS` means B lost time.
+ */
+export function computeTrackDeltaSegments(
+  refSamples: readonly LapSample[],
+  cmpSamples: readonly LapSample[],
+  width: number,
+  height: number,
+  padding = 16,
+  steps = 150,
+): TrackDeltaMap {
+  const proj = buildTrackProjection(refSamples, width, height, padding);
+  if (!proj || !cmpSamples.length || steps < 2) {
+    return { points: [], segments: [], maxAbsRateS: 0 };
+  }
+
+  const startD = Math.max(refSamples[0].d, cmpSamples[0].d);
+  const endD = Math.min(refSamples[refSamples.length - 1].d, cmpSamples[cmpSamples.length - 1].d);
+  if (endD <= startD) return { points: [], segments: [], maxAbsRateS: 0 };
+
+  const points: TrackPoint[] = [];
+  const deltas: number[] = [];
+
+  for (let i = 0; i <= steps; i++) {
+    const d = startD + (i / steps) * (endD - startD);
+    const r = interpolateSample(refSamples, d);
+    const c = interpolateSample(cmpSamples, d);
+    if (!r || !c || r.x == null || r.z == null || !Number.isFinite(r.x) || !Number.isFinite(r.z)) {
+      continue;
+    }
+    points.push({
+      d,
+      x: proj.offsetX + (r.x - proj.minX) * proj.scale,
+      y: proj.offsetY + (r.z - proj.minZ) * proj.scale,
+    });
+    deltas.push(c.t - r.t);
+  }
+
+  const segments: TrackDeltaSegment[] = [];
+  let maxAbsRateS = 0;
+  for (let i = 0; i < points.length - 1; i++) {
+    const rateS = deltas[i + 1] - deltas[i];
+    const absRate = Math.abs(rateS);
+    if (absRate > maxAbsRateS) maxAbsRateS = absRate;
+    segments.push({
+      x1: points[i].x,
+      y1: points[i].y,
+      x2: points[i + 1].x,
+      y2: points[i + 1].y,
+      d: (points[i].d + points[i + 1].d) * 0.5,
+      rateS,
+    });
+  }
+
+  return { points, segments, maxAbsRateS };
+}
+
+/**
+ * Interpolate a projected track position at normalized distance `dist` (`0..1`).
+ */
+export function interpolateTrackPoint(
+  points: readonly TrackPoint[],
+  dist: number,
+): TrackPoint | null {
+  if (!points.length) return null;
+  if (points.length === 1 || dist <= points[0].d) return points[0];
+  const last = points[points.length - 1];
+  if (dist >= last.d) return last;
+
+  let lo = 0;
+  let hi = points.length - 1;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (points[mid].d <= dist) lo = mid;
+    else hi = mid;
+  }
+  const a = points[lo];
+  const b = points[hi];
+  const span = b.d - a.d;
+  const f = span > 1e-6 ? (dist - a.d) / span : 0;
+  return {
+    d: dist,
+    x: lerp(a.x, b.x, f),
+    y: lerp(a.y, b.y, f),
+  };
+}
+
+/**
+ * Find the nearest projected track point to SVG pointer coordinates `(svgX, svgY)`
+ * within `maxDistPx` (returns `null` if the pointer is too far from the circuit).
+ */
+export function findNearestTrackPoint(
+  points: readonly TrackPoint[],
+  svgX: number,
+  svgY: number,
+  maxDistPx = 38,
+): TrackPoint | null {
+  let best: TrackPoint | null = null;
+  let bestD2 = maxDistPx * maxDistPx;
+  for (const p of points) {
+    const dx = p.x - svgX;
+    const dy = p.y - svgY;
+    const d2 = dx * dx + dy * dy;
+    if (d2 <= bestD2) {
+      bestD2 = d2;
+      best = p;
+    }
+  }
+  return best;
+}
+
+// Closed-loop Circuit de la Sarthe-inspired waypoints (world metres, approx 13.6 km).
+const DEMO_LE_MANS_WAYPOINTS: readonly [number, number][] = [
+  [-120, -260],  // Start / Finish straight
+  [-80, -680],   // Dunlop sweep
+  [40, -900],    // Dunlop chicane
+  [180, -820],   // Dunlop bridge / Esses entry
+  [330, -960],   // Forest Esses
+  [540, -1040],  // Tertre Rouge
+  [820, -780],   // Mulsanne straight part 1
+  [1120, -470],  // Forza chicane entry
+  [1160, -400],  // Forza chicane
+  [1240, -340],  // Mulsanne straight part 2
+  [1520, -40],   // Michelin chicane entry
+  [1540, 40],    // Michelin chicane
+  [1620, 120],   // Mulsanne hump
+  [1920, 440],   // Mulsanne braking
+  [1980, 560],   // Mulsanne corner
+  [1620, 740],   // Straight toward Indianapolis
+  [1160, 880],   // Indianapolis fast right-left
+  [920, 1020],   // Arnage approach
+  [780, 960],    // Arnage hairpin
+  [640, 680],    // Straight toward Porsche curves
+  [440, 400],    // Porsche curves entry
+  [310, 320],    // Porsche curves fast left
+  [240, 160],    // Corvette curves
+  [90, 110],     // Karting
+  [-40, 140],    // Ford chicane 1
+  [-130, 80],    // Ford chicane 2
+  [-140, -60],   // Pit straight entry
+  [-120, -260],  // Close loop at S/F
+];
+
+function sampleClosedTrackLoop(waypoints: readonly [number, number][], d: number): [number, number] {
+  const cumLen: number[] = [0];
+  for (let i = 1; i < waypoints.length; i++) {
+    const dx = waypoints[i][0] - waypoints[i - 1][0];
+    const dy = waypoints[i][1] - waypoints[i - 1][1];
+    cumLen.push(cumLen[i - 1] + Math.hypot(dx, dy));
+  }
+  const total = cumLen[cumLen.length - 1] || 1;
+  const target = Math.max(0, Math.min(1, d)) * total;
+  let seg = 0;
+  while (seg < cumLen.length - 2 && cumLen[seg + 1] < target) {
+    seg++;
+  }
+  const segLen = Math.max(1e-6, cumLen[seg + 1] - cumLen[seg]);
+  const f = (target - cumLen[seg]) / segLen;
+  return [
+    lerp(waypoints[seg][0], waypoints[seg + 1][0], f),
+    lerp(waypoints[seg][1], waypoints[seg + 1][1], f),
+  ];
 }
 
 /**
@@ -257,6 +524,7 @@ export function generateDemoSession(): RecordedSession {
       soc = Math.max(18, Math.min(96, soc + (brk > 0.15 ? 1.8 * brk : -0.35 * thr)));
 
       const loadHeat = brk * 8 + Math.abs(steer) * 0.06;
+      const [wx, wz] = sampleClosedTrackLoop(DEMO_LE_MANS_WAYPOINTS, d);
       samples.push({
         d,
         t: elapsedS,
@@ -273,6 +541,8 @@ export function generateDemoSession(): RecordedSession {
         tRr: 91 + loadHeat * 0.8,
         ve: Math.max(0, spec.veStart - d * 7.8),
         soc,
+        x: wx,
+        z: wz,
       });
     }
 
