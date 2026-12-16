@@ -3,8 +3,8 @@
 **Your pit wall, on your screen.** Free telemetry overlays for **iRacing**,
 **Assetto Corsa Competizione**, and **Le Mans Ultimate** — transparent, always-on-top,
 click-through HUD widgets that float over the running sim: pedal traces, tyre temps &
-wear, fuel strategy, virtual energy & hybrid, electronics (TC/ABS/bias), lap delta, and
-relative.
+wear, fuel strategy, virtual energy & hybrid, electronics (TC/ABS/bias), and lap delta —
+plus local post-session lap comparison.
 
 [![Latest release](https://img.shields.io/github/v/release/RaceFrame/pitwall?color=00e5ff&label=download)](https://github.com/RaceFrame/pitwall/releases/latest)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-0c0e13)

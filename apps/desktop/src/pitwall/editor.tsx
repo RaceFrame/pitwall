@@ -24,7 +24,7 @@ export const DEFAULT_LAYOUT: Layout = {
   fuel: { x: 41, y: 76 },
   energy: { x: 80, y: 58 },
   electronics: { x: 2.5, y: 36 },
-  relative: { x: 37, y: 5 },
+  // relative: { x: 37, y: 5 }, // TODO: restore once Relative uses live standings
 };
 const REF_W = 1920; // design width for overlay scale
 

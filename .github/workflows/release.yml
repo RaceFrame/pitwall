@@ -40,6 +40,7 @@ jobs:
         shell: bash
         env:
           HAS_UPDATER_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' && secrets.PITWALL_UPDATER_PUBKEY != '' }}
+          PITWALL_UPDATER_PUBKEY: ${{ secrets.PITWALL_UPDATER_PUBKEY }}
         run: |
           V="${GITHUB_REF_NAME#v}"
           node -e '
@@ -50,6 +51,13 @@ jobs:
             if (process.env.HAS_UPDATER_KEY === "true") {
               j.bundle = j.bundle || {};
               j.bundle.createUpdaterArtifacts = true;
+              j.plugins = j.plugins || {};
+              j.plugins.updater = {
+                pubkey: process.env.PITWALL_UPDATER_PUBKEY.trim(),
+                endpoints: [
+                  "https://github.com/RaceFrame/pitwall/releases/latest/download/latest.json"
+                ]
+              };
             }
             fs.writeFileSync(f, JSON.stringify(j, null, 2) + "\n");
           ' "$V"

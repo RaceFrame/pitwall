@@ -11,6 +11,7 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
+use tokio::sync::mpsc;
 
 use super::model::{Frame, Session, SessionType, Source};
 
@@ -136,6 +137,10 @@ impl RecordedSession {
 pub struct SessionRecorder {
     sessions_dir: PathBuf,
     enabled: Arc<AtomicBool>,
+    /// Optional non-blocking FIFO writer channel so the 60 Hz poll loop never
+    /// performs synchronous disk I/O. When `None`, writes happen synchronously
+    /// (used by deterministic unit tests).
+    save_tx: Option<mpsc::UnboundedSender<RecordedSession>>,
     session: Option<RecordedSession>,
     active_lap: Option<u32>,
     lap_start_fuel: Option<f64>,
@@ -146,10 +151,53 @@ pub struct SessionRecorder {
 }
 
 impl SessionRecorder {
+    /// Synchronous recorder (useful for deterministic unit tests).
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn new(sessions_dir: PathBuf, enabled: Arc<AtomicBool>) -> Self {
         Self {
             sessions_dir,
             enabled,
+            save_tx: None,
+            session: None,
+            active_lap: None,
+            lap_start_fuel: None,
+            lap_invalidated: false,
+            lap_max_speed_kmh: 0.0,
+            last_sample_dist: -1.0,
+            samples: Vec::new(),
+        }
+    }
+
+    /// Non-blocking recorder that offloads session JSON writes onto a dedicated
+    /// sequential `spawn_blocking` worker task so the 60 Hz poll loop never
+    /// stalls on disk I/O (even in multi-hour endurance stints).
+    pub fn with_async_writer(sessions_dir: PathBuf, enabled: Arc<AtomicBool>) -> Self {
+        let (tx, mut rx) = mpsc::unbounded_channel::<RecordedSession>();
+        let writer_dir = sessions_dir.clone();
+        tokio::task::spawn_blocking(move || {
+            while let Some(mut snapshot) = rx.blocking_recv() {
+                // Coalesce any queued snapshots for the same session so rapid
+                // back-to-back writes only hit disk once with the newest state.
+                while let Ok(newer) = rx.try_recv() {
+                    if newer.id == snapshot.id {
+                        snapshot = newer;
+                    } else {
+                        if let Err(err) = save_session(&writer_dir, &snapshot) {
+                            log::warn!("recorder: failed to save session {}: {err}", snapshot.id);
+                        }
+                        snapshot = newer;
+                    }
+                }
+                if let Err(err) = save_session(&writer_dir, &snapshot) {
+                    log::warn!("recorder: failed to save session {}: {err}", snapshot.id);
+                }
+            }
+        });
+
+        Self {
+            sessions_dir,
+            enabled,
+            save_tx: Some(tx),
             session: None,
             active_lap: None,
             lap_start_fuel: None,
@@ -295,7 +343,9 @@ impl SessionRecorder {
 
         if let Some(session) = self.session.as_mut() {
             session.laps.push(lap);
-            if let Err(err) = save_session(&self.sessions_dir, session) {
+            if let Some(tx) = &self.save_tx {
+                let _ = tx.send(session.clone());
+            } else if let Err(err) = save_session(&self.sessions_dir, session) {
                 log::warn!("recorder: failed to save session {}: {err}", session.id);
             }
         }
@@ -499,6 +549,84 @@ mod tests {
 
         delete_session(&dir, &list[0].id).expect("delete session");
         assert!(list_sessions(&dir).unwrap().is_empty());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn skips_recording_when_disabled_and_tracks_invalid_laps() {
+        let dir = std::env::temp_dir().join(format!("pitwall_rec_flags_{}", now_epoch_ms()));
+        let enabled = Arc::new(AtomicBool::new(false));
+        let mut rec = SessionRecorder::new(dir.clone(), Arc::clone(&enabled));
+
+        rec.on_session(&Session {
+            source: Source::Lmu,
+            track_name: "Spa".to_string(),
+            car_name: "Porsche 963".to_string(),
+            session_type: SessionType::Practice,
+            total_laps: None,
+            track_temp_c: 28.0,
+            air_temp_c: 20.0,
+        });
+
+        // Disabled: no laps should be persisted.
+        for step in 0..30 {
+            let d = step as f64 / 30.0;
+            rec.on_frame(&sample_frame(1, d, d * 125_000.0, 60.0 - d * 2.5, None));
+        }
+        rec.on_frame(&sample_frame(2, 0.01, 400.0, 57.5, Some(125_000.0)));
+        assert!(list_sessions(&dir).unwrap().is_empty());
+
+        // Re-enable and run an invalidated lap.
+        enabled.store(true, Ordering::Relaxed);
+        for step in 0..30 {
+            let d = step as f64 / 30.0;
+            let mut f = sample_frame(2, d, d * 124_000.0, 57.5 - d * 2.5, None);
+            if step == 10 {
+                f.endurance.as_mut().unwrap().lap_invalidated = true;
+            }
+            rec.on_frame(&f);
+        }
+        rec.on_frame(&sample_frame(3, 0.01, 400.0, 55.0, Some(124_000.0)));
+
+        let list = list_sessions(&dir).unwrap();
+        assert_eq!(list.len(), 1);
+        let loaded = load_session(&dir, &list[0].id).unwrap();
+        assert_eq!(loaded.laps.len(), 1);
+        assert!(!loaded.laps[0].valid);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn async_writer_persists_without_blocking_poll_loop() {
+        let dir = std::env::temp_dir().join(format!("pitwall_rec_async_{}", now_epoch_ms()));
+        let enabled = Arc::new(AtomicBool::new(true));
+        {
+            let mut rec = SessionRecorder::with_async_writer(dir.clone(), enabled);
+            rec.on_session(&Session {
+                source: Source::Lmu,
+                track_name: "Monza".to_string(),
+                car_name: "Toyota GR010".to_string(),
+                session_type: SessionType::Race,
+                total_laps: None,
+                track_temp_c: 35.0,
+                air_temp_c: 26.0,
+            });
+            for step in 0..30 {
+                let d = step as f64 / 30.0;
+                rec.on_frame(&sample_frame(1, d, d * 95_000.0, 70.0 - d * 2.8, None));
+            }
+            rec.on_frame(&sample_frame(2, 0.01, 300.0, 67.2, Some(95_000.0)));
+        }
+        // Wait briefly for background writer thread to flush on channel drop.
+        for _ in 0..40 {
+            if !list_sessions(&dir).unwrap().is_empty() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        }
+        let list = list_sessions(&dir).unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].track_name, "Monza");
         let _ = fs::remove_dir_all(&dir);
     }
 }

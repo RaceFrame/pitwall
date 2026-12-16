@@ -167,47 +167,61 @@ impl TelemetryEngine {
     }
 }
 
+/// Delay before retrying connection when the sim is not running or closes.
+const RECONNECT_DELAY: Duration = Duration::from_secs(1);
+
 /// Connect to a source, push the session, then stream frames at ~60 Hz until
-/// the task is aborted or the source ends.
+/// the task is aborted. Automatically retries while waiting for a sim to launch
+/// and reconnects if the sim closes and restarts later.
 async fn run_loop(
     source: Source,
     fanout: Arc<StdMutex<Fanout>>,
     sessions_dir: PathBuf,
     recording_enabled: Arc<AtomicBool>,
 ) {
-    let mut src: Box<dyn TelemetrySource> = match connect(source).await {
-        Ok(src) => src,
-        Err(err) => {
-            log::error!("telemetry: failed to start {source:?}: {err}");
-            return;
-        }
-    };
-
-    let mut recorder = SessionRecorder::new(sessions_dir, recording_enabled);
-
-    // Push the session once up front, remembering it for late subscribers.
-    if let Some(session) = src.session().await {
-        recorder.on_session(&session);
-        let mut fan = fanout.lock().unwrap();
-        fan.last_session = Some(session.clone());
-        fan.broadcast(&StreamMsg::Session(session));
-    }
-
-    let mut ticker = tokio::time::interval(FRAME_INTERVAL);
-    ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-
     loop {
-        ticker.tick().await;
-        match src.next_frame().await {
-            Ok(frame) => {
-                recorder.on_frame(&frame);
-                fanout.lock().unwrap().broadcast(&StreamMsg::Frame(frame));
+        let mut src: Box<dyn TelemetrySource> = match connect(source).await {
+            Ok(src) => src,
+            Err(super::Error::Unsupported(reason)) => {
+                log::warn!("telemetry: {source:?} unsupported on this platform: {reason}");
+                return;
             }
             Err(err) => {
-                log::info!("telemetry: stream stopped ({source:?}): {err}");
-                break;
+                log::debug!("telemetry: waiting for {source:?} ({err})");
+                tokio::time::sleep(RECONNECT_DELAY).await;
+                continue;
+            }
+        };
+
+        let mut recorder =
+            SessionRecorder::with_async_writer(sessions_dir.clone(), Arc::clone(&recording_enabled));
+
+        // Push the session once up front, remembering it for late subscribers.
+        if let Some(session) = src.session().await {
+            recorder.on_session(&session);
+            let mut fan = fanout.lock().unwrap();
+            fan.last_session = Some(session.clone());
+            fan.broadcast(&StreamMsg::Session(session));
+        }
+
+        let mut ticker = tokio::time::interval(FRAME_INTERVAL);
+        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+
+        loop {
+            ticker.tick().await;
+            match src.next_frame().await {
+                Ok(frame) => {
+                    recorder.on_frame(&frame);
+                    fanout.lock().unwrap().broadcast(&StreamMsg::Frame(frame));
+                }
+                Err(err) => {
+                    log::info!("telemetry: stream ended ({source:?}): {err}; reconnecting…");
+                    break;
+                }
             }
         }
+
+        tokio::time::sleep(RECONNECT_DELAY).await;
     }
 }
 

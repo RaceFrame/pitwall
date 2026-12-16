@@ -170,3 +170,68 @@ impl Default for SessionType {
         SessionType::Unknown
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_all_supported_sources_case_insensitively() {
+        assert_eq!(Source::parse("iracing"), Some(Source::Iracing));
+        assert_eq!(Source::parse(" ACC "), Some(Source::Acc));
+        assert_eq!(Source::parse("LMU"), Some(Source::Lmu));
+        assert_eq!(Source::parse("mock"), Some(Source::Mock));
+        assert_eq!(Source::parse("rf2"), None);
+    }
+
+    #[test]
+    fn serializes_wire_contract_as_camel_case_json() {
+        let frame = Frame {
+            source: Source::Lmu,
+            timestamp: 1_000.0,
+            speed_ms: 50.0,
+            rpm: 6_500.0,
+            gear: 4,
+            throttle: 0.9,
+            brake: 0.0,
+            clutch: 0.0,
+            steering_angle: 0.1,
+            fuel_liters: 45.0,
+            fuel_per_lap_l: 3.1,
+            lap_dist_pct: 0.42,
+            lap: Lap {
+                current: 2,
+                last_ms: Some(92_000.0),
+                best_ms: Some(91_500.0),
+                current_ms: 40_000.0,
+                delta_ms: Some(-250.0),
+            },
+            position: 3,
+            tyres: Tyres {
+                temp_c: [85.0, 86.0, 88.0, 87.0],
+                pressure_kpa: [185.0; 4],
+                wear_pct: Some([95.0, 94.0, 93.0, 92.0]),
+            },
+            endurance: Some(Endurance {
+                virtual_energy_pct: 72.5,
+                soc_pct: 58.0,
+                regen_kw: 120.0,
+                motor_state: HybridMotorState::Regen,
+                brake_bias_pct: 56.0,
+                tc: 4,
+                tc_max: 10,
+                ..Default::default()
+            }),
+        };
+
+        let val = serde_json::to_value(&frame).expect("serialize Frame");
+        assert_eq!(val["source"], "lmu");
+        assert_eq!(val["speedMs"], 50.0);
+        assert_eq!(val["fuelPerLapL"], 3.1);
+        assert_eq!(val["lapDistPct"], 0.42);
+        assert_eq!(val["tyres"]["wearPct"][0], 95.0);
+        assert_eq!(val["endurance"]["virtualEnergyPct"], 72.5);
+        assert_eq!(val["endurance"]["motorState"], "regen");
+        assert_eq!(val["endurance"]["brakeBiasPct"], 56.0);
+    }
+}
