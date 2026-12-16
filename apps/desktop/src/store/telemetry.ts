@@ -15,14 +15,14 @@ import {
   type TelemetryFrame,
 } from '@pitwall/telemetry';
 
-/** Default source: iRacing. The mock is no longer user-selectable — outside
- *  Tauri the bridge still falls back to the mock generator regardless. */
-export const DEFAULT_SOURCE: SimSource = 'iracing';
+/** Default source: Le Mans Ultimate. The mock is no longer user-selectable —
+ *  outside Tauri the bridge still falls back to the mock generator regardless. */
+export const DEFAULT_SOURCE: SimSource = 'lmu';
 
 const SOURCE_KEY = 'pitwall.source.v1';
 // 'mock' is intentionally absent so a previously-saved mock source migrates
 // back to the default real sim.
-const VALID_SOURCES: readonly SimSource[] = ['iracing', 'acc', 'lmu'];
+const VALID_SOURCES: readonly SimSource[] = ['lmu', 'iracing', 'acc'];
 
 /** The source the user last picked, persisted so the app reconnects to the real
  *  sim on the next launch instead of starting on the mock. */
@@ -41,6 +41,8 @@ export interface TelemetryState {
   session: SessionFrame | null;
   /** Whether at least one real frame has been received. */
   connected: boolean;
+  /** Local wall-clock timestamp (`Date.now()`) of the latest received frame. */
+  lastFrameAt: number;
   /** Switch the active source. Resets `connected`/`session` so the UI reflects
    * the new source honestly until its first frame actually arrives. */
   setSource: (source: SimSource) => void;
@@ -57,11 +59,12 @@ export const useTelemetryStore = create<TelemetryState>((set) => ({
   frame: emptyFrame(initialSource),
   session: null,
   connected: false,
+  lastFrameAt: 0,
   setSource: (source) => {
     if (typeof localStorage !== 'undefined') localStorage.setItem(SOURCE_KEY, source);
-    set({ source, connected: false, session: null, frame: emptyFrame(source) });
+    set({ source, connected: false, lastFrameAt: 0, session: null, frame: emptyFrame(source) });
   },
-  setFrame: (frame) => set({ frame, connected: true }),
+  setFrame: (frame) => set({ frame, connected: true, lastFrameAt: Date.now() }),
   setSession: (session) => set({ session }),
 }));
 

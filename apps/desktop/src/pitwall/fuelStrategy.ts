@@ -1,0 +1,175 @@
+/**
+ * Pre-race fuel & LMU Virtual Energy stint strategy calculator + localStorage
+ * persistence shared between the Dashboard and the Pre-Race Overlay HUD.
+ */
+import type { RecordedSession } from './analysisUtils';
+
+export type RaceLengthMode = 'timed' | 'laps';
+
+export interface FuelStrategyConfig {
+  mode: RaceLengthMode;
+  /** Race duration in minutes (used when `mode === 'timed'`). */
+  raceMinutes: number;
+  /** Race distance in laps (used when `mode === 'laps'`). */
+  raceLaps: number;
+  /** Representative lap time in seconds (e.g. 97.7 for 1:37.7). */
+  lapTimeSec: number;
+  /** Average fuel burned per lap in litres. */
+  fuelPerLapL: number;
+  /** Optional LMU Virtual Energy burned per lap in percent (0 = disabled/non-LMU). */
+  vePerLapPct: number;
+  /** Maximum fuel tank capacity in litres. */
+  tankCapacityL: number;
+  /** Extra safety margin in laps (formation + cooldown/final lap). */
+  marginLaps: number;
+  /** Human-readable origin of the baseline (e.g. "Valkyrie LMH · Interlagos"). */
+  baselineLabel: string;
+}
+
+export interface FuelStrategyResult {
+  estimatedLaps: number;
+  totalLapsWithMargin: number;
+  totalFuelL: number;
+  stintLapsByFuel: number;
+  stintLapsByVe: number | null;
+  effectiveStintLaps: number;
+  pitStops: number;
+  /** Recommended fuel (litres) to put in the car at race start. */
+  startingFuelL: number;
+  limitingFactor: 'none' | 'fuel' | 'virtualEnergy';
+}
+
+const STORAGE_KEY = 'pitwall.prerace.v1';
+
+export const DEFAULT_FUEL_CONFIG: FuelStrategyConfig = {
+  mode: 'timed',
+  raceMinutes: 40,
+  raceLaps: 20,
+  lapTimeSec: 100,
+  fuelPerLapL: 2.4,
+  vePerLapPct: 0,
+  tankCapacityL: 90,
+  marginLaps: 1.5,
+  baselineLabel: 'Manual estimate',
+};
+
+export function loadFuelConfig(): FuelStrategyConfig {
+  if (typeof localStorage === 'undefined') return DEFAULT_FUEL_CONFIG;
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return DEFAULT_FUEL_CONFIG;
+    const parsed = JSON.parse(raw) as Partial<FuelStrategyConfig>;
+    return { ...DEFAULT_FUEL_CONFIG, ...parsed };
+  } catch {
+    return DEFAULT_FUEL_CONFIG;
+  }
+}
+
+export function saveFuelConfig(cfg: FuelStrategyConfig): void {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(cfg));
+  } catch {
+    /* ignore storage quota errors */
+  }
+}
+
+/**
+ * Compute race laps, total fuel, pit stops, and recommended starting fuel load
+ * (accounting for LMU Virtual Energy stint limits when `vePerLapPct > 0`).
+ */
+export function calculateFuelStrategy(cfg: FuelStrategyConfig): FuelStrategyResult {
+  const lapTime = Math.max(10, cfg.lapTimeSec);
+  const fuelPerLap = Math.max(0.1, cfg.fuelPerLapL);
+  const tank = Math.max(5, cfg.tankCapacityL);
+  const margin = Math.max(0, cfg.marginLaps);
+
+  const estimatedLaps =
+    cfg.mode === 'timed'
+      ? Math.max(1, Math.ceil((Math.max(1, cfg.raceMinutes) * 60) / lapTime))
+      : Math.max(1, Math.round(cfg.raceLaps));
+
+  const totalLapsWithMargin = estimatedLaps + margin;
+  const totalFuelL = totalLapsWithMargin * fuelPerLap;
+
+  const stintLapsByFuel = Math.max(1, Math.floor(tank / fuelPerLap));
+  const stintLapsByVe =
+    cfg.vePerLapPct > 0.1 ? Math.max(1, Math.floor(100 / cfg.vePerLapPct)) : null;
+
+  const effectiveStintLaps =
+    stintLapsByVe !== null ? Math.min(stintLapsByFuel, stintLapsByVe) : stintLapsByFuel;
+
+  const pitStops = Math.max(0, Math.ceil(totalLapsWithMargin / effectiveStintLaps) - 1);
+
+  let limitingFactor: FuelStrategyResult['limitingFactor'] = 'none';
+  if (pitStops > 0) {
+    limitingFactor =
+      stintLapsByVe !== null && stintLapsByVe < stintLapsByFuel ? 'virtualEnergy' : 'fuel';
+  }
+
+  // If no pit stop is needed, load the exact race fuel (clamped to tank).
+  // If pit stops are needed and Virtual Energy limits the stint before the tank
+  // runs dry, only load enough fuel for one VE stint (+0.5 lap buffer) so the
+  // car isn't carrying dead fuel weight.
+  const startingFuelL =
+    pitStops === 0
+      ? Math.min(tank, totalFuelL)
+      : limitingFactor === 'virtualEnergy'
+        ? Math.min(tank, (effectiveStintLaps + 0.5) * fuelPerLap)
+        : tank;
+
+  return {
+    estimatedLaps,
+    totalLapsWithMargin,
+    totalFuelL,
+    stintLapsByFuel,
+    stintLapsByVe,
+    effectiveStintLaps,
+    pitStops,
+    startingFuelL,
+    limitingFactor,
+  };
+}
+
+export interface SessionBaseline {
+  lapTimeSec: number;
+  fuelPerLapL: number;
+  vePerLapPct: number;
+  label: string;
+}
+
+/**
+ * Derive real lap time, fuel/lap, and LMU VE/lap averages from a recorded
+ * session (ignoring 0-fuel out-laps and implausible laps).
+ */
+export function deriveBaselineFromSession(session: RecordedSession): SessionBaseline | null {
+  const usable = session.laps.filter((l) => l.lapTimeMs >= 15_000 && l.fuelUsedL > 0.05);
+  if (!usable.length) return null;
+
+  const valid = usable.filter((l) => l.valid);
+  const pool = valid.length ? valid : usable;
+
+  const lapTimeSec =
+    pool.reduce((sum, l) => sum + l.lapTimeMs / 1_000, 0) / pool.length;
+  const fuelPerLapL =
+    pool.reduce((sum, l) => sum + l.fuelUsedL, 0) / pool.length;
+
+  const veDrops: number[] = [];
+  for (const lap of pool) {
+    const withVe = lap.samples.filter((s) => s.ve != null);
+    if (withVe.length >= 2) {
+      const drop = (withVe[0].ve ?? 0) - (withVe[withVe.length - 1].ve ?? 0);
+      if (drop > 0.2 && drop < 50) veDrops.push(drop);
+    }
+  }
+  const vePerLapPct = veDrops.length
+    ? veDrops.reduce((a, b) => a + b, 0) / veDrops.length
+    : 0;
+
+  return {
+    lapTimeSec: Math.round(lapTimeSec * 10) / 10,
+    fuelPerLapL: Math.round(fuelPerLapL * 100) / 100,
+    vePerLapPct: Math.round(vePerLapPct * 10) / 10,
+    label: `${session.carName} · ${session.trackName}`,
+  };
+}
