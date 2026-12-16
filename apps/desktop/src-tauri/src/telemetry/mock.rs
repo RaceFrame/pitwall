@@ -215,3 +215,24 @@ fn gear_rpm_factor(gear: i32) -> f64 {
     // Higher gears sit lower in the rev range for the same throttle.
     1.0 - (gear as f64 - 1.0) * 0.06
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn mock_source_produces_valid_session_and_frames() {
+        let mut src = MockSource::new();
+        let session = src.session().await.expect("mock session");
+        assert_eq!(session.source, Source::Mock);
+        assert!(!session.track_name.is_empty());
+
+        let frame = src.next_frame().await.expect("mock frame");
+        assert_eq!(frame.source, Source::Mock);
+        assert!((0.0..=1.0).contains(&frame.throttle));
+        assert!((0.0..=1.0).contains(&frame.brake));
+        assert!((0.0..=1.0).contains(&frame.lap_dist_pct));
+        assert!(frame.tyres.wear_pct.is_some());
+        assert!(frame.endurance.is_some());
+    }
+}

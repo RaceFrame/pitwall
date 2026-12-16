@@ -491,5 +491,6 @@ export const WIDGET_CATALOG: WidgetCatalogEntry[] = [
   { id: 'fuel', name: 'Fuel Calc', icon: 'fuel', cat: 'Strategy', desc: 'Tank level, per-lap burn & laps-to-finish margin.', Comp: FuelWidget, w: 248, popular: true },
   { id: 'energy', name: 'Energy & Hybrid', icon: 'bolt', cat: 'Strategy', desc: 'LMU virtual energy, battery SoC & live hybrid deploy/regen.', Comp: EnergyWidget, w: 248, popular: true },
   { id: 'electronics', name: 'Electronics', icon: 'chip', cat: 'Car', desc: 'Live TC, TC Slip/Cut, ABS, brake bias & motor map.', Comp: ElectronicsWidget, w: 248, popular: true },
-  { id: 'relative', name: 'Relative', icon: 'grid', cat: 'Timing', desc: 'Cars immediately around you with live gaps.', Comp: RelativeWidget, w: 270, popular: false },
+  // TODO: re-enable Relative once multi-car live standings are wired to the telemetry contract.
+  // { id: 'relative', name: 'Relative', icon: 'grid', cat: 'Timing', desc: 'Cars immediately around you with live gaps.', Comp: RelativeWidget, w: 270, popular: false },
 ];

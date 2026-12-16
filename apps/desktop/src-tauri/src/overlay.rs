@@ -35,7 +35,6 @@ pub async fn open_overlay<R: Runtime>(app: AppHandle<R>, url: String) -> Result<
 
     // Build it VISIBLE but small (not yet covering the screen). `set_ignore_cursor_events`
     // needs a realized/shown window on Windows — calling it on a hidden window errors.
-    log::info!("overlay: building window");
     let win = WebviewWindowBuilder::new(&app, OVERLAY_LABEL, WebviewUrl::App(url.into()))
         .decorations(false)
         .transparent(true)
@@ -46,8 +45,6 @@ pub async fn open_overlay<R: Runtime>(app: AppHandle<R>, url: String) -> Result<
         .inner_size(1280.0, 720.0)
         .build()
         .map_err(|e| e.to_string())?;
-    log::info!("win build");
-
 
     // Make it click-through while it is still SMALL — before expanding it to fill
     // the monitor. This guarantees it is never full-screen while still grabbing the
@@ -59,17 +56,12 @@ pub async fn open_overlay<R: Runtime>(app: AppHandle<R>, url: String) -> Result<
         return Err(format!("overlay: failed to enable click-through: {e}"));
     }
 
-        log::info!("win first error passed");
-
-
     // Now expand to fill the monitor it landed on (physical pixels, no DPI maths).
     if let Ok(Some(monitor)) = win.current_monitor() {
         let size = *monitor.size();
         let pos = *monitor.position();
         let _ = win.set_position(PhysicalPosition::new(pos.x, pos.y));
         let _ = win.set_size(PhysicalSize::new(size.width, size.height));
-                log::info!("monitor ok");
-
     } else {
         log::warn!("overlay: current_monitor() unavailable; staying at default size");
     }
