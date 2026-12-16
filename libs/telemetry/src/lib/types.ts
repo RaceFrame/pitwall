@@ -52,6 +52,16 @@ export interface TyreInfo {
   pressureKpa: CornerValues;
   /** Remaining tyre life in percent `0..100` (100 = fresh), when reported. */
   wearPct?: CornerValues;
+  /** Inner carcass temperatures in °C `[FL, FR, RL, RR]`. */
+  carcassTempC?: CornerValues;
+  /** Brake disc temperatures in °C `[FL, FR, RL, RR]`. */
+  brakeTempC?: CornerValues;
+  /** Optimal operating temperature in °C `[FL, FR, RL, RR]`. */
+  optimalTempC?: CornerValues;
+  /** Front tyre compound label (e.g. `"Soft"`, `"Medium"`, `"Hard"`, `"Wet"`). */
+  frontCompound?: string;
+  /** Rear tyre compound label. */
+  rearCompound?: string;
 }
 
 /** Hybrid electric boost motor mode. */
@@ -92,6 +102,42 @@ export interface EnduranceInfo {
   speedLimiterActive: boolean;
   /** Whether the current lap has been invalidated. */
   lapInvalidated: boolean;
+  /** 8-zone body damage severity (`0` = clean, `1` = minor, `2` = heavy). */
+  dentSeverity?: number[];
+  /** Whether any wheel/wing part has detached. */
+  detached?: boolean;
+  /** Whether the engine is overheating. */
+  overheating?: boolean;
+  /** LMU accumulated track-limit steps. */
+  trackLimitsSteps?: number;
+  /** LMU steps required to trigger a track-limits penalty. */
+  trackLimitsPerPenalty?: number;
+  /** LMU steps per track-limit point (typically 2). */
+  trackLimitsPerPoint?: number;
+  /** LMU lift-and-coast guidance progress (`0..100`). */
+  liftAndCoastPct?: number;
+}
+
+/** Live weather, track wetness, grip, and flag status (LMU `LmuScoringInfo`). */
+export interface WeatherInfo {
+  /** Rain intensity `0..1`. */
+  raining: number;
+  /** Average racing-line wetness `0..1`. */
+  avgWetness: number;
+  minWetness: number;
+  maxWetness: number;
+  /** Cloud coverage `0..100`. */
+  cloudCoverage: number;
+  /** LMU track grip enum. */
+  trackGripLevel: number;
+  trackTempC: number;
+  airTempC: number;
+  /** Wind speed in m/s. */
+  windSpeedMs: number;
+  /** Global yellow / FCY state (`0` = clear, `>0` = yellow/FCY). */
+  yellowFlagState: number;
+  /** Per-sector flag states `[S1, S2, S3]` (`1` = yellow). */
+  sectorFlags: [number, number, number];
 }
 
 /** Normalized racing class for multiclass overlays (LMU / iRacing / ACC). */
@@ -177,6 +223,8 @@ export interface TelemetryFrame {
   radar?: NearbyCar[];
   /** Live multiclass field for Relative, Standings & Live Track Map. */
   field?: StandingsCar[];
+  /** Live weather, wetness & track flags (populated natively by LMU). */
+  weather?: WeatherInfo;
 }
 
 /**

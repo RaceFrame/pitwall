@@ -1,0 +1,47 @@
+import {
+  brakeDiscColor,
+  compoundStyle,
+  computeTrackLimitsSummary,
+  gripLevelLabel,
+  wetnessLabel,
+} from './enduranceWidgets';
+
+describe('enduranceWidgets helpers', () => {
+  it('maps brake disc temperatures across cold, optimal, hot, and overheating ranges', () => {
+    expect(brakeDiscColor(180)).toBe('#4aa3ff');
+    expect(brakeDiscColor(420)).toBe('#2ee6a0');
+    expect(brakeDiscColor(640)).toBe('#ffb020');
+    expect(brakeDiscColor(810)).toBe('#ff3b46');
+  });
+
+  it('normalizes LMU tyre compound labels to WEC color badges', () => {
+    expect(compoundStyle('Soft').short).toBe('SOFT');
+    expect(compoundStyle('Medium').short).toBe('MED');
+    expect(compoundStyle('Hard').short).toBe('HARD');
+    expect(compoundStyle('Wet').short).toBe('WET');
+  });
+
+  it('computes LMU track-limit penalty points and warning severity accurately', () => {
+    const ok = computeTrackLimitsSummary(1, 6, 2);
+    expect(ok.points).toBeCloseTo(0.5, 4);
+    expect(ok.maxPoints).toBeCloseTo(3.0, 4);
+    expect(ok.severity).toBe('ok');
+
+    const warn = computeTrackLimitsSummary(3, 6, 2);
+    expect(warn.points).toBeCloseTo(1.5, 4);
+    expect(warn.severity).toBe('warn');
+
+    const danger = computeTrackLimitsSummary(5, 6, 2);
+    expect(danger.points).toBeCloseTo(2.5, 4);
+    expect(danger.severity).toBe('danger');
+  });
+
+  it('maps track grip & wetness labels cleanly', () => {
+    expect(gripLevelLabel(0)).toBe('GREEN');
+    expect(gripLevelLabel(3)).toBe('HIGH');
+    expect(wetnessLabel(0.01).label).toBe('DRY');
+    expect(wetnessLabel(0.15).label).toBe('DAMP');
+    expect(wetnessLabel(0.45).label).toBe('WET');
+    expect(wetnessLabel(0.8).label).toBe('SOAKED');
+  });
+});

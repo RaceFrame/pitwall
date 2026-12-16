@@ -514,6 +514,7 @@ mod tests {
                 temp_c: [88.0, 90.0, 92.0, 91.0],
                 pressure_kpa: [185.0; 4],
                 wear_pct: Some([95.0; 4]),
+                ..Default::default()
             },
             endurance: Some(Endurance {
                 virtual_energy_pct: 78.0,
@@ -529,6 +530,7 @@ mod tests {
             ]),
             radar: None,
             field: None,
+            weather: None,
         }
     }
 

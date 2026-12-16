@@ -10,7 +10,7 @@ use async_trait::async_trait;
 
 use super::model::{
     Endurance, Frame, HybridMotorState, Lap, NearbyCar, Session, SessionType, Source, StandingsCar,
-    Tyres, VehicleClass,
+    Tyres, VehicleClass, Weather,
 };
 use super::{Result, TelemetrySource};
 
@@ -142,6 +142,16 @@ impl TelemetrySource for MockSource {
                 160.0 + 0.1 * (base_temp - side),
             ],
             wear_pct: Some([96.0, 95.0, 92.0, 90.0]),
+            carcass_temp_c: Some([base_temp + 3.0, base_temp + 3.0, base_temp - 1.0, base_temp - 2.0]),
+            brake_temp_c: Some([
+                340.0 + brake * 360.0,
+                345.0 + brake * 355.0,
+                290.0 + brake * 240.0,
+                295.0 + brake * 235.0,
+            ]),
+            optimal_temp_c: Some([90.0; 4]),
+            front_compound: Some("Medium".to_string()),
+            rear_compound: Some("Medium".to_string()),
         };
 
         let motor_state = if brake > 0.15 {
@@ -171,6 +181,27 @@ impl TelemetrySource for MockSource {
             abs_active: brake > 0.75,
             speed_limiter_active: false,
             lap_invalidated: false,
+            dent_severity: [0; 8],
+            detached: false,
+            overheating: false,
+            track_limits_steps: 2,
+            track_limits_per_penalty: 6,
+            track_limits_per_point: 2,
+            lift_and_coast_pct: if throttle < 0.35 && brake < 0.1 { 74 } else { 0 },
+        };
+
+        let weather = Weather {
+            raining: 0.0,
+            avg_wetness: 0.0,
+            min_wetness: 0.0,
+            max_wetness: 0.0,
+            cloud_coverage: 35,
+            track_grip_level: 3,
+            track_temp_c: 31.0,
+            air_temp_c: 22.0,
+            wind_speed_ms: 3.4,
+            yellow_flag_state: 0,
+            sector_flags: [0, 0, 0],
         };
 
         let angle = phase * std::f64::consts::TAU;
@@ -205,6 +236,7 @@ impl TelemetrySource for MockSource {
             world_pos: Some([wx, wz]),
             radar: Some(radar),
             field: Some(field),
+            weather: Some(weather),
         })
     }
 }

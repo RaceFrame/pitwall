@@ -196,6 +196,7 @@ mod imp {
                     state.read_name::<f32>("RRpress").unwrap_or(0.0) as f64,
                 ],
                 wear_pct: None,
+                ..Default::default()
             };
 
             Ok(Frame {
@@ -224,6 +225,7 @@ mod imp {
                 world_pos: None,
                 radar: None,
                 field: None,
+                weather: None,
             })
         }
     }
@@ -306,6 +308,7 @@ mod imp {
                     physics.wheels.rear_right.tyre_pressure as f64 * PSI_TO_KPA,
                 ],
                 wear_pct: None,
+                ..Default::default()
             };
 
             Ok(Frame {
@@ -336,6 +339,7 @@ mod imp {
                 world_pos: None,
                 radar: None,
                 field: None,
+                weather: None,
             })
         }
     }

@@ -18,7 +18,7 @@ use std::collections::HashMap;
 
 use crate::telemetry::model::{
     Endurance, Frame, HybridMotorState, Lap, NearbyCar, Session, SessionType, Source, StandingsCar,
-    Tyres, VehicleClass,
+    Tyres, VehicleClass, Weather,
 };
 use layout::{cstr_to_string, LmuVect3, LmuVehicleTelemetry};
 use reader::LmuSnapshot;
@@ -253,6 +253,9 @@ pub fn extract_frame(
 
     let wheels = telem.m_wheels;
     let mut temp_c = [0.0; 4];
+    let mut carcass_temp_c = [0.0; 4];
+    let mut brake_temp_c = [0.0; 4];
+    let mut optimal_temp_c = [0.0; 4];
     let mut pressure_kpa = [0.0; 4];
     let mut wear_pct = [0.0; 4];
     for (i, w) in wheels.iter().enumerate() {
@@ -265,11 +268,18 @@ pub fn extract_frame(
             carcass
         };
         temp_c[i] = kelvin_to_celsius(raw_k);
+        carcass_temp_c[i] = kelvin_to_celsius(carcass);
+        brake_temp_c[i] = kelvin_to_celsius(w.m_brake_temp);
+        optimal_temp_c[i] = (w.m_optimal_temp as f64).max(0.0);
         pressure_kpa[i] = { w.m_pressure }.max(0.0);
         // LMU `mWear` is remaining tyre life fraction 0.0..=1.0 (1.0 = fresh).
         let raw_wear = w.m_wear;
         wear_pct[i] = (raw_wear.clamp(0.0, 1.0)) * 100.0;
     }
+    let front_compound_raw = cstr_to_string(&telem.m_front_tire_compound_name);
+    let rear_compound_raw = cstr_to_string(&telem.m_rear_tire_compound_name);
+    let front_compound = (!front_compound_raw.is_empty()).then_some(front_compound_raw);
+    let rear_compound = (!rear_compound_raw.is_empty()).then_some(rear_compound_raw);
 
     let raw_ve = telem.m_virtual_energy as f64;
     let virtual_energy_pct = if raw_ve <= 1.0 {
@@ -323,6 +333,28 @@ pub fn extract_frame(
         abs_active: telem.m_abs_active != 0,
         speed_limiter_active: telem.m_speed_limiter_active != 0 || telem.m_speed_limiter != 0,
         lap_invalidated: telem.m_lap_invalidated != 0,
+        dent_severity: telem.m_dent_severity,
+        detached: telem.m_detached != 0,
+        overheating: telem.m_overheating != 0,
+        track_limits_steps: telem.m_track_limits_steps,
+        track_limits_per_penalty: scoring.m_track_limits_steps_per_penalty,
+        track_limits_per_point: scoring.m_track_limits_steps_per_point,
+        lift_and_coast_pct: telem.m_lift_and_coast_progress.min(100),
+    };
+
+    let wind = scoring.m_wind;
+    let weather = Weather {
+        raining: scoring.m_raining.clamp(0.0, 1.0),
+        avg_wetness: scoring.m_avg_path_wetness.clamp(0.0, 1.0),
+        min_wetness: scoring.m_min_path_wetness.clamp(0.0, 1.0),
+        max_wetness: scoring.m_max_path_wetness.clamp(0.0, 1.0),
+        cloud_coverage: scoring.m_cloud_coverage.min(100),
+        track_grip_level: scoring.m_track_grip_level,
+        track_temp_c: scoring.m_track_temp,
+        air_temp_c: scoring.m_ambient_temp,
+        wind_speed_ms: wind.x.hypot(wind.z),
+        yellow_flag_state: scoring.m_yellow_flag_state,
+        sector_flags: scoring.m_sector_flag,
     };
 
     let (radar, field) = extract_multicar(snap, telem, track_len);
@@ -352,11 +384,17 @@ pub fn extract_frame(
             temp_c,
             pressure_kpa,
             wear_pct: Some(wear_pct),
+            carcass_temp_c: Some(carcass_temp_c),
+            brake_temp_c: Some(brake_temp_c),
+            optimal_temp_c: Some(optimal_temp_c),
+            front_compound,
+            rear_compound,
         },
         endurance: Some(endurance),
         world_pos,
         radar,
         field,
+        weather: Some(weather),
     }
 }
 
@@ -642,6 +680,12 @@ mod tests {
         scoring.m_lap_dist = 13_626.0;
         scoring.m_track_temp = 34.5;
         scoring.m_ambient_temp = 24.0;
+        scoring.m_raining = 0.25;
+        scoring.m_avg_path_wetness = 0.18;
+        scoring.m_cloud_coverage = 60;
+        scoring.m_track_limits_steps_per_penalty = 6;
+        scoring.m_track_limits_steps_per_point = 2;
+        scoring.m_sector_flag = [0, 1, 0];
 
         let mut veh_scoring: LmuVehicleScoring = zeroed();
         veh_scoring.m_is_player = 1;
@@ -684,8 +728,16 @@ mod tests {
         telem.m_motor_map = 2;
         telem.m_motor_map_max = 5;
         telem.m_tc_active = 1;
+        telem.m_dent_severity = [1, 0, 0, 0, 2, 0, 0, 0];
+        telem.m_track_limits_steps = 3;
+        telem.m_lift_and_coast_progress = 68;
+        write_cstr(&mut telem.m_front_tire_compound_name, "Medium");
+        write_cstr(&mut telem.m_rear_tire_compound_name, "Medium");
         for i in 0..4 {
             telem.m_wheels[i].m_temperature = [353.15, 363.15 + i as f64, 358.15];
+            telem.m_wheels[i].m_tire_carcass_temperature = 358.15 + i as f64;
+            telem.m_wheels[i].m_brake_temp = 773.15 + (i as f64) * 10.0; // 500°C+
+            telem.m_wheels[i].m_optimal_temp = 90.0;
             telem.m_wheels[i].m_pressure = 185.0 + i as f64;
             telem.m_wheels[i].m_wear = 0.94 - (i as f64) * 0.02;
         }
@@ -736,6 +788,16 @@ mod tests {
         assert_eq!(end.abs, 5);
         assert!(end.tc_active);
         assert!(!end.abs_active);
+        assert_eq!(end.dent_severity[0], 1);
+        assert_eq!(end.dent_severity[4], 2);
+        assert_eq!(end.track_limits_steps, 3);
+        assert_eq!(end.track_limits_per_penalty, 6);
+        assert_eq!(end.lift_and_coast_pct, 68);
+        assert_eq!(frame.tyres.front_compound.as_deref(), Some("Medium"));
+        assert!((frame.tyres.brake_temp_c.unwrap()[0] - 500.0).abs() < 1e-6);
+        let w = frame.weather.expect("LMU reports weather");
+        assert!((w.raining - 0.25).abs() < 1e-6);
+        assert_eq!(w.sector_flags, [0, 1, 0]);
         assert_eq!(frame.world_pos, Some([412.5, -280.0]));
         // Fractional SoC (0.0..=1.0, as LMU reports natively) scales to 0..100%.
         let mut frac_snap = snap;
