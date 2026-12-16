@@ -23,6 +23,10 @@ export interface ReferenceSample {
   brk: number;
   /** Steering normalized `-1..1` (optional). */
   steer?: number;
+  /** World horizontal position X in metres (optional, for Live Track Map). */
+  x?: number;
+  /** World horizontal position Z in metres (optional, for Live Track Map). */
+  z?: number;
 }
 
 export interface ReferenceLap {

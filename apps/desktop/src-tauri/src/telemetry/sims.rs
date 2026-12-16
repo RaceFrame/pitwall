@@ -222,6 +222,8 @@ mod imp {
                 tyres,
                 endurance: None,
                 world_pos: None,
+                radar: None,
+                field: None,
             })
         }
     }
@@ -332,6 +334,8 @@ mod imp {
                 tyres,
                 endurance: None,
                 world_pos: None,
+                radar: None,
+                field: None,
             })
         }
     }

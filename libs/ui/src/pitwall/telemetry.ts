@@ -10,6 +10,7 @@
    stands alone, exactly like the design prototype.
    ============================================================ */
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import type { NearbyCar, StandingsCar } from '@pitwall/telemetry';
 
 /** Rich telemetry snapshot consumed by the PITWALL widgets. */
 export interface SimState {
@@ -81,6 +82,12 @@ export interface SimState {
   /** Pit limiter & current lap invalidation flags (optional). */
   speedLimiterActive?: boolean;
   lapInvalidated?: boolean;
+  /** World horizontal position `[x, z]` in metres (optional). */
+  worldPos?: [number, number];
+  /** Nearby rival cars within ~28m in the player's local frame (360° Radar). */
+  radar?: NearbyCar[];
+  /** Live multiclass field for Relative, Standings & Live Track Map. */
+  field?: StandingsCar[];
 }
 
 type Subscriber = (state: SimState) => void;
@@ -125,6 +132,9 @@ const Telemetry = (() => {
     absActive: false,
     speedLimiterActive: false,
     lapInvalidated: false,
+    worldPos: undefined,
+    radar: [],
+    field: [],
   };
 
   // corner profile around the lap (phase 0..1): 1 = full straight, 0 = tight corner
@@ -213,6 +223,73 @@ const Telemetry = (() => {
     }
     state.tcActive = state.throttle > 0.9 && Math.abs(state.steer) > 0.35;
     state.absActive = state.brake > 0.72;
+
+    // Synthetic multiclass endurance field + radar targets for live previews
+    const simPos = (ph: number): [number, number] => {
+      const a = ph * Math.PI * 2;
+      return [420 * Math.cos(a) + 110 * Math.cos(a * 3), 260 * Math.sin(a) + 75 * Math.sin(a * 2)];
+    };
+    state.worldPos = simPos(p);
+    const mockFieldSpecs: Array<{
+      id: number;
+      driverName: string;
+      carName: string;
+      carClass: StandingsCar['carClass'];
+      classPlace: number;
+      dOff: number;
+      gapToLeaderS: number;
+      lapsBehindLeader: number;
+      bestLapMs: number;
+      inPits?: boolean;
+      isPlayer?: boolean;
+    }> = [
+      { id: 10, driverName: 'A. FUOCO', carName: 'Ferrari 499P', carClass: 'hypercar', classPlace: 1, dOff: 0.085, gapToLeaderS: 0, lapsBehindLeader: 0, bestLapMs: 204810 },
+      { id: 11, driverName: 'K. ESTRE', carName: 'Porsche 963', carClass: 'hypercar', classPlace: 2, dOff: 0.042, gapToLeaderS: 2.9, lapsBehindLeader: 0, bestLapMs: 205190 },
+      { id: 12, driverName: 'M. CONWAY', carName: 'Toyota GR010', carClass: 'hypercar', classPlace: 3, dOff: 0.015, gapToLeaderS: 5.4, lapsBehindLeader: 0, bestLapMs: 205640 },
+      { id: 1, driverName: 'YOU', carName: 'Ferrari 499P', carClass: 'hypercar', classPlace: 4, dOff: 0, gapToLeaderS: 6.8, lapsBehindLeader: 0, bestLapMs: 205890, isPlayer: true },
+      { id: 14, driverName: 'S. BOURDAIS', carName: 'Cadillac V-Series.R', carClass: 'hypercar', classPlace: 5, dOff: -0.013, gapToLeaderS: 8.1, lapsBehindLeader: 0, bestLapMs: 206120 },
+      { id: 20, driverName: 'L. DELETRAZ', carName: 'Oreca 07', carClass: 'lmp2', classPlace: 1, dOff: 0.31, gapToLeaderS: 24.2, lapsBehindLeader: 1, bestLapMs: 214320 },
+      { id: 21, driverName: 'F. HABSBURG', carName: 'Oreca 07', carClass: 'lmp2', classPlace: 2, dOff: -0.028, gapToLeaderS: 28.9, lapsBehindLeader: 1, bestLapMs: 215080 },
+      { id: 30, driverName: 'V. ROSSI', carName: 'BMW M4 GT3', carClass: 'gt3', classPlace: 1, dOff: 0.008, gapToLeaderS: 48.6, lapsBehindLeader: 2, bestLapMs: 235410 },
+      { id: 31, driverName: 'R. LIETZ', carName: 'Porsche 911 GT3 R', carClass: 'gt3', classPlace: 2, dOff: -0.22, gapToLeaderS: 53.1, lapsBehindLeader: 2, bestLapMs: 236150, inPits: true },
+    ];
+    state.field = mockFieldSpecs.map((f, idx) => {
+      const ph = ((p + f.dOff) % 1 + 1) % 1;
+      return {
+        id: f.id,
+        place: idx + 1,
+        classPlace: f.classPlace,
+        driverName: f.driverName,
+        carName: f.carName,
+        carClass: f.carClass,
+        lapDistPct: ph,
+        totalLaps: Math.max(1, state.lap - f.lapsBehindLeader),
+        gapToLeaderS: f.gapToLeaderS,
+        lapsBehindLeader: f.lapsBehindLeader,
+        bestLapMs: f.bestLapMs,
+        lastLapMs: f.bestLapMs + 420,
+        inPits: Boolean(f.inPits),
+        isPlayer: Boolean(f.isPlayer),
+        worldPos: simPos(ph),
+      };
+    });
+    state.radar = [
+      {
+        id: 14,
+        dx: 2.5 + Math.sin(state.t * 0.7) * 0.7,
+        dz: Math.sin(state.t * 0.55) * 9.5,
+        relYaw: Math.cos(state.t * 0.7) * 0.04,
+        carClass: 'hypercar',
+      },
+      {
+        id: 30,
+        dx: -3.5 + Math.cos(state.t * 0.45) * 0.6,
+        dz: 6.5 - Math.sin(state.t * 0.4) * 11.0,
+        relYaw: 0,
+        carClass: 'gt3',
+      },
+    ];
+
     subs.forEach((fn) => fn(state));
     requestAnimationFrame(tick);
   }

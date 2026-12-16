@@ -2,16 +2,27 @@
    PITWALL — the five live telemetry widgets (+ a bonus Relative)
    and the catalog metadata used by the library / editor.
    ============================================================ */
-import { useEffect, useRef } from 'react';
 import type { ComponentType } from 'react';
 import { type IconName } from './icons';
 import { WidgetFrame } from './WidgetFrame';
 import { fmtTime, tireColor, useTelemetry } from './telemetry';
 import { InputsWidget } from './ProInputsWidget';
 import { BrakeIndicatorWidget } from './BrakeIndicatorWidget';
+import {
+  RadarWidget,
+  RelativeWidget,
+  StandingsWidget,
+  TrackMapWidget,
+} from './multicarWidgets';
 
 export { InputsWidget } from './ProInputsWidget';
 export { BrakeIndicatorWidget } from './BrakeIndicatorWidget';
+export {
+  RadarWidget,
+  RelativeWidget,
+  StandingsWidget,
+  TrackMapWidget,
+} from './multicarWidgets';
 
 /* =================== 2. TIRES =================== */
 export function TiresWidget() {
@@ -73,69 +84,6 @@ export function TiresWidget() {
             </div>
           );
         })}
-      </div>
-    </WidgetFrame>
-  );
-}
-
-/* =================== 3. TRACK MAP =================== */
-const TRACK_D =
-  'M70,150 C70,80 120,40 200,40 C280,40 300,90 330,90 C370,90 380,50 420,55 C470,62 470,120 430,140 C390,160 360,140 320,160 C270,185 260,150 210,165 C150,182 130,160 100,200 C75,232 70,210 70,150 Z';
-
-export function TrackMapWidget() {
-  const tel = useTelemetry(30);
-  const pathRef = useRef<SVGPathElement>(null);
-  const dotRef = useRef<SVGCircleElement>(null);
-  useEffect(() => {
-    const p = pathRef.current;
-    const d = dotRef.current;
-    // getTotalLength/getPointAtLength are unavailable in non-rendering
-    // environments (e.g. jsdom under test); skip rather than throw.
-    if (!p || !d || typeof p.getTotalLength !== 'function') return;
-    const len = p.getTotalLength();
-    const pt = p.getPointAtLength(tel.lapPhase * len);
-    d.setAttribute('cx', String(pt.x));
-    d.setAttribute('cy', String(pt.y));
-  });
-  return (
-    <WidgetFrame title="Track" accentWord="MAP" tag={`LAP ${tel.lap}`}>
-      <svg viewBox="40 20 420 200" width="100%" height="120" style={{ display: 'block' }}>
-        <path d={TRACK_D} fill="none" stroke="rgba(255,255,255,0.14)" strokeWidth="11" strokeLinejoin="round" />
-        <path
-          ref={pathRef}
-          d={TRACK_D}
-          fill="none"
-          stroke="rgba(0,229,255,0.5)"
-          strokeWidth="3"
-          strokeLinejoin="round"
-          strokeDasharray="2 6"
-        />
-        {/* start line */}
-        <line x1="62" y1="150" x2="78" y2="150" stroke="#fff" strokeWidth="3" />
-        {/* rivals */}
-        <circle cx="320" cy="160" r="4" fill="var(--warn)" />
-        <circle cx="200" cy="40" r="4" fill="var(--tx-1)" />
-        <circle
-          ref={dotRef}
-          cx="70"
-          cy="150"
-          r="6"
-          fill="var(--accent)"
-          stroke="#04141a"
-          strokeWidth="2"
-          style={{ filter: 'drop-shadow(0 0 6px var(--accent-glow))' }}
-        />
-      </svg>
-      <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 6, fontSize: 11 }}>
-        <span className="mono" style={{ color: 'var(--tx-2)' }}>
-          S1 <b style={{ color: 'var(--good)' }}>28.4</b>
-        </span>
-        <span className="mono" style={{ color: 'var(--tx-2)' }}>
-          S2 <b style={{ color: 'var(--tx-0)' }}>31.9</b>
-        </span>
-        <span className="mono" style={{ color: 'var(--tx-2)' }}>
-          S3 <b style={{ color: 'var(--warn)' }}>30.8</b>
-        </span>
       </div>
     </WidgetFrame>
   );
@@ -421,66 +369,6 @@ export function ElectronicsWidget() {
   );
 }
 
-/* =================== bonus: RELATIVE =================== */
-export function RelativeWidget() {
-  const rows = [
-    { p: 'P3', n: 'M. VERLINDEN', car: '488 GT3', gap: '−2.41', cls: 'ahead' },
-    { p: 'P4', n: 'YOU', car: '911 GT3 R', gap: '0.00', cls: 'you' },
-    { p: 'P5', n: 'K. OYELARAN', car: 'M4 GT3', gap: '+1.08', cls: 'behind' },
-    { p: 'P6', n: 'S. NAKAMURA', car: 'R8 LMS', gap: '+3.92', cls: 'behind' },
-  ];
-  return (
-    <WidgetFrame title="Relative" accentWord="GAP" tag="LIVE">
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-        {rows.map((r) => (
-          <div
-            key={r.p}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: 8,
-              padding: '5px 8px',
-              borderRadius: 5,
-              background: r.cls === 'you' ? 'rgba(0,229,255,0.12)' : 'rgba(255,255,255,0.02)',
-              border: r.cls === 'you' ? '1px solid var(--accent-dim)' : '1px solid transparent',
-            }}
-          >
-            <span className="mono" style={{ fontSize: 11, color: 'var(--tx-2)', width: 22 }}>
-              {r.p}
-            </span>
-            <span
-              style={{
-                fontSize: 12,
-                fontWeight: 600,
-                flex: 1,
-                whiteSpace: 'nowrap',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                color: r.cls === 'you' ? 'var(--accent)' : 'var(--tx-0)',
-              }}
-            >
-              {r.n}
-            </span>
-            <span style={{ fontSize: 10, color: 'var(--tx-2)' }}>{r.car}</span>
-            <span
-              className="mono"
-              style={{
-                fontSize: 12,
-                fontWeight: 700,
-                width: 48,
-                textAlign: 'right',
-                color: r.cls === 'ahead' ? 'var(--good)' : r.cls === 'behind' ? 'var(--warn)' : 'var(--tx-0)',
-              }}
-            >
-              {r.gap}
-            </span>
-          </div>
-        ))}
-      </div>
-    </WidgetFrame>
-  );
-}
-
 /** Catalog metadata for the widget library and the layout editor. */
 export interface WidgetCatalogEntry {
   id: string;
@@ -497,13 +385,13 @@ export interface WidgetCatalogEntry {
 export const WIDGET_CATALOG: WidgetCatalogEntry[] = [
   { id: 'inputs', name: 'Pro Inputs & RPM', icon: 'inputs', cat: 'Driving', desc: '60fps pedal trace with Ghost look-ahead, RPM shift lights, gear, wheel & live bars.', Comp: InputsWidget, w: 410, popular: true },
   { id: 'brake', name: 'Brake Coach', icon: 'speed', cat: 'Driving', desc: 'Reference brake point countdown, pressure match & live speed/gear vs reference.', Comp: BrakeIndicatorWidget, w: 320, popular: true },
+  { id: 'radar', name: 'Proximity Radar', icon: 'live', cat: 'Driving', desc: '360° blind-spot radar with dynamic left/right side-by-side danger arcs.', Comp: RadarWidget, w: 210, popular: true },
   { id: 'delta', name: 'Delta Bar', icon: 'delta', cat: 'Timing', desc: 'Esports delta bar, predicted lap time & off-track alert vs best lap.', Comp: DeltaWidget, w: 300, popular: true },
+  { id: 'relative', name: 'Multiclass Relative', icon: 'grid', cat: 'Timing', desc: 'Cars immediately ahead & behind on track with HYP/P2/GT3 badges & lap flags.', Comp: RelativeWidget, w: 304, popular: true },
+  { id: 'standings', name: 'Live Standings', icon: 'trophy', cat: 'Timing', desc: 'Multiclass leaderboard with overall/class rank, best laps, gaps & pit status.', Comp: StandingsWidget, w: 336, popular: true },
+  { id: 'map', name: 'Live Track Map', icon: 'map', cat: 'Track', desc: 'Real circuit outline with live class-colored positions for the entire field.', Comp: TrackMapWidget, w: 248, popular: true },
   { id: 'tires', name: 'Tyre Temps', icon: 'tire', cat: 'Car', desc: 'Per-corner surface temp, pressure & wear, colour-coded.', Comp: TiresWidget, w: 248, popular: true },
-  // TODO: re-enable the Track Map once the live position rendering works properly.
-  // { id: 'map', name: 'Track Map', icon: 'map', cat: 'Track', desc: 'Live position, rivals & sector splits on the circuit.', Comp: TrackMapWidget, w: 248, popular: true },
   { id: 'fuel', name: 'Fuel Calc', icon: 'fuel', cat: 'Strategy', desc: 'Tank level, per-lap burn & laps-to-finish margin.', Comp: FuelWidget, w: 248, popular: true },
   { id: 'energy', name: 'Energy & Hybrid', icon: 'bolt', cat: 'Strategy', desc: 'LMU virtual energy, battery SoC & live hybrid deploy/regen.', Comp: EnergyWidget, w: 248, popular: true },
   { id: 'electronics', name: 'Electronics', icon: 'chip', cat: 'Car', desc: 'Live TC, TC Slip/Cut, ABS, brake bias & motor map.', Comp: ElectronicsWidget, w: 248, popular: true },
-  // TODO: re-enable Relative once multi-car live standings are wired to the telemetry contract.
-  // { id: 'relative', name: 'Relative', icon: 'grid', cat: 'Timing', desc: 'Cars immediately around you with live gaps.', Comp: RelativeWidget, w: 270, popular: false },
 ];

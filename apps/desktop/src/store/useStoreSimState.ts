@@ -61,6 +61,9 @@ export function toSimState(f: TelemetryFrame, s: SessionFrame | null): SimState 
     absActive: end?.absActive ?? false,
     speedLimiterActive: end?.speedLimiterActive ?? false,
     lapInvalidated: end?.lapInvalidated ?? false,
+    worldPos: f.worldPos,
+    radar: f.radar,
+    field: f.field,
   };
 }
 

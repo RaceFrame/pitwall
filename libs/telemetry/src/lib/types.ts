@@ -94,6 +94,44 @@ export interface EnduranceInfo {
   lapInvalidated: boolean;
 }
 
+/** Normalized racing class for multiclass overlays (LMU / iRacing / ACC). */
+export type VehicleClass = 'hypercar' | 'lmp2' | 'gt3' | 'gte' | 'other';
+
+/** Nearby rival car projected into the player car's local horizontal frame (360° Radar). */
+export interface NearbyCar {
+  id: number;
+  /** Lateral offset in metres (negative = left, positive = right). */
+  dx: number;
+  /** Longitudinal offset in metres (positive = ahead, negative = behind). */
+  dz: number;
+  /** Relative yaw heading in radians (0 = aligned with player). */
+  relYaw: number;
+  carClass: VehicleClass;
+}
+
+/** One vehicle entry in the live multiclass field (Relative, Standings & Track Map). */
+export interface StandingsCar {
+  id: number;
+  /** Overall race position (1-based). */
+  place: number;
+  /** Position within the car's own class (1-based). */
+  classPlace: number;
+  driverName: string;
+  carName: string;
+  carClass: VehicleClass;
+  /** Normalized track position `0..1`. */
+  lapDistPct: number;
+  totalLaps: number;
+  /** Gap to overall leader in seconds (`0` for leader). */
+  gapToLeaderS: number;
+  lapsBehindLeader: number;
+  bestLapMs?: number | null;
+  lastLapMs?: number | null;
+  inPits: boolean;
+  isPlayer: boolean;
+  worldPos?: [number, number];
+}
+
 /**
  * A single sampled telemetry frame.
  *
@@ -135,6 +173,10 @@ export interface TelemetryFrame {
   endurance?: EnduranceInfo;
   /** Horizontal world position `[x, z]` in metres for real circuit track maps. */
   worldPos?: [number, number];
+  /** Nearby rival cars within ~28m in the player's local frame (360° Radar). */
+  radar?: NearbyCar[];
+  /** Live multiclass field for Relative, Standings & Live Track Map. */
+  field?: StandingsCar[];
 }
 
 /**

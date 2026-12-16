@@ -8,7 +8,10 @@ use std::time::Instant;
 
 use async_trait::async_trait;
 
-use super::model::{Endurance, Frame, HybridMotorState, Lap, Session, SessionType, Source, Tyres};
+use super::model::{
+    Endurance, Frame, HybridMotorState, Lap, NearbyCar, Session, SessionType, Source, StandingsCar,
+    Tyres, VehicleClass,
+};
 use super::{Result, TelemetrySource};
 
 /// Length of a simulated lap, in seconds.
@@ -174,6 +177,8 @@ impl TelemetrySource for MockSource {
         let wx = 420.0 * angle.cos() + 110.0 * (angle * 3.0).cos();
         let wz = 260.0 * angle.sin() + 75.0 * (angle * 2.0).sin();
 
+        let (radar, field) = build_mock_multicar(phase, t, self.laps_completed as i32 + 1);
+
         Ok(Frame {
             source: Source::Mock,
             timestamp: epoch_ms(),
@@ -194,12 +199,101 @@ impl TelemetrySource for MockSource {
                 current_ms,
                 delta_ms,
             },
-            position: 1,
+            position: 4,
             tyres,
             endurance: Some(endurance),
             world_pos: Some([wx, wz]),
+            radar: Some(radar),
+            field: Some(field),
         })
     }
+}
+
+fn mock_track_pos(phase: f64) -> [f64; 2] {
+    let angle = phase * std::f64::consts::TAU;
+    let wx = 420.0 * angle.cos() + 110.0 * (angle * 3.0).cos();
+    let wz = 260.0 * angle.sin() + 75.0 * (angle * 2.0).sin();
+    [wx, wz]
+}
+
+type MockEntry<'a> = (i32, &'a str, &'a str, VehicleClass, f64, f64, i32, bool);
+
+fn build_mock_multicar(phase: f64, t: f64, player_laps: i32) -> (Vec<NearbyCar>, Vec<StandingsCar>) {
+    let entries: [MockEntry<'static>; 9] = [
+        (10, "A. FUOCO", "Ferrari 499P", VehicleClass::Hypercar, 0.08, 0.0, 0, false),
+        (11, "K. ESTRE", "Porsche 963", VehicleClass::Hypercar, 0.045, 2.8, 0, false),
+        (12, "M. CONWAY", "Toyota GR010", VehicleClass::Hypercar, 0.014, 5.1, 0, false),
+        (1, "YOU", "Ferrari 499P", VehicleClass::Hypercar, 0.0, 6.4, 0, true),
+        (14, "S. BOURDAIS", "Cadillac V-Series.R", VehicleClass::Hypercar, -0.012, 7.6, 0, false),
+        (20, "L. DELETRAZ", "Oreca 07", VehicleClass::Lmp2, 0.34, 24.5, 1, false),
+        (21, "F. HABSBURG", "Oreca 07", VehicleClass::Lmp2, -0.025, 28.2, 1, false),
+        (30, "V. ROSSI", "BMW M4 GT3", VehicleClass::Gt3, 0.008, 48.0, 2, false),
+        (31, "R. LIETZ", "Porsche 911 GT3 R", VehicleClass::Gt3, -0.18, 52.4, 2, false),
+    ];
+
+    let mut hyp_p = 0u32;
+    let mut p2_p = 0u32;
+    let mut gt3_p = 0u32;
+    let mut field = Vec::with_capacity(entries.len());
+
+    for (idx, (id, driver, car, cls, d_off, gap, laps_down, is_player)) in entries.iter().enumerate() {
+        let class_place = match cls {
+            VehicleClass::Hypercar => {
+                hyp_p += 1;
+                hyp_p
+            }
+            VehicleClass::Lmp2 => {
+                p2_p += 1;
+                p2_p
+            }
+            _ => {
+                gt3_p += 1;
+                gt3_p
+            }
+        };
+        let p = (phase + d_off).rem_euclid(1.0);
+        field.push(StandingsCar {
+            id: *id,
+            place: (idx + 1) as u32,
+            class_place,
+            driver_name: (*driver).to_string(),
+            car_name: (*car).to_string(),
+            car_class: *cls,
+            lap_dist_pct: p,
+            total_laps: (player_laps - laps_down).max(1),
+            gap_to_leader_s: *gap,
+            laps_behind_leader: *laps_down,
+            best_lap_ms: Some(match cls {
+                VehicleClass::Hypercar => 204_800.0 + idx as f64 * 420.0,
+                VehicleClass::Lmp2 => 214_200.0 + idx as f64 * 350.0,
+                _ => 235_600.0 + idx as f64 * 510.0,
+            }),
+            last_lap_ms: Some(205_900.0 + idx as f64 * 450.0),
+            in_pits: idx == 8,
+            is_player: *is_player,
+            world_pos: Some(mock_track_pos(p)),
+        });
+    }
+
+    // Two nearby moving cars in the player's blind spot for smooth Radar preview
+    let radar = vec![
+        NearbyCar {
+            id: 14,
+            dx: 2.6 + (t * 0.7).sin() * 0.6,
+            dz: (t * 0.55).sin() * 9.5,
+            rel_yaw: (t * 0.7).cos() * 0.04,
+            car_class: VehicleClass::Hypercar,
+        },
+        NearbyCar {
+            id: 30,
+            dx: -3.4 + (t * 0.4).cos() * 0.5,
+            dz: 7.0 - (t * 0.45).sin() * 12.0,
+            rel_yaw: 0.0,
+            car_class: VehicleClass::Gt3,
+        },
+    ];
+
+    (radar, field)
 }
 
 /// Map speed to a plausible gear (1..6).

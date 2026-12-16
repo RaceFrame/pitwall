@@ -527,6 +527,8 @@ mod tests {
                 (dist * std::f64::consts::TAU).cos() * 300.0,
                 (dist * std::f64::consts::TAU).sin() * 200.0,
             ]),
+            radar: None,
+            field: None,
         }
     }
 
