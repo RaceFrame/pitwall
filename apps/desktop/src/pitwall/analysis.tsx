@@ -14,6 +14,7 @@ import {
   findBestLapIndex,
   generateDemoSession,
   interpolateSample,
+  sanitizeLapSamples,
   type LapSample,
   type RecordedLap,
   type RecordedSession,
@@ -191,6 +192,9 @@ export function Analysis() {
   const cmpLap: RecordedLap | undefined = session.laps[cmpIdx] ?? session.laps[0];
   const comparing = Boolean(refLap && cmpLap && refLap.lapNumber !== cmpLap.lapNumber);
 
+  const refSamples = useMemo(() => (refLap ? sanitizeLapSamples(refLap.samples) : []), [refLap]);
+  const cmpSamples = useMemo(() => (cmpLap ? sanitizeLapSamples(cmpLap.samples) : []), [cmpLap]);
+
   const deltaCurve = useMemo(
     () => (refLap && cmpLap && comparing ? computeDeltaCurve(refLap, cmpLap, 200) : []),
     [refLap, cmpLap, comparing],
@@ -209,17 +213,17 @@ export function Analysis() {
   }, [deltaCurve]);
 
   const hasVe = useMemo(
-    () => Boolean(refLap?.samples.some((s) => s.ve != null) || cmpLap?.samples.some((s) => s.ve != null)),
-    [refLap, cmpLap],
+    () => Boolean(refSamples.some((s) => s.ve != null) || cmpSamples.some((s) => s.ve != null)),
+    [refSamples, cmpSamples],
   );
 
   const hoverRef = useMemo(
-    () => (hoverDist !== null && refLap ? interpolateSample(refLap.samples, hoverDist) : null),
-    [hoverDist, refLap],
+    () => (hoverDist !== null && refSamples.length ? interpolateSample(refSamples, hoverDist) : null),
+    [hoverDist, refSamples],
   );
   const hoverCmp = useMemo(
-    () => (hoverDist !== null && cmpLap ? interpolateSample(cmpLap.samples, hoverDist) : null),
-    [hoverDist, cmpLap],
+    () => (hoverDist !== null && cmpSamples.length ? interpolateSample(cmpSamples, hoverDist) : null),
+    [hoverDist, cmpSamples],
   );
 
   const simMeta = SIMS.find((s) => s.id === session.source);
@@ -496,14 +500,16 @@ export function Analysis() {
             >
               {({ w, h, xOf }) => {
                 const midY = h / 2;
-                const yOf = (ds: number) => midY + (ds / maxAbsDelta) * (h * 0.44);
+                // SVG y grows downward, so positive delta (B slower) plots above 0
+                // and negative delta (B faster) plots below 0.
+                const yOf = (ds: number) => midY - (ds / maxAbsDelta) * (h * 0.44);
                 const dPath = deltaCurve
                   .map((p, i) => `${i === 0 ? 'M' : 'L'}${xOf(p.d).toFixed(1)},${yOf(p.deltaS).toFixed(1)}`)
                   .join(' ');
                 return (
                   <>
                     <line x1={0} x2={w} y1={midY} y2={midY} stroke="rgba(255,255,255,0.25)" strokeWidth={1} />
-                    <path d={dPath} fill="none" stroke={CMP_COLOR} strokeWidth={2} />
+                    <path d={dPath} fill="none" stroke={lapTimeDiffS < 0 ? 'var(--good)' : CMP_COLOR} strokeWidth={2} />
                   </>
                 );
               }}
@@ -524,9 +530,9 @@ export function Analysis() {
                 const yOf = (s: LapSample) => h - (s.spd / maxSpeedScale) * (h - 8) - 4;
                 return (
                   <>
-                    <path d={buildPath(refLap.samples, xOf, yOf)} fill="none" stroke={REF_COLOR} strokeWidth={2} />
-                    {comparing && cmpLap && (
-                      <path d={buildPath(cmpLap.samples, xOf, yOf)} fill="none" stroke={CMP_COLOR} strokeWidth={1.8} strokeDasharray="5 3" />
+                    <path d={buildPath(refSamples, xOf, yOf)} fill="none" stroke={REF_COLOR} strokeWidth={2} />
+                    {comparing && cmpSamples.length > 1 && (
+                      <path d={buildPath(cmpSamples, xOf, yOf)} fill="none" stroke={CMP_COLOR} strokeWidth={1.8} strokeDasharray="5 3" />
                     )}
                   </>
                 );
@@ -549,12 +555,12 @@ export function Analysis() {
                 const yBrk = (s: LapSample) => h - s.brk * (h - 8) - 4;
                 return (
                   <>
-                    <path d={buildPath(refLap.samples, xOf, yThr)} fill="none" stroke="#2ee6a0" strokeWidth={1.8} />
-                    <path d={buildPath(refLap.samples, xOf, yBrk)} fill="none" stroke="#ff3b46" strokeWidth={1.8} />
-                    {comparing && cmpLap && (
+                    <path d={buildPath(refSamples, xOf, yThr)} fill="none" stroke="#2ee6a0" strokeWidth={1.8} />
+                    <path d={buildPath(refSamples, xOf, yBrk)} fill="none" stroke="#ff3b46" strokeWidth={1.8} />
+                    {comparing && cmpSamples.length > 1 && (
                       <>
-                        <path d={buildPath(cmpLap.samples, xOf, yThr)} fill="none" stroke="#2ee6a0" strokeOpacity={0.65} strokeWidth={1.5} strokeDasharray="4 3" />
-                        <path d={buildPath(cmpLap.samples, xOf, yBrk)} fill="none" stroke="#ff3b46" strokeOpacity={0.65} strokeWidth={1.5} strokeDasharray="4 3" />
+                        <path d={buildPath(cmpSamples, xOf, yThr)} fill="none" stroke="#2ee6a0" strokeOpacity={0.65} strokeWidth={1.5} strokeDasharray="4 3" />
+                        <path d={buildPath(cmpSamples, xOf, yBrk)} fill="none" stroke="#ff3b46" strokeOpacity={0.65} strokeWidth={1.5} strokeDasharray="4 3" />
                       </>
                     )}
                   </>
@@ -580,9 +586,9 @@ export function Analysis() {
                   return (
                     <>
                       <line x1={0} x2={w} y1={midY} y2={midY} stroke="rgba(255,255,255,0.18)" strokeWidth={1} />
-                      <path d={buildPath(refLap.samples, xOf, yOf)} fill="none" stroke={REF_COLOR} strokeWidth={1.8} />
-                      {comparing && cmpLap && (
-                        <path d={buildPath(cmpLap.samples, xOf, yOf)} fill="none" stroke={CMP_COLOR} strokeWidth={1.5} strokeDasharray="4 3" />
+                      <path d={buildPath(refSamples, xOf, yOf)} fill="none" stroke={REF_COLOR} strokeWidth={1.8} />
+                      {comparing && cmpSamples.length > 1 && (
+                        <path d={buildPath(cmpSamples, xOf, yOf)} fill="none" stroke={CMP_COLOR} strokeWidth={1.5} strokeDasharray="4 3" />
                       )}
                     </>
                   );
@@ -590,12 +596,12 @@ export function Analysis() {
               </SyncChart>
 
               <SyncChart
-                title={hasVe ? 'LMU Virtual Energy & SoC' : 'Avg Tyre Temp'}
+                title={hasVe ? 'Virtual Energy & SoC' : 'Avg Tyre Temp'}
                 unit={hasVe ? '%' : '°C'}
                 height={96}
                 hoverDist={hoverDist}
                 onHover={setHoverDist}
-                rightTag={hasVe ? 'Gold = VE · Cyan = SoC' : '60–120°C'}
+                rightTag={hasVe ? 'VE · SoC' : '60–120°C'}
               >
                 {({ h, xOf }) => {
                   if (hasVe) {
@@ -603,8 +609,8 @@ export function Analysis() {
                     const ySoc = (s: LapSample) => h - ((s.soc ?? 0) / 100) * (h - 8) - 4;
                     return (
                       <>
-                        <path d={buildPath(refLap.samples, xOf, yVe)} fill="none" stroke="#f5b700" strokeWidth={1.9} />
-                        <path d={buildPath(refLap.samples, xOf, ySoc)} fill="none" stroke={REF_COLOR} strokeWidth={1.6} />
+                        <path d={buildPath(refSamples, xOf, yVe)} fill="none" stroke="#f5b700" strokeWidth={1.9} />
+                        <path d={buildPath(refSamples, xOf, ySoc)} fill="none" stroke={REF_COLOR} strokeWidth={1.6} />
                       </>
                     );
                   }
@@ -612,9 +618,9 @@ export function Analysis() {
                   const yT = (s: LapSample) => h - Math.max(0, Math.min(1, (avgT(s) - 60) / 60)) * (h - 8) - 4;
                   return (
                     <>
-                      <path d={buildPath(refLap.samples, xOf, yT)} fill="none" stroke={REF_COLOR} strokeWidth={1.8} />
-                      {comparing && cmpLap && (
-                        <path d={buildPath(cmpLap.samples, xOf, yT)} fill="none" stroke={CMP_COLOR} strokeWidth={1.5} strokeDasharray="4 3" />
+                      <path d={buildPath(refSamples, xOf, yT)} fill="none" stroke={REF_COLOR} strokeWidth={1.8} />
+                      {comparing && cmpSamples.length > 1 && (
+                        <path d={buildPath(cmpSamples, xOf, yT)} fill="none" stroke={CMP_COLOR} strokeWidth={1.5} strokeDasharray="4 3" />
                       )}
                     </>
                   );

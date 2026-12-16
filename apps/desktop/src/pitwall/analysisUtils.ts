@@ -77,6 +77,30 @@ export interface DeltaPoint {
 const lerp = (a: number, b: number, f: number) => a + (b - a) * f;
 
 /**
+ * Filter out non-monotonic distance jumps (e.g. pit-exit wraps recorded on
+ * out-laps before crossing start/finish) so charts and binary-search delta
+ * interpolation stay clean even for previously recorded sessions.
+ */
+export function sanitizeLapSamples(samples: readonly LapSample[]): LapSample[] {
+  if (samples.length <= 1) return [...samples];
+  // If a large backward jump occurs early (pit exit wrapping 0.95 -> 0.01),
+  // keep the contiguous segment after the last major wrap.
+  let start = 0;
+  for (let i = 1; i < samples.length; i++) {
+    if (samples[i].d + 0.25 < samples[i - 1].d) {
+      start = i;
+    }
+  }
+  const out: LapSample[] = [samples[start]];
+  for (let i = start + 1; i < samples.length; i++) {
+    if (samples[i].d > out[out.length - 1].d) {
+      out.push(samples[i]);
+    }
+  }
+  return out;
+}
+
+/**
  * Sample a lap at normalized distance `dist` (`0..1`) via binary search + linear
  * interpolation across its recorded samples.
  */
@@ -127,12 +151,17 @@ export function computeDeltaCurve(
   cmpLap: RecordedLap,
   steps = 200,
 ): DeltaPoint[] {
-  if (!refLap.samples.length || !cmpLap.samples.length || steps < 2) return [];
+  const refSamples = sanitizeLapSamples(refLap.samples);
+  const cmpSamples = sanitizeLapSamples(cmpLap.samples);
+  if (!refSamples.length || !cmpSamples.length || steps < 2) return [];
+  const startD = Math.max(refSamples[0].d, cmpSamples[0].d);
+  const endD = Math.min(refSamples[refSamples.length - 1].d, cmpSamples[cmpSamples.length - 1].d);
+  if (endD <= startD) return [];
   const out: DeltaPoint[] = [];
   for (let i = 0; i <= steps; i++) {
-    const d = i / steps;
-    const r = interpolateSample(refLap.samples, d);
-    const c = interpolateSample(cmpLap.samples, d);
+    const d = startD + (i / steps) * (endD - startD);
+    const r = interpolateSample(refSamples, d);
+    const c = interpolateSample(cmpSamples, d);
     if (r && c) {
       out.push({ d, deltaS: c.t - r.t });
     }

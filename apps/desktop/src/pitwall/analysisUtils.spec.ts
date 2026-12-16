@@ -3,6 +3,7 @@ import {
   findBestLapIndex,
   generateDemoSession,
   interpolateSample,
+  sanitizeLapSamples,
   type LapSample,
   type RecordedLap,
 } from './analysisUtils';
@@ -64,5 +65,18 @@ describe('analysisUtils', () => {
     const bestIdx = findBestLapIndex(demo.laps);
     expect(demo.laps[bestIdx].valid).toBe(true);
     expect(demo.laps[bestIdx].lapNumber).toBe(3);
+  });
+
+  it('strips pit-exit backward wraps to keep samples strictly monotonic', () => {
+    const raw = [
+      mkSample(0.92, 1, 80),
+      mkSample(0.98, 2, 90),
+      mkSample(0.02, 3, 120),
+      mkSample(0.25, 20, 210),
+      mkSample(0.22, 21, 200), // minor jitter dropped
+      mkSample(0.6, 50, 260),
+    ];
+    const clean = sanitizeLapSamples(raw);
+    expect(clean.map((s) => s.d)).toEqual([0.02, 0.25, 0.6]);
   });
 });
