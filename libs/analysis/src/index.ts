@@ -43,6 +43,22 @@ export {
 } from './lib/SessionAnalysisView';
 
 export {
+  GhostReplayView,
+  type GhostReplayViewProps,
+} from './lib/GhostReplayView';
+
+export {
+  carDistanceMetres,
+  detectCornerSegments,
+  hasTrackCoordinates,
+  interpolateSampleByTime,
+  sampleCarPose,
+  type CarPose,
+  type CornerSegment,
+  type ReplaySyncMode,
+} from './lib/ghostReplayUtils';
+
+export {
   decodeSessionBytes,
   DEFAULT_SHARE_BASE_URL,
   encodeSessionPayload,

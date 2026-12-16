@@ -739,7 +739,16 @@ export function generateDemoSession(): RecordedSession {
       soc = Math.max(18, Math.min(96, soc + (brk > 0.15 ? 1.8 * brk : -0.35 * thr)));
 
       const loadHeat = brk * 8 + Math.abs(steer) * 0.06;
-      const [wx, wz] = sampleClosedTrackLoop(DEMO_LE_MANS_WAYPOINTS, d);
+      const [wxBase, wzBase] = sampleClosedTrackLoop(DEMO_LE_MANS_WAYPOINTS, d);
+      // Slight realistic per-lap lateral line difference (±2.5m through corners)
+      // so 2D Ghost Replay immediately visualizes apex & entry line differences.
+      const [wxNext, wzNext] = sampleClosedTrackLoop(DEMO_LE_MANS_WAYPOINTS, Math.min(1, d + 0.004));
+      const tdx = wxNext - wxBase;
+      const tdz = wzNext - wzBase;
+      const tLen = Math.hypot(tdx, tdz) || 1;
+      const lateralOffsetM = (spec.lapNumber - 2.5) * 1.15 * Math.sin(d * Math.PI * 16);
+      const wx = wxBase + (-tdz / tLen) * lateralOffsetM;
+      const wz = wzBase + (tdx / tLen) * lateralOffsetM;
       samples.push({
         d,
         t: elapsedS,
