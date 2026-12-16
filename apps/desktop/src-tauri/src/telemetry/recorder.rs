@@ -278,9 +278,18 @@ impl SessionRecorder {
         }
 
         let dist = frame.lap_dist_pct.clamp(0.0, 1.0);
+        // On out-laps (pit exit), sims often wrap `lapDistPct` from ~0.95 back
+        // to ~0.0 as the car crosses start/finish without advancing the lap
+        // counter yet. Reset the buffer on a large backward wrap so traces stay
+        // strictly monotonic and never draw horizontal lines across the chart.
+        if self.last_sample_dist >= 0.0 && dist + 0.25 < self.last_sample_dist {
+            self.samples.clear();
+            self.last_sample_dist = -1.0;
+        }
+
         let should_sample = self.samples.is_empty()
             || (self.samples.len() < MAX_SAMPLES_PER_LAP
-                && (dist - self.last_sample_dist).abs() >= SAMPLE_DIST_STEP);
+                && dist >= self.last_sample_dist + SAMPLE_DIST_STEP);
 
         if should_sample {
             self.last_sample_dist = dist;
@@ -627,6 +636,47 @@ mod tests {
         let list = list_sessions(&dir).unwrap();
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].track_name, "Monza");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn keeps_samples_monotonic_across_outlap_pit_wrap() {
+        let dir = std::env::temp_dir().join(format!("pitwall_rec_wrap_{}", now_epoch_ms()));
+        let enabled = Arc::new(AtomicBool::new(true));
+        let mut rec = SessionRecorder::new(dir.clone(), enabled);
+
+        rec.on_session(&Session {
+            source: Source::Lmu,
+            track_name: "Interlagos".to_string(),
+            car_name: "Aston Martin Valkyrie LMH".to_string(),
+            session_type: SessionType::Practice,
+            total_laps: None,
+            track_temp_c: 24.0,
+            air_temp_c: 18.0,
+        });
+
+        // Pit exit near end of previous lap (0.90 -> 0.98), then wraps to 0.01..0.99.
+        rec.on_frame(&sample_frame(1, 0.90, 1_000.0, 60.0, None));
+        rec.on_frame(&sample_frame(1, 0.96, 3_000.0, 59.9, None));
+        for step in 1..=30 {
+            let d = step as f64 / 31.0;
+            rec.on_frame(&sample_frame(1, d, 4_000.0 + d * 95_000.0, 59.8 - d * 2.0, None));
+        }
+        rec.on_frame(&sample_frame(2, 0.01, 500.0, 57.8, Some(97_000.0)));
+
+        let list = list_sessions(&dir).unwrap();
+        assert_eq!(list.len(), 1);
+        let loaded = load_session(&dir, &list[0].id).unwrap();
+        let samples = &loaded.laps[0].samples;
+        assert!(samples.len() >= 25);
+        for w in samples.windows(2) {
+            assert!(
+                w[1].d > w[0].d,
+                "samples must be strictly monotonic: {} -> {}",
+                w[0].d,
+                w[1].d
+            );
+        }
         let _ = fs::remove_dir_all(&dir);
     }
 }

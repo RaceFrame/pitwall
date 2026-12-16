@@ -3,7 +3,7 @@
    (The design's Tweaks panel was design-tool chrome; accent + density
    are kept here as real app state with sensible defaults.)
    ============================================================ */
-import { useCallback, useEffect, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen, emit } from '@tauri-apps/api/event';
 import { Icon, WIDGET_CATALOG, type IconName } from '@pitwall/ui';
@@ -186,17 +186,6 @@ export function App() {
           )}
         </div>
         <div className="tb-spacer" />
-        <div className="win-ctrls" style={{ WebkitAppRegion: 'no-drag' } as CSSProperties}>
-          <button className="win-btn">
-            <Icon name="min" size={15} />
-          </button>
-          <button className="win-btn">
-            <Icon name="max" size={13} />
-          </button>
-          <button className="win-btn close">
-            <Icon name="close" size={15} />
-          </button>
-        </div>
       </div>
 
       {/* ===== body ===== */}
