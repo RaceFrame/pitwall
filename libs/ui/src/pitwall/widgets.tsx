@@ -2,84 +2,16 @@
    PITWALL — the five live telemetry widgets (+ a bonus Relative)
    and the catalog metadata used by the library / editor.
    ============================================================ */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import type { ComponentType } from 'react';
-import { Icon, type IconName } from './icons';
+import { type IconName } from './icons';
 import { WidgetFrame } from './WidgetFrame';
 import { fmtTime, tireColor, useTelemetry } from './telemetry';
+import { InputsWidget } from './ProInputsWidget';
+import { BrakeIndicatorWidget } from './BrakeIndicatorWidget';
 
-/* =================== 1. INPUTS (pedal trace) =================== */
-export function InputsWidget({ compact }: { compact?: boolean } = {}) {
-  const tel = useTelemetry(30);
-  const histRef = useRef({ thr: [] as number[], brk: [] as number[], steer: [] as number[] });
-  const [, force] = useState(0);
-  useEffect(() => {
-    const h = histRef.current;
-    const N = 90;
-    h.thr.push(tel.throttle);
-    h.brk.push(tel.brake);
-    h.steer.push(tel.steer);
-    if (h.thr.length > N) {
-      h.thr.shift();
-      h.brk.shift();
-      h.steer.shift();
-    }
-    force((n) => n + 1);
-  }, [tel.t, tel.throttle, tel.brake, tel.steer]);
-  const h = histRef.current;
-  const W = 220;
-  const H = compact ? 70 : 92;
-  const path = (arr: number[], scale = 1, mid = 0) => {
-    if (!arr.length) return '';
-    const n = arr.length;
-    return arr
-      .map(
-        (v, i) =>
-          `${i === 0 ? 'M' : 'L'}${((i / (n - 1)) * W).toFixed(1)},${(H - (mid + v * scale) * H).toFixed(1)}`,
-      )
-      .join(' ');
-  };
-  return (
-    <WidgetFrame title="Inputs" accentWord="PEDAL" tag={`G${tel.gear}`}>
-      <svg
-        viewBox={`0 0 ${W} ${H}`}
-        width="100%"
-        height={H}
-        preserveAspectRatio="none"
-        style={{ display: 'block' }}
-      >
-        <defs>
-          <linearGradient id="thrG" x1="0" y1="1" x2="0" y2="0">
-            <stop offset="0" stopColor="#2ee6a0" stopOpacity="0.05" />
-            <stop offset="1" stopColor="#2ee6a0" stopOpacity="0.35" />
-          </linearGradient>
-        </defs>
-        {[0.25, 0.5, 0.75].map((g) => (
-          <line key={g} x1="0" x2={W} y1={H * g} y2={H * g} stroke="rgba(255,255,255,0.06)" strokeWidth="1" />
-        ))}
-        {h.thr.length > 1 && <path d={`${path(h.thr)} L${W},${H} L0,${H} Z`} fill="url(#thrG)" />}
-        <path d={path(h.thr)} fill="none" stroke="#2ee6a0" strokeWidth="2" />
-        <path d={path(h.brk)} fill="none" stroke="#ff3b46" strokeWidth="2" />
-      </svg>
-      <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-        <Readout label="THR" value={`${Math.round(tel.throttle * 100)}%`} color="#2ee6a0" />
-        <Readout label="BRK" value={`${Math.round(tel.brake * 100)}%`} color="#ff3b46" />
-        <Readout label="STR" value={`${(tel.steer * 90).toFixed(0)}°`} color="var(--accent)" />
-      </div>
-    </WidgetFrame>
-  );
-}
-
-function Readout({ label, value, color }: { label: string; value: string; color: string }) {
-  return (
-    <div style={{ flex: 1, background: 'rgba(255,255,255,0.03)', borderRadius: 6, padding: '5px 8px' }}>
-      <div style={{ fontSize: 9, letterSpacing: '0.12em', color: 'var(--tx-2)', fontWeight: 700 }}>{label}</div>
-      <div className="mono" style={{ fontSize: 16, fontWeight: 700, color, lineHeight: 1.1 }}>
-        {value}
-      </div>
-    </div>
-  );
-}
+export { InputsWidget } from './ProInputsWidget';
+export { BrakeIndicatorWidget } from './BrakeIndicatorWidget';
 
 /* =================== 2. TIRES =================== */
 export function TiresWidget() {
@@ -209,51 +141,131 @@ export function TrackMapWidget() {
   );
 }
 
-/* =================== 4. DELTA =================== */
+/* =================== 4. DELTA (Esports Pro Delta Bar) =================== */
 export function DeltaWidget() {
-  const tel = useTelemetry(14);
+  const tel = useTelemetry(20);
   const d = tel.delta;
-  const ahead = d < 0;
+  const ahead = d <= 0;
   const mag = Math.min(1, Math.abs(d) / 1.0);
+  const barColor = ahead ? 'var(--good)' : 'var(--bad)';
+  const estLap = tel.bestLap > 0 ? Math.max(0, tel.bestLap + d) : null;
+
   return (
-    <WidgetFrame title="Delta" accentWord="LAP" tag="vs BEST">
-      <div style={{ textAlign: 'center', padding: '4px 0 10px' }}>
+    <WidgetFrame title="Delta" accentWord="LAP" tag={tel.lapInvalidated ? 'OFF TRACK' : `L${tel.lap}`}>
+      {/* Top row: Big Delta + Estimated Lap / Invalid pill */}
+      <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', marginBottom: 6 }}>
         <div
           className="mono"
           style={{
-            fontSize: 40,
-            fontWeight: 800,
-            letterSpacing: '-0.02em',
-            color: ahead ? 'var(--good)' : 'var(--bad)',
-            lineHeight: 1,
+            fontSize: 32,
+            fontWeight: 900,
+            letterSpacing: '-0.03em',
+            color: barColor,
+            lineHeight: 0.95,
+            textShadow: ahead
+              ? '0 0 14px rgba(46,230,160,0.32)'
+              : '0 0 14px rgba(255,59,70,0.32)',
           }}
         >
           {ahead ? '−' : '+'}
           {Math.abs(d).toFixed(3)}
         </div>
-        <div style={{ fontSize: 10, color: 'var(--tx-2)', letterSpacing: '0.16em', marginTop: 4 }}>
-          {ahead ? 'GAINING' : 'LOSING'}
+
+        <div style={{ textAlign: 'right' }}>
+          {tel.lapInvalidated ? (
+            <span
+              className="mono"
+              style={{
+                fontSize: 10,
+                fontWeight: 800,
+                letterSpacing: '0.1em',
+                padding: '2px 7px',
+                borderRadius: 4,
+                background: 'rgba(255,59,70,0.22)',
+                color: '#ff3b46',
+                border: '1px solid rgba(255,59,70,0.6)',
+              }}
+            >
+              OFF TRACK
+            </span>
+          ) : (
+            <>
+              <div style={{ fontSize: 8.5, letterSpacing: '0.12em', color: 'var(--tx-2)', fontWeight: 700 }}>
+                EST LAP
+              </div>
+              <div className="mono" style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--tx-0)' }}>
+                {estLap != null ? fmtTime(estLap) : '--:--.---'}
+              </div>
+            </>
+          )}
         </div>
       </div>
-      <div className="bar-track" style={{ height: 8, position: 'relative' }}>
-        <div style={{ position: 'absolute', left: '50%', top: -2, bottom: -2, width: 2, background: 'rgba(255,255,255,0.3)' }} />
+
+      {/* Bidirectional esports bar with ±0.25/0.5/0.75 tick marks */}
+      <div
+        className="bar-track"
+        style={{
+          height: 10,
+          position: 'relative',
+          borderRadius: 4,
+          background: 'rgba(255,255,255,0.08)',
+        }}
+      >
+        {[25, 75].map((pct) => (
+          <div
+            key={pct}
+            style={{
+              position: 'absolute',
+              left: `${pct}%`,
+              top: 1,
+              bottom: 1,
+              width: 1,
+              background: 'rgba(255,255,255,0.12)',
+            }}
+          />
+        ))}
         <div
           className="bar-fill"
           style={{
             position: 'absolute',
             height: '100%',
-            background: ahead ? 'var(--good)' : 'var(--bad)',
+            background: ahead
+              ? 'linear-gradient(270deg, rgba(46,230,160,0.55), #2ee6a0)'
+              : 'linear-gradient(90deg, rgba(255,59,70,0.55), #ff3b46)',
+            boxShadow: ahead ? '0 0 10px rgba(46,230,160,0.5)' : '0 0 10px rgba(255,59,70,0.5)',
             left: ahead ? `${50 - mag * 50}%` : '50%',
             width: `${mag * 50}%`,
           }}
         />
+        <div
+          style={{
+            position: 'absolute',
+            left: '50%',
+            top: -1,
+            bottom: -1,
+            width: 2,
+            marginLeft: -1,
+            background: '#ffffff',
+          }}
+        />
       </div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 10, fontSize: 11 }}>
-        <span className="mono" style={{ color: 'var(--tx-2)' }}>
-          LAST <b style={{ color: 'var(--tx-0)' }}>{fmtTime(tel.lastLap)}</b>
-        </span>
-        <span className="mono" style={{ color: 'var(--tx-2)' }}>
+
+      {/* Compact timing footer */}
+      <div
+        className="mono"
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          marginTop: 7,
+          fontSize: 10.5,
+          color: 'var(--tx-2)',
+        }}
+      >
+        <span>
           BEST <b style={{ color: 'var(--accent)' }}>{fmtTime(tel.bestLap)}</b>
+        </span>
+        <span>
+          LAST <b style={{ color: 'var(--tx-0)' }}>{fmtTime(tel.lastLap)}</b>
         </span>
       </div>
     </WidgetFrame>
@@ -483,11 +495,12 @@ export interface WidgetCatalogEntry {
 }
 
 export const WIDGET_CATALOG: WidgetCatalogEntry[] = [
-  { id: 'inputs', name: 'Pedal Inputs', icon: 'inputs', cat: 'Driving', desc: 'Throttle, brake & steering trace with live percentages.', Comp: InputsWidget, w: 248, popular: true },
+  { id: 'inputs', name: 'Pro Inputs & RPM', icon: 'inputs', cat: 'Driving', desc: '60fps pedal trace with Ghost look-ahead, RPM shift lights, gear, wheel & live bars.', Comp: InputsWidget, w: 410, popular: true },
+  { id: 'brake', name: 'Brake Coach', icon: 'speed', cat: 'Driving', desc: 'Reference brake point countdown, pressure match & live speed/gear vs reference.', Comp: BrakeIndicatorWidget, w: 320, popular: true },
+  { id: 'delta', name: 'Delta Bar', icon: 'delta', cat: 'Timing', desc: 'Esports delta bar, predicted lap time & off-track alert vs best lap.', Comp: DeltaWidget, w: 300, popular: true },
   { id: 'tires', name: 'Tyre Temps', icon: 'tire', cat: 'Car', desc: 'Per-corner surface temp, pressure & wear, colour-coded.', Comp: TiresWidget, w: 248, popular: true },
   // TODO: re-enable the Track Map once the live position rendering works properly.
   // { id: 'map', name: 'Track Map', icon: 'map', cat: 'Track', desc: 'Live position, rivals & sector splits on the circuit.', Comp: TrackMapWidget, w: 248, popular: true },
-  { id: 'delta', name: 'Lap Delta', icon: 'delta', cat: 'Timing', desc: 'Gain/loss vs your best lap, updated continuously.', Comp: DeltaWidget, w: 248, popular: true },
   { id: 'fuel', name: 'Fuel Calc', icon: 'fuel', cat: 'Strategy', desc: 'Tank level, per-lap burn & laps-to-finish margin.', Comp: FuelWidget, w: 248, popular: true },
   { id: 'energy', name: 'Energy & Hybrid', icon: 'bolt', cat: 'Strategy', desc: 'LMU virtual energy, battery SoC & live hybrid deploy/regen.', Comp: EnergyWidget, w: 248, popular: true },
   { id: 'electronics', name: 'Electronics', icon: 'chip', cat: 'Car', desc: 'Live TC, TC Slip/Cut, ABS, brake bias & motor map.', Comp: ElectronicsWidget, w: 248, popular: true },

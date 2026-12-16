@@ -30,9 +30,11 @@ export function toSimState(f: TelemetryFrame, s: SessionFrame | null): SimState 
     lapTime: f.lap.currentMs / 1000,
     speed: f.speedMs * 3.6,
     rpm: f.rpm,
+    rpmMax: 8400,
     gear: f.gear,
     throttle: f.throttle,
     brake: f.brake,
+    clutch: f.clutch,
     steer: clamp(f.steeringAngle / STEER_LOCK_RAD, -1, 1),
     tires: [...f.tyres.tempC],
     tirePress: f.tyres.pressureKpa.map((kpa) => kpa * KPA_TO_PSI),
@@ -57,6 +59,8 @@ export function toSimState(f: TelemetryFrame, s: SessionFrame | null): SimState 
     motorMap: end?.motorMap ?? 0,
     tcActive: end?.tcActive ?? false,
     absActive: end?.absActive ?? false,
+    speedLimiterActive: end?.speedLimiterActive ?? false,
+    lapInvalidated: end?.lapInvalidated ?? false,
   };
 }
 

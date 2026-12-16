@@ -7,13 +7,13 @@
  *
  * Both start the telemetry bridge (Rust core via Tauri events under `tauri dev`,
  * or the synthetic mock under `nx serve desktop`), adapt the store into the
- * widgets' `SimState`, and feed it through `TelemetryProvider`. Only the control
- * window owns the engine lifecycle (`control: true`); the overlay just listens.
+ * widgets' `SimState`, and feed it through `TelemetryProvider` + `ReferenceLapProvider`.
  */
 import { useMemo } from 'react';
-import { TelemetryProvider } from '@pitwall/ui';
+import { ReferenceLapProvider, TelemetryProvider } from '@pitwall/ui';
 import { App as Pitwall } from '../pitwall/App';
 import { OverlayWindow } from '../pitwall/OverlayWindow';
+import { useReferenceLapLoader } from '../pitwall/useReferenceLapLoader';
 import { useTelemetryStore } from '../store/telemetry';
 import { useTelemetryBridge } from '../store/useTelemetryBridge';
 import { useStoreSimState } from '../store/useStoreSimState';
@@ -29,12 +29,16 @@ export function App() {
   // its source is irrelevant — it subscribes to whatever the control window runs.
   const source = useTelemetryStore((s) => s.source);
   useTelemetryBridge(source, { control: !isOverlay });
-  // Adapt it into the rich SimState the widgets read (capped at 30 fps).
-  const sim = useStoreSimState(30);
+
+  // Run the transparent overlay window at 60 fps for butter-smooth canvas traces.
+  const sim = useStoreSimState(isOverlay ? 60 : 30);
+  const referenceLap = useReferenceLapLoader();
 
   return (
     <TelemetryProvider value={sim}>
-      {isOverlay ? <OverlayWindow /> : <Pitwall />}
+      <ReferenceLapProvider value={referenceLap}>
+        {isOverlay ? <OverlayWindow /> : <Pitwall />}
+      </ReferenceLapProvider>
     </TelemetryProvider>
   );
 }

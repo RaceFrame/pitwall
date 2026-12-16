@@ -9,11 +9,35 @@ export type { IconName, IconProps } from './pitwall/icons';
 export { WidgetFrame } from './pitwall/WidgetFrame';
 export type { WidgetFrameProps } from './pitwall/WidgetFrame';
 
+export { HudStyleProvider, useHudStyle } from './pitwall/hudStyle';
+export type { HudStyle } from './pitwall/hudStyle';
+
+export {
+  buildSyntheticReferenceLap,
+  computeBrakeCue,
+  detectBrakeZones,
+  forwardDist,
+  ReferenceLapProvider,
+  sampleReferenceAt,
+  sampleReferenceWindow,
+  useReferenceLap,
+  wrapDist,
+} from './pitwall/referenceLap';
+export type {
+  BrakeCue,
+  BrakeCueStage,
+  BrakeZone,
+  GhostWindowPoint,
+  ReferenceLap,
+  ReferenceSample,
+} from './pitwall/referenceLap';
+
 export { useTelemetry, TelemetryProvider, tireColor, fmtTime } from './pitwall/telemetry';
 export type { SimState } from './pitwall/telemetry';
 
 export {
   InputsWidget,
+  BrakeIndicatorWidget,
   TiresWidget,
   TrackMapWidget,
   DeltaWidget,

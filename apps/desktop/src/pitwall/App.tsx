@@ -45,7 +45,10 @@ export function App() {
   const [simPop, setSimPop] = useState(false);
   // Overlay prefs persist across restarts (RaceLab-style: everything starts
   // disabled; the user enables only what they want, once).
-  const [layout, setLayout] = useState<Layout>(() => loadOverlayPrefs().layout ?? DEFAULT_LAYOUT);
+  const [layout, setLayout] = useState<Layout>(() => ({
+    ...DEFAULT_LAYOUT,
+    ...(loadOverlayPrefs().layout ?? {}),
+  }));
   const [active, setActive] = useState<string[]>(() => {
     // Drop ids that no longer exist in the catalog (e.g. retired widgets).
     const known = new Set(WIDGET_CATALOG.map((w) => w.id));

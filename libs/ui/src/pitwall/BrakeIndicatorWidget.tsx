@@ -1,0 +1,215 @@
+/* ============================================================
+   PITWALL — Brake Point Indicator & Live Corner Speed/Gear Coach.
+   Inspired by GO Fast's Brake Indicator + Speed/Gear Comparison:
+   * 5-segment countdown approach bar before each reference braking point
+   * Live brake-pressure match bar during the braking zone
+   * Live speed & gear comparison against the reference lap
+   ============================================================ */
+import { useMemo } from 'react';
+import { WidgetFrame } from './WidgetFrame';
+import { useTelemetry } from './telemetry';
+import { computeBrakeCue, detectBrakeZones, useReferenceLap } from './referenceLap';
+
+const SEGMENTS = 5;
+
+function stageStyle(stage: ReturnType<typeof computeBrakeCue>['stage']) {
+  switch (stage) {
+    case 'brake_now':
+      return { label: 'BRAKE!', color: '#ff3b46', bg: 'rgba(255, 59, 70, 0.22)' };
+    case 'braking':
+      return { label: 'BRAKING', color: '#ff3b46', bg: 'rgba(255, 59, 70, 0.16)' };
+    case 'prepare':
+      return { label: 'PREPARE', color: '#ffb020', bg: 'rgba(255, 176, 32, 0.18)' };
+    case 'approaching':
+      return { label: 'APPROACH', color: '#00e5ff', bg: 'rgba(0, 229, 255, 0.14)' };
+    default:
+      return { label: 'CLEAR', color: 'var(--tx-2)', bg: 'rgba(255, 255, 255, 0.05)' };
+  }
+}
+
+export function BrakeIndicatorWidget() {
+  const tel = useTelemetry(30);
+  const refLap = useReferenceLap();
+
+  const zones = useMemo(() => detectBrakeZones(refLap.samples), [refLap.samples]);
+  const cue = computeBrakeCue(zones, refLap.samples, tel.lapPhase, tel.speed, refLap.trackLengthM);
+  const meta = stageStyle(cue.stage);
+
+  const refSpd = cue.refNow?.spd ?? tel.speed;
+  const refGear = cue.refNow?.g ?? tel.gear;
+  const spdDiff = Math.round(tel.speed - refSpd);
+  const litSegments = Math.ceil(cue.countdownProgress * SEGMENTS);
+
+  const isBrakingZone = cue.stage === 'braking';
+  const liveBrakePct = Math.round(Math.max(0, Math.min(1, tel.brake)) * 100);
+  const refBrakePct = Math.round(Math.max(0, Math.min(1, cue.refNow?.brk ?? 0)) * 100);
+
+  return (
+    <WidgetFrame
+      title="Brake"
+      accentWord="COACH"
+      tag={refLap.label}
+      style={
+        cue.stage === 'brake_now'
+          ? { borderColor: 'rgba(255, 59, 70, 0.85)' }
+          : cue.stage === 'prepare'
+            ? { borderColor: 'rgba(255, 176, 32, 0.55)' }
+            : undefined
+      }
+    >
+      {/* Top status row: Stage badge + next corner target */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 7 }}>
+        <span
+          className={`mono${cue.stage === 'brake_now' ? ' brake-pulse' : ''}`}
+          style={{
+            fontSize: 11,
+            fontWeight: 800,
+            letterSpacing: '0.12em',
+            padding: '2px 8px',
+            borderRadius: 5,
+            background: meta.bg,
+            color: meta.color,
+            border: `1px solid ${cue.stage === 'idle' ? 'rgba(255,255,255,0.08)' : meta.color}`,
+          }}
+        >
+          {meta.label}
+        </span>
+
+        {cue.zone && (
+          <span className="mono" style={{ fontSize: 11, color: 'var(--tx-1)' }}>
+            TARGET <b style={{ color: 'var(--tx-0)' }}>G{cue.zone.targetGear}</b> ·{' '}
+            <b style={{ color: 'var(--tx-0)' }}>{Math.round(cue.zone.minSpeedKmh)}</b> km/h
+          </span>
+        )}
+
+        <span
+          className="mono"
+          style={{
+            marginLeft: 'auto',
+            fontSize: 11.5,
+            fontWeight: 700,
+            color: cue.stage === 'idle' ? 'var(--tx-2)' : meta.color,
+          }}
+        >
+          {isBrakingZone
+            ? `${liveBrakePct}%`
+            : cue.timeToBrakeS < 10
+              ? `${cue.timeToBrakeS.toFixed(1)}s`
+              : '--'}
+        </span>
+      </div>
+
+      {/* Middle cue bar: 5-segment countdown OR live vs reference brake pressure */}
+      {isBrakingZone ? (
+        <div style={{ marginBottom: 8 }}>
+          <div
+            style={{
+              height: 12,
+              borderRadius: 4,
+              background: 'rgba(255,255,255,0.08)',
+              position: 'relative',
+              overflow: 'hidden',
+            }}
+          >
+            <div
+              style={{
+                position: 'absolute',
+                left: 0,
+                top: 0,
+                bottom: 0,
+                width: `${liveBrakePct}%`,
+                background: 'linear-gradient(90deg, #b81d28, #ff3b46)',
+              }}
+            />
+            {/* Target reference pressure tick */}
+            <div
+              style={{
+                position: 'absolute',
+                left: `${refBrakePct}%`,
+                top: 0,
+                bottom: 0,
+                width: 3,
+                marginLeft: -1.5,
+                background: '#ffffff',
+                boxShadow: '0 0 6px #ffffff',
+              }}
+            />
+          </div>
+          <div
+            className="mono"
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              fontSize: 9.5,
+              color: 'var(--tx-2)',
+              marginTop: 3,
+            }}
+          >
+            <span>YOU {liveBrakePct}%</span>
+            <span>REF {refBrakePct}%</span>
+          </div>
+        </div>
+      ) : (
+        <div style={{ display: 'flex', gap: 4, marginBottom: 8 }}>
+          {Array.from({ length: SEGMENTS }).map((_, i) => {
+            const active = i < litSegments;
+            const segColor =
+              i < 2 ? '#00e5ff' : i < 4 ? '#ffb020' : '#ff3b46';
+            return (
+              <div
+                key={i}
+                style={{
+                  flex: 1,
+                  height: 10,
+                  borderRadius: 3,
+                  background: active ? segColor : 'rgba(255,255,255,0.07)',
+                  boxShadow: active ? `0 0 8px ${segColor}` : 'none',
+                  transition: 'background 0.06s',
+                }}
+              />
+            );
+          })}
+        </div>
+      )}
+
+      {/* Bottom comparison strip: live Speed & Gear vs Reference */}
+      <div
+        className="mono"
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          fontSize: 11,
+          paddingTop: 6,
+          borderTop: '1px solid rgba(255,255,255,0.06)',
+        }}
+      >
+        <span style={{ color: 'var(--tx-2)' }}>
+          SPD{' '}
+          <b style={{ color: 'var(--tx-0)' }}>{Math.round(tel.speed)}</b>
+          <span style={{ color: 'var(--tx-2)' }}>/{Math.round(refSpd)}</span>{' '}
+          <b
+            style={{
+              color:
+                spdDiff > 1 ? 'var(--good)' : spdDiff < -1 ? 'var(--bad)' : 'var(--tx-2)',
+            }}
+          >
+            {spdDiff > 0 ? `+${spdDiff}` : spdDiff}
+          </b>
+        </span>
+
+        <span style={{ color: 'var(--tx-2)' }}>
+          GEAR{' '}
+          <b
+            style={{
+              color: tel.gear === refGear ? 'var(--good)' : 'var(--warn)',
+            }}
+          >
+            G{Math.max(0, tel.gear)}
+          </b>
+          <span style={{ color: 'var(--tx-2)' }}>/G{Math.max(0, refGear)}</span>
+        </span>
+      </div>
+    </WidgetFrame>
+  );
+}
