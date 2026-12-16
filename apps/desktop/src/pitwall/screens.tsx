@@ -24,14 +24,14 @@ export interface Sim {
   bg: string;
 }
 
-// Only sources the engine can actually read: iRacing + ACC (real, Windows).
-// (Le Mans Ultimate isn't supported by `simetry`, so it's intentionally absent —
-// it could never connect. The mock source still exists for browser dev via the
-// bridge fallback, but isn't user-selectable.) All session details
-// (car / track / connection) now come live from the telemetry store.
+// Only sources the engine can actually read: iRacing, ACC, and Le Mans Ultimate
+// (real, Windows). The mock source still exists for browser dev via the bridge
+// fallback, but isn't user-selectable. All session details (car / track /
+// connection) come live from the telemetry store.
 export const SIMS: Sim[] = [
   { id: 'iracing', name: 'iRacing', short: 'iR', color: '#1f74d6', bg: 'rgba(31,116,214,0.16)' },
   { id: 'acc', name: 'Assetto Corsa Comp.', short: 'ACC', color: '#d8323d', bg: 'rgba(216,50,61,0.16)' },
+  { id: 'lmu', name: 'Le Mans Ultimate', short: 'LMU', color: '#f5b700', bg: 'rgba(245,183,0,0.16)' },
 ];
 
 /** Display label for a session type. */

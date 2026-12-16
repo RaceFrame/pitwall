@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 pub enum Source {
     Iracing,
     Acc,
+    Lmu,
     Mock,
 }
 
@@ -22,6 +23,7 @@ impl Source {
         match value.trim().to_ascii_lowercase().as_str() {
             "iracing" => Some(Source::Iracing),
             "acc" => Some(Source::Acc),
+            "lmu" => Some(Source::Lmu),
             "mock" => Some(Source::Mock),
             _ => None,
         }

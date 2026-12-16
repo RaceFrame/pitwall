@@ -4,6 +4,7 @@ describe('emptyFrame', () => {
   it('carries the requested source', () => {
     expect(emptyFrame('iracing').source).toBe('iracing');
     expect(emptyFrame('acc').source).toBe('acc');
+    expect(emptyFrame('lmu').source).toBe('lmu');
     expect(emptyFrame('mock').source).toBe('mock');
   });
 

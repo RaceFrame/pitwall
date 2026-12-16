@@ -22,6 +22,7 @@ const isTauri = () =>
 const SOURCE_LABEL: Record<string, string> = {
   iracing: 'iRacing',
   acc: 'Assetto Corsa Competizione',
+  lmu: 'Le Mans Ultimate',
   mock: 'Mock (demo data)',
 };
 

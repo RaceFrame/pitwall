@@ -1,0 +1,64 @@
+# Continuous integration: validates TypeScript libs/apps and the Windows Rust
+# desktop backend (including real-sim connectors like LMU/iRacing/ACC).
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  frontend:
+    name: Frontend (test & build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Run unit tests
+        run: npx nx run-many -t test
+
+      - name: Build all apps & libs
+        run: npx nx run-many -t build
+
+  rust-windows:
+    name: Rust backend (Windows test & clippy)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri
+
+      # `tauri::generate_context!()` checks that `frontendDist` exists at
+      # compile time; a stub keeps this job independent of the Node build.
+      - name: Create frontendDist stub for Tauri context
+        shell: bash
+        run: |
+          mkdir -p dist/apps/desktop
+          touch dist/apps/desktop/index.html
+
+      - name: Run Rust unit tests
+        run: cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
+
+      - name: Run Clippy
+        run: cargo clippy --manifest-path apps/desktop/src-tauri/Cargo.toml --all-targets

@@ -184,7 +184,7 @@ async fn run_loop(source: Source, fanout: Arc<StdMutex<Fanout>>) {
 async fn connect(source: Source) -> super::Result<Box<dyn TelemetrySource>> {
     match source {
         Source::Mock => Ok(Box::new(MockSource::new())),
-        Source::Iracing | Source::Acc => sims::connect(source).await,
+        Source::Iracing | Source::Acc | Source::Lmu => sims::connect(source).await,
     }
 }
 
@@ -192,7 +192,7 @@ async fn connect(source: Source) -> super::Result<Box<dyn TelemetrySource>> {
 // Tauri commands
 // ----------------------------------------------------------------------
 
-/// Start streaming telemetry from `source` (`"iracing" | "acc" | "mock"`) to
+/// Start streaming telemetry from `source` (`"iracing" | "acc" | "lmu" | "mock"`) to
 /// `channel`.
 ///
 /// The control window calls this. Frames arrive as [`StreamMsg`] on the

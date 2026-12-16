@@ -22,7 +22,7 @@ export const DEFAULT_SOURCE: SimSource = 'iracing';
 const SOURCE_KEY = 'pitwall.source.v1';
 // 'mock' is intentionally absent so a previously-saved mock source migrates
 // back to the default real sim.
-const VALID_SOURCES: readonly SimSource[] = ['iracing', 'acc'];
+const VALID_SOURCES: readonly SimSource[] = ['iracing', 'acc', 'lmu'];
 
 /** The source the user last picked, persisted so the app reconnects to the real
  *  sim on the next launch instead of starting on the mock. */
