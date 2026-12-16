@@ -25,12 +25,16 @@ export interface SimState {
   speed: number;
   /** Engine speed, rpm. */
   rpm: number;
-  /** Selected gear (1..6). */
+  /** Redline / max engine rpm for shift-light LEDs. */
+  rpmMax?: number;
+  /** Selected gear (-1 = R, 0 = N, 1..n). */
   gear: number;
   /** Throttle `0..1`. */
   throttle: number;
   /** Brake `0..1`. */
   brake: number;
+  /** Clutch `0..1`. */
+  clutch?: number;
   /** Steering, roughly `-1..1`. */
   steer: number;
   /** Tyre surface temps °C, `[FL, FR, RL, RR]`. */
@@ -74,6 +78,9 @@ export interface SimState {
   /** Live intervention flags. */
   tcActive: boolean;
   absActive: boolean;
+  /** Pit limiter & current lap invalidation flags (optional). */
+  speedLimiterActive?: boolean;
+  lapInvalidated?: boolean;
 }
 
 type Subscriber = (state: SimState) => void;
@@ -87,9 +94,11 @@ const Telemetry = (() => {
     lapTime: 0,
     speed: 0,
     rpm: 0,
+    rpmMax: 8400,
     gear: 3,
     throttle: 0,
     brake: 0,
+    clutch: 0,
     steer: 0,
     tires: [88, 91, 96, 99], // FL FR RL RR temps °C
     tirePress: [27.2, 27.4, 26.9, 27.1],
@@ -114,6 +123,8 @@ const Telemetry = (() => {
     motorMap: 2,
     tcActive: false,
     absActive: false,
+    speedLimiterActive: false,
+    lapInvalidated: false,
   };
 
   // corner profile around the lap (phase 0..1): 1 = full straight, 0 = tight corner

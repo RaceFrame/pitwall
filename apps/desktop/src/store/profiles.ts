@@ -10,8 +10,11 @@ import { create } from 'zustand';
 import type { SimSource } from '@pitwall/telemetry';
 
 /** Widget placement (mirrors editor `Layout`): position as percentages of the
- *  16:9 canvas, plus an optional per-widget size multiplier. */
-export type ProfileLayout = Record<string, { x: number; y: number; scale?: number }>;
+ *  16:9 canvas, plus optional scale, background opacity, and frameless Pro HUD mode. */
+export type ProfileLayout = Record<
+  string,
+  { x: number; y: number; scale?: number; opacity?: number; frameless?: boolean }
+>;
 
 export interface Profile {
   id: string;

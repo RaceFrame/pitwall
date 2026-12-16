@@ -2,28 +2,32 @@
    PITWALL — OverlayScene, Layout Editor, Profiles, Live overlay.
    ============================================================ */
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Icon, WIDGET_CATALOG, type WidgetCatalogEntry } from '@pitwall/ui';
+import { HudStyleProvider, Icon, WIDGET_CATALOG, type WidgetCatalogEntry } from '@pitwall/ui';
 import { SIMS, StatTile, Toggle } from './screens';
 import { ImageSlot } from './ImageSlot';
 import { useProfilesStore, formatRelative, type Profile } from '../store/profiles';
 import { useTelemetryStore } from '../store/telemetry';
 
-/** Widget placement: position as percentages of the 16:9 canvas, plus an
- *  optional per-widget size multiplier (1 = 100%, default). */
-export type Layout = Record<string, { x: number; y: number; scale?: number }>;
+/** Widget placement: position as percentages of the 16:9 canvas, plus
+ *  optional per-widget scale, background opacity, and frameless Pro HUD mode. */
+export type Layout = Record<
+  string,
+  { x: number; y: number; scale?: number; opacity?: number; frameless?: boolean }
+>;
 
 const CATALOG_BY_ID: Record<string, WidgetCatalogEntry> = Object.fromEntries(
   WIDGET_CATALOG.map((w) => [w.id, w]),
 );
 
 export const DEFAULT_LAYOUT: Layout = {
-  delta: { x: 2.5, y: 5 },
-  tires: { x: 80, y: 5 },
-  inputs: { x: 2.5, y: 66 },
+  delta: { x: 42, y: 2.5, frameless: true, opacity: 0.84 },
+  brake: { x: 41.5, y: 15, frameless: true, opacity: 0.84 },
+  inputs: { x: 39, y: 78, frameless: true, opacity: 0.84 },
+  tires: { x: 82, y: 5, frameless: true, opacity: 0.82 },
   // map: { x: 76, y: 60 }, // TODO: restore with the Track Map widget
-  fuel: { x: 41, y: 76 },
-  energy: { x: 80, y: 58 },
-  electronics: { x: 2.5, y: 36 },
+  fuel: { x: 2.5, y: 74, frameless: true, opacity: 0.82 },
+  energy: { x: 82, y: 58, frameless: true, opacity: 0.82 },
+  electronics: { x: 2.5, y: 36, frameless: true, opacity: 0.82 },
   // relative: { x: 37, y: 5 }, // TODO: restore once Relative uses live standings
 };
 const REF_W = 1920; // design width for overlay scale
@@ -51,7 +55,7 @@ export function OverlayScene({ layout, active, scale, editable, selected, onPick
     <>
       {children}
       {active.map((id) => {
-        const pos = layout[id];
+        const pos = layout[id] ?? DEFAULT_LAYOUT[id];
         const W = CATALOG_BY_ID[id];
         if (!pos || !W) return null;
         const Comp = W.Comp;
@@ -79,7 +83,14 @@ export function OverlayScene({ layout, active, scale, editable, selected, onPick
               userSelect: 'none',
             }}
           >
-            <Comp />
+            <HudStyleProvider
+              value={{
+                frameless: pos.frameless ?? true,
+                opacity: pos.opacity ?? 0.84,
+              }}
+            >
+              <Comp />
+            </HudStyleProvider>
           </div>
         );
       })}
@@ -140,7 +151,7 @@ export function LayoutEditor({ layout, setLayout, active, onToggle, onGoLive }: 
     }
     nx = Math.max(0, Math.min(92, nx));
     ny = Math.max(0, Math.min(90, ny));
-    setLayout((L) => ({ ...L, [d.id]: { ...L[d.id], x: nx, y: ny } }));
+    setLayout((L) => ({ ...L, [d.id]: { ...(L[d.id] ?? DEFAULT_LAYOUT[d.id]), x: nx, y: ny } }));
   };
   const onUp = () => {
     drag.current = null;
@@ -152,7 +163,8 @@ export function LayoutEditor({ layout, setLayout, active, onToggle, onGoLive }: 
     setSelected(id);
     if (!canvasRef.current) return;
     const rect = canvasRef.current.getBoundingClientRect();
-    const pos = layout[id];
+    const pos = layout[id] ?? DEFAULT_LAYOUT[id];
+    if (!pos) return;
     drag.current = { id, startX: e.clientX, startY: e.clientY, ox: pos.x, oy: pos.y, rect };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
@@ -235,7 +247,7 @@ export function LayoutEditor({ layout, setLayout, active, onToggle, onGoLive }: 
               </div>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontSize: 13, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{w.name}</div>
-                <div style={{ fontSize: 10.5, color: 'var(--tx-2)' }}>{on ? `x ${layout[w.id]?.x.toFixed(0)} · y ${layout[w.id]?.y.toFixed(0)}` : 'Hidden'}</div>
+                <div style={{ fontSize: 10.5, color: 'var(--tx-2)' }}>{on ? `x ${(layout[w.id] ?? DEFAULT_LAYOUT[w.id])?.x.toFixed(0)} · y ${(layout[w.id] ?? DEFAULT_LAYOUT[w.id])?.y.toFixed(0)}` : 'Hidden'}</div>
               </div>
               <Toggle on={on} onClick={() => onToggle(w.id)} />
             </div>
@@ -244,7 +256,7 @@ export function LayoutEditor({ layout, setLayout, active, onToggle, onGoLive }: 
         <div style={{ marginTop: 18, paddingTop: 18, borderTop: '1px solid var(--line)' }}>
           <div style={{ fontSize: 11, letterSpacing: '0.16em', color: 'var(--tx-2)', fontWeight: 700, marginBottom: 10 }}>SELECTED</div>
           {selected ? (
-            <InspectorBody id={selected} pos={layout[selected]} setLayout={setLayout} />
+            <InspectorBody id={selected} pos={layout[selected] ?? DEFAULT_LAYOUT[selected]} setLayout={setLayout} />
           ) : (
             <div style={{ fontSize: 12.5, color: 'var(--tx-2)' }}>Select a widget on the canvas to fine-tune its position.</div>
           )}
@@ -254,14 +266,28 @@ export function LayoutEditor({ layout, setLayout, active, onToggle, onGoLive }: 
   );
 }
 
-function InspectorBody({ id, pos, setLayout }: { id: string; pos?: { x: number; y: number; scale?: number }; setLayout: React.Dispatch<React.SetStateAction<Layout>> }) {
+function InspectorBody({
+  id,
+  pos,
+  setLayout,
+}: {
+  id: string;
+  pos?: { x: number; y: number; scale?: number; opacity?: number; frameless?: boolean };
+  setLayout: React.Dispatch<React.SetStateAction<Layout>>;
+}) {
   const w = CATALOG_BY_ID[id];
-  if (!pos) return null;
+  if (!pos || !w) return null;
+  const patch = (next: Partial<Layout[string]>) =>
+    setLayout((L) => ({ ...L, [id]: { ...(L[id] ?? DEFAULT_LAYOUT[id] ?? pos), ...next } }));
   const set = (axis: 'x' | 'y', v: number) =>
-    setLayout((L) => ({ ...L, [id]: { ...L[id], [axis]: Math.max(0, Math.min(95, v)) } }));
+    patch({ [axis]: Math.max(0, Math.min(95, v)) });
   const setScale = (pct: number) =>
-    setLayout((L) => ({ ...L, [id]: { ...L[id], scale: Math.max(60, Math.min(140, pct)) / 100 } }));
+    patch({ scale: Math.max(60, Math.min(140, pct)) / 100 });
+  const setOpacity = (pct: number) =>
+    patch({ opacity: Math.max(0, Math.min(100, pct)) / 100 });
   const scalePct = Math.round((pos.scale ?? 1) * 100);
+  const opacityPct = Math.round((pos.opacity ?? 0.84) * 100);
+  const frameless = pos.frameless ?? true;
   return (
     <div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 9, marginBottom: 14 }}>
@@ -279,18 +305,41 @@ function InspectorBody({ id, pos, setLayout }: { id: string; pos?: { x: number; 
           <input type="range" min="0" max="95" value={pos[k]} onChange={(e) => set(k, +e.target.value)} style={{ width: '100%', accentColor: 'var(--accent)' }} />
         </div>
       ))}
-      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, color: 'var(--tx-1)', marginBottom: 5 }}>
-        <span>Scale</span>
-        <span className="mono" style={{ color: 'var(--accent)' }}>{scalePct}%</span>
+      <div style={{ marginBottom: 12 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, color: 'var(--tx-1)', marginBottom: 5 }}>
+          <span>Scale</span>
+          <span className="mono" style={{ color: 'var(--accent)' }}>{scalePct}%</span>
+        </div>
+        <input
+          type="range"
+          min="60"
+          max="140"
+          value={scalePct}
+          onChange={(e) => setScale(+e.target.value)}
+          style={{ width: '100%', accentColor: 'var(--accent)' }}
+        />
       </div>
-      <input
-        type="range"
-        min="60"
-        max="140"
-        value={scalePct}
-        onChange={(e) => setScale(+e.target.value)}
-        style={{ width: '100%', accentColor: 'var(--accent)' }}
-      />
+      <div style={{ marginBottom: 14 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, color: 'var(--tx-1)', marginBottom: 5 }}>
+          <span>Background opacity</span>
+          <span className="mono" style={{ color: 'var(--accent)' }}>{opacityPct}%</span>
+        </div>
+        <input
+          type="range"
+          min="0"
+          max="100"
+          value={opacityPct}
+          onChange={(e) => setOpacity(+e.target.value)}
+          style={{ width: '100%', accentColor: 'var(--accent)' }}
+        />
+      </div>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingTop: 10, borderTop: '1px solid var(--line)' }}>
+        <div>
+          <div style={{ fontSize: 12, fontWeight: 600 }}>Frameless Pro HUD</div>
+          <div style={{ fontSize: 10.5, color: 'var(--tx-2)' }}>Hide card header on track</div>
+        </div>
+        <Toggle on={frameless} onClick={() => patch({ frameless: !frameless })} />
+      </div>
     </div>
   );
 }
