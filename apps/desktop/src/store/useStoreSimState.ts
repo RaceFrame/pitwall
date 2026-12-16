@@ -30,7 +30,7 @@ export function toSimState(f: TelemetryFrame, s: SessionFrame | null): SimState 
     lapTime: f.lap.currentMs / 1000,
     speed: f.speedMs * 3.6,
     rpm: f.rpm,
-    rpmMax: 8400,
+    rpmMax: f.rpmMax,
     gear: f.gear,
     throttle: f.throttle,
     brake: f.brake,

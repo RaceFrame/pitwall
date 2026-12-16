@@ -20,6 +20,7 @@ export {
   ReferenceLapProvider,
   sampleReferenceAt,
   sampleReferenceWindow,
+  useOptionalReferenceLap,
   useReferenceLap,
   wrapDist,
 } from './pitwall/referenceLap';

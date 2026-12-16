@@ -405,20 +405,68 @@ export function computeDeltaCurve(
   return out;
 }
 
-/** Index of the fastest valid lap (or fastest overall if none are valid). */
+/**
+ * Return `true` when a lap's monotonic samples cover a full circuit loop
+ * (at least ~80% span starting near S/F and finishing near S/F), filtering out
+ * 30s pit-exit / ESC-to-garage partial fragments.
+ */
+export function isCompleteLap(lap: RecordedLap): boolean {
+  const clean = sanitizeLapSamples(lap.samples);
+  if (clean.length < 15) return false;
+  const firstD = clean[0].d;
+  const lastD = clean[clean.length - 1].d;
+  return firstD <= 0.14 && lastD >= 0.86 && lastD - firstD >= 0.78;
+}
+
+/**
+ * Index of the fastest **complete** valid lap (falling back to fastest complete
+ * lap, then fastest valid lap, then fastest overall). This prevents aborted
+ * 36-second pit-entry fragments from beating real full laps.
+ */
 export function findBestLapIndex(laps: readonly RecordedLap[]): number {
   if (!laps.length) return -1;
-  let bestIdx = -1;
-  for (let i = 0; i < laps.length; i++) {
-    if (!laps[i].valid) continue;
-    if (bestIdx === -1 || laps[i].lapTimeMs < laps[bestIdx].lapTimeMs) bestIdx = i;
-  }
-  if (bestIdx !== -1) return bestIdx;
-  bestIdx = 0;
-  for (let i = 1; i < laps.length; i++) {
-    if (laps[i].lapTimeMs < laps[bestIdx].lapTimeMs) bestIdx = i;
-  }
-  return bestIdx;
+
+  const pickFastest = (pred: (lap: RecordedLap) => boolean): number => {
+    let best = -1;
+    for (let i = 0; i < laps.length; i++) {
+      if (!pred(laps[i])) continue;
+      if (best === -1 || laps[i].lapTimeMs < laps[best].lapTimeMs) best = i;
+    }
+    return best;
+  };
+
+  const completeValid = pickFastest((l) => l.valid && isCompleteLap(l));
+  if (completeValid !== -1) return completeValid;
+  const completeAny = pickFastest((l) => isCompleteLap(l));
+  if (completeAny !== -1) return completeAny;
+  const anyValid = pickFastest((l) => l.valid);
+  if (anyValid !== -1) return anyValid;
+  return pickFastest(() => true);
+}
+
+/**
+ * Pick the best default Compare (B) lap index paired with `refIdx`: prefers the
+ * second-fastest complete valid lap rather than lap 0 (which is often a slow
+ * pit out-lap).
+ */
+export function findSecondBestLapIndex(laps: readonly RecordedLap[], refIdx: number): number {
+  if (laps.length <= 1) return Math.max(0, refIdx);
+
+  const pickFastestOther = (pred: (lap: RecordedLap) => boolean): number => {
+    let best = -1;
+    for (let i = 0; i < laps.length; i++) {
+      if (i === refIdx || !pred(laps[i])) continue;
+      if (best === -1 || laps[i].lapTimeMs < laps[best].lapTimeMs) best = i;
+    }
+    return best;
+  };
+
+  const completeValid = pickFastestOther((l) => l.valid && isCompleteLap(l));
+  if (completeValid !== -1) return completeValid;
+  const completeAny = pickFastestOther((l) => isCompleteLap(l));
+  if (completeAny !== -1) return completeAny;
+  const anyOther = pickFastestOther(() => true);
+  return anyOther !== -1 ? anyOther : refIdx;
 }
 
 interface ProjectionTransform {

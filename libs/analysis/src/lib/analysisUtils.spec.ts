@@ -3,10 +3,12 @@ import {
   computeDeltaCurve,
   computeTrackDeltaSegments,
   findBestLapIndex,
+  findSecondBestLapIndex,
   findNearestTrackPoint,
   generateDemoSession,
   interpolateSample,
   interpolateTrackPoint,
+  isCompleteLap,
   parseRecordedSessionJson,
   projectTrackPoints,
   sanitizeLapSamples,
@@ -149,5 +151,27 @@ describe('analysisUtils', () => {
 
     expect(() => parseRecordedSessionJson({ laps: [] })).toThrow(/at least one recorded lap/i);
     expect(buildExportFilename(demo)).toMatch(/^pitwall-lmu-circuit-de-la-sarthe-demo-\d{4}-\d{2}-\d{2}\.json$/);
+  });
+
+  it('ignores partial aborted lap fragments when choosing best and compare laps', () => {
+    const fullSamples = (totalS: number) =>
+      Array.from({ length: 25 }, (_, i) => mkSample(i / 24, (i / 24) * totalS, 200));
+    const partialSamples = Array.from({ length: 18 }, (_, i) =>
+      mkSample((i / 17) * 0.35, (i / 17) * 36, 180),
+    );
+    const laps: RecordedLap[] = [
+      { lapNumber: 9, lapTimeMs: 443_889, valid: true, fuelUsedL: 2.8, maxSpeedKmh: 240, samples: fullSamples(443.889) },
+      { lapNumber: 10, lapTimeMs: 99_215, valid: true, fuelUsedL: 2.4, maxSpeedKmh: 251, samples: fullSamples(99.215) },
+      { lapNumber: 11, lapTimeMs: 98_540, valid: true, fuelUsedL: 2.4, maxSpeedKmh: 251, samples: fullSamples(98.54) },
+      { lapNumber: 12, lapTimeMs: 36_040, valid: true, fuelUsedL: 0.9, maxSpeedKmh: 210, samples: partialSamples },
+    ];
+
+    expect(isCompleteLap(laps[3])).toBe(false);
+    expect(isCompleteLap(laps[2])).toBe(true);
+
+    const best = findBestLapIndex(laps);
+    expect(laps[best].lapNumber).toBe(11);
+    const cmp = findSecondBestLapIndex(laps, best);
+    expect(laps[cmp].lapNumber).toBe(10);
   });
 });

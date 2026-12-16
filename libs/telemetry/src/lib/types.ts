@@ -193,6 +193,8 @@ export interface TelemetryFrame {
   speedMs: number;
   /** Engine speed in revolutions per minute. */
   rpm: number;
+  /** Car's true redline / max engine RPM when reported by the sim. */
+  rpmMax?: number;
   /** Selected gear: `-1` = reverse, `0` = neutral, `1..n` = forward gears. */
   gear: number;
   /** Throttle input, normalised `0..1`. */

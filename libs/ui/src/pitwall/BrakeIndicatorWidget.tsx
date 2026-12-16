@@ -8,7 +8,7 @@
 import { useMemo } from 'react';
 import { WidgetFrame } from './WidgetFrame';
 import { useTelemetry } from './telemetry';
-import { computeBrakeCue, detectBrakeZones, useReferenceLap } from './referenceLap';
+import { computeBrakeCue, detectBrakeZones, useOptionalReferenceLap } from './referenceLap';
 
 const SEGMENTS = 5;
 
@@ -29,9 +29,48 @@ function stageStyle(stage: ReturnType<typeof computeBrakeCue>['stage']) {
 
 export function BrakeIndicatorWidget() {
   const tel = useTelemetry(30);
-  const refLap = useReferenceLap();
+  const refLap = useOptionalReferenceLap();
 
-  const zones = useMemo(() => detectBrakeZones(refLap.samples), [refLap.samples]);
+  const zones = useMemo(
+    () => (refLap ? detectBrakeZones(refLap.samples) : []),
+    [refLap],
+  );
+
+  if (!refLap || zones.length === 0) {
+    return (
+      <WidgetFrame title="Brake" accentWord="COACH" tag="NO PB YET">
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 10,
+            padding: '4px 2px',
+          }}
+        >
+          <span
+            className="mono"
+            style={{
+              fontSize: 10,
+              fontWeight: 800,
+              letterSpacing: '0.1em',
+              padding: '2px 7px',
+              borderRadius: 5,
+              background: 'rgba(0,229,255,0.12)',
+              color: 'var(--accent)',
+              border: '1px solid rgba(0,229,255,0.35)',
+            }}
+          >
+            RECORDING REF
+          </span>
+          <span style={{ fontSize: 11.5, color: 'var(--tx-1)' }}>
+            Complete 1 clean lap on this track to enable PB brake cues
+          </span>
+        </div>
+      </WidgetFrame>
+    );
+  }
+
   const cue = computeBrakeCue(zones, refLap.samples, tel.lapPhase, tel.speed, refLap.trackLengthM);
   const meta = stageStyle(cue.stage);
 

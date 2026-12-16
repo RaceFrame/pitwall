@@ -159,8 +159,8 @@ function TelemetryPill({
         background: 'rgba(9, 12, 18, 0.86)',
         border: `1px solid ${accent}44`,
         borderRadius: 10,
-        padding: '8px 12px',
-        minWidth: 230,
+        padding: '7px 10px',
+        minWidth: 0,
         backdropFilter: 'blur(8px)',
         boxShadow: '0 6px 20px rgba(0,0,0,0.45)',
       }}
@@ -564,12 +564,14 @@ export function GhostReplayView({
       style={{
         padding: 0,
         overflow: 'hidden',
+        minWidth: 0,
+        maxWidth: '100%',
         background: '#05070b',
         border: '1px solid var(--line-2)',
       }}
     >
       {/* ================= MAIN 2D TOP-DOWN VIEWPORT ================= */}
-      <div style={{ position: 'relative', height: 500, width: '100%', overflow: 'hidden' }}>
+      <div style={{ position: 'relative', height: 480, width: '100%', overflow: 'hidden' }}>
         <canvas
           ref={canvasRef}
           style={{ display: 'block', width: '100%', height: '100%' }}
@@ -579,11 +581,11 @@ export function GhostReplayView({
         <div
           style={{
             position: 'absolute',
-            top: 14,
-            left: 14,
-            right: 214,
+            top: 12,
+            left: 12,
+            right: 178,
             display: 'flex',
-            gap: 10,
+            gap: 8,
             flexWrap: 'wrap',
             pointerEvents: 'none',
           }}
@@ -610,13 +612,13 @@ export function GhostReplayView({
         <div
           style={{
             position: 'absolute',
-            top: 14,
-            right: 14,
-            width: 192,
-            background: 'rgba(9, 12, 18, 0.88)',
+            top: 12,
+            right: 12,
+            width: 158,
+            background: 'rgba(9, 12, 18, 0.90)',
             border: '1px solid var(--line-2)',
             borderRadius: 10,
-            padding: '10px 10px 8px',
+            padding: '8px 8px 6px',
             backdropFilter: 'blur(8px)',
             boxShadow: '0 8px 24px rgba(0,0,0,0.5)',
           }}

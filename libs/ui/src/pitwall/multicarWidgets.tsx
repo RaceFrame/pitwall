@@ -9,7 +9,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import type { StandingsCar } from '@pitwall/telemetry';
 import { WidgetFrame } from './WidgetFrame';
 import { fmtTime, useTelemetry } from './telemetry';
-import { useReferenceLap } from './referenceLap';
+import { useOptionalReferenceLap } from './referenceLap';
 import {
   CLASS_META,
   computeRelativeRows,
@@ -404,7 +404,7 @@ const MAP_PAD = 14;
 
 export function TrackMapWidget() {
   const tel = useTelemetry(20);
-  const refLap = useReferenceLap();
+  const refLap = useOptionalReferenceLap();
   const field = tel.field ?? [];
 
   // Dynamically accumulate world (x, z) samples from the player's car so even a
@@ -421,25 +421,35 @@ export function TrackMapWidget() {
     }
   }, [tel.worldPos]);
 
-  // Prefer ReferenceLap world coords if present, else dynamic trace + field positions.
-  const { outlinePts, bounds } = useMemo(() => {
+  // Prefer ReferenceLap world coords if present, else dynamic trace (or synthetic preview).
+  const { outlinePts, isClosedLoop, isMapping, bounds } = useMemo(() => {
     const refWorld: Array<[number, number]> = [];
-    for (const s of refLap.samples) {
-      if (s.x != null && s.z != null && Number.isFinite(s.x) && Number.isFinite(s.z)) {
-        refWorld.push([s.x, s.z]);
+    if (refLap) {
+      for (const s of refLap.samples) {
+        if (s.x != null && s.z != null && Number.isFinite(s.x) && Number.isFinite(s.z)) {
+          refWorld.push([s.x, s.z]);
+        }
       }
     }
 
     let sourcePts: Array<[number, number]> = refWorld;
+    let closed = refWorld.length >= 12;
+    let mapping = false;
+
     if (sourcePts.length < 12) {
-      // Fall back to live accumulated trace or synthetic closed circuit loop
-      if (recordedOutlineRef.current.length >= 12) {
-        sourcePts = recordedOutlineRef.current;
-      } else {
+      if (recordedOutlineRef.current.length >= 4) {
+        sourcePts = [...recordedOutlineRef.current];
+        closed = false;
+        mapping = true;
+      } else if (refLap !== null) {
+        // Preview / mock mode only (no real sim connected)
         sourcePts = Array.from({ length: 120 }, (_, i) => {
           const a = (i / 120) * Math.PI * 2;
           return [420 * Math.cos(a) + 110 * Math.cos(a * 3), 260 * Math.sin(a) + 75 * Math.sin(a * 2)];
         });
+        closed = true;
+      } else {
+        mapping = true;
       }
     }
 
@@ -459,8 +469,8 @@ export function TrackMapWidget() {
     }
     if (tel.worldPos) scan(tel.worldPos[0], tel.worldPos[1]);
 
-    const spanX = Math.max(10, maxX - minX);
-    const spanZ = Math.max(10, maxZ - minZ);
+    const spanX = Math.max(10, Number.isFinite(maxX - minX) ? maxX - minX : 100);
+    const spanZ = Math.max(10, Number.isFinite(maxZ - minZ) ? maxZ - minZ : 100);
     const usableW = MAP_W - MAP_PAD * 2;
     const usableH = MAP_H - MAP_PAD * 2;
     const scale = Math.min(usableW / spanX, usableH / spanZ);
@@ -469,9 +479,11 @@ export function TrackMapWidget() {
 
     return {
       outlinePts: sourcePts,
-      bounds: { minX, maxZ, scale, offsetX, offsetY },
+      isClosedLoop: closed,
+      isMapping: mapping,
+      bounds: { minX: Number.isFinite(minX) ? minX : 0, maxZ: Number.isFinite(maxZ) ? maxZ : 0, scale, offsetX, offsetY },
     };
-  }, [refLap.samples, field, tel.worldPos]);
+  }, [refLap, field, tel.worldPos]);
 
   const project = (x: number, z: number): [number, number] => [
     bounds.offsetX + (x - bounds.minX) * bounds.scale,
@@ -480,19 +492,24 @@ export function TrackMapWidget() {
 
   const pathD = useMemo(() => {
     if (outlinePts.length < 2) return '';
-    return outlinePts
+    const cmds = outlinePts
       .map(([wx, wz], i) => {
         const [sx, sy] = project(wx, wz);
         return `${i === 0 ? 'M' : 'L'}${sx.toFixed(1)},${sy.toFixed(1)}`;
       })
       .join(' ');
-  }, [outlinePts, bounds]);
+    return isClosedLoop ? `${cmds} Z` : cmds;
+  }, [outlinePts, bounds, isClosedLoop]);
 
   const sfPt = outlinePts.length ? project(outlinePts[0][0], outlinePts[0][1]) : null;
   const playerDot = tel.worldPos ? project(tel.worldPos[0], tel.worldPos[1]) : null;
 
   return (
-    <WidgetFrame title="Track" accentWord="MAP" tag={`L${tel.lap} · ${field.length || 1}C`}>
+    <WidgetFrame
+      title="Track"
+      accentWord="MAP"
+      tag={isMapping ? 'MAPPING L1…' : `L${tel.lap} · ${field.length || 1}C`}
+    >
       <svg viewBox={`0 0 ${MAP_W} ${MAP_H}`} width="100%" style={{ display: 'block', aspectRatio: `${MAP_W} / ${MAP_H}` }}>
         {/* Circuit casing + racing line */}
         <path

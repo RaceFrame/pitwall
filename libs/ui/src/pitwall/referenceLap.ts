@@ -377,12 +377,28 @@ export function buildSyntheticReferenceLap(): ReferenceLap {
 
 const DEFAULT_SYNTHETIC_REF = buildSyntheticReferenceLap();
 
-const ReferenceLapContext = createContext<ReferenceLap | null>(null);
+/**
+ * Context value semantics:
+ * - `undefined` (no provider mounted, e.g. Landing / Widget Library previews):
+ *   falls back to the built-in synthetic reference lap so previews stay alive.
+ * - `null` (explicitly provided on a real sim before the first complete lap on
+ *   this track): signals "no reference lap for this circuit yet" so widgets
+ *   never display bogus synthetic braking cues or ghost curves on a real track.
+ * - `ReferenceLap`: real recorded or imported reference lap for this circuit.
+ */
+const ReferenceLapContext = createContext<ReferenceLap | null | undefined>(undefined);
 
-/** Supply a real recorded or imported reference lap to live driving coaching widgets. */
+/** Supply a real recorded or imported reference lap (or `null` while awaiting lap 1). */
 export const ReferenceLapProvider = ReferenceLapContext.Provider;
 
-/** Active reference lap (falls back to the synthetic lap when no real reference is loaded). */
+/** Active reference lap, or `null` when explicitly unavailable on a real track. */
+export function useOptionalReferenceLap(): ReferenceLap | null {
+  const ctx = useContext(ReferenceLapContext);
+  if (ctx === undefined) return DEFAULT_SYNTHETIC_REF;
+  return ctx;
+}
+
+/** Active reference lap (always returns a ReferenceLap, falling back to synthetic). */
 export function useReferenceLap(): ReferenceLap {
-  return useContext(ReferenceLapContext) ?? DEFAULT_SYNTHETIC_REF;
+  return useOptionalReferenceLap() ?? DEFAULT_SYNTHETIC_REF;
 }

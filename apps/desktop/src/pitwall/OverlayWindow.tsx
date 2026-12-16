@@ -25,8 +25,9 @@ import {
   type FuelStrategyResult,
 } from './fuelStrategy';
 
-/** Design reference width the layout percentages were authored against. */
+/** Design reference dimensions the layout percentages were authored against. */
 const REF_W = 1920;
+const REF_H = 1080;
 /** Frames older than this mean the driver is in the sim menu/garage. */
 const STALE_FRAME_MS = 2_500;
 
@@ -107,7 +108,10 @@ export function OverlayWindow() {
 
   useEffect(() => {
     const measure = () => {
-      if (ref.current) setScale(ref.current.clientWidth / REF_W);
+      if (ref.current) {
+        // Fit-within 16:9 reference so ultrawide (21:9 / 32:9) monitors don't blow up widget size.
+        setScale(Math.min(ref.current.clientWidth / REF_W, ref.current.clientHeight / REF_H));
+      }
     };
     measure();
     window.addEventListener('resize', measure);
