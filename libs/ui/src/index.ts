@@ -33,8 +33,8 @@ export type {
   ReferenceSample,
 } from './pitwall/referenceLap';
 
-export { useTelemetry, TelemetryProvider, tireColor, fmtTime } from './pitwall/telemetry';
-export type { SimState } from './pitwall/telemetry';
+export { useTelemetry, useTelemetryFeed, TelemetryProvider, tireColor, fmtTime } from './pitwall/telemetry';
+export type { SimState, TelemetryFeed } from './pitwall/telemetry';
 
 export {
   InputsWidget,

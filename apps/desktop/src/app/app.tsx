@@ -16,7 +16,7 @@ import { OverlayWindow } from '../pitwall/OverlayWindow';
 import { useReferenceLapLoader } from '../pitwall/useReferenceLapLoader';
 import { useTelemetryStore } from '../store/telemetry';
 import { useTelemetryBridge } from '../store/useTelemetryBridge';
-import { useStoreSimState } from '../store/useStoreSimState';
+import { storeTelemetryFeed } from '../store/useStoreSimState';
 
 export function App() {
   const isOverlay = useMemo(
@@ -30,12 +30,10 @@ export function App() {
   const source = useTelemetryStore((s) => s.source);
   useTelemetryBridge(source, { control: !isOverlay });
 
-  // Run the transparent overlay window at 60 fps for butter-smooth canvas traces.
-  const sim = useStoreSimState(isOverlay ? 60 : 30);
   const referenceLap = useReferenceLapLoader();
 
   return (
-    <TelemetryProvider value={sim}>
+    <TelemetryProvider value={storeTelemetryFeed}>
       <ReferenceLapProvider value={referenceLap}>
         {isOverlay ? <OverlayWindow /> : <Pitwall />}
       </ReferenceLapProvider>

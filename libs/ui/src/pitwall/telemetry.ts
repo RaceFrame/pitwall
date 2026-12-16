@@ -198,11 +198,16 @@ const Telemetry = (() => {
     return Math.max(0.12, s);
   }
 
-  let last = performance.now();
+  let last = typeof performance !== 'undefined' ? performance.now() : 0;
+  let rafId: number | null = null;
   function tick(now: number) {
+    if (subs.length === 0) {
+      rafId = null;
+      return;
+    }
     let dt = (now - last) / 1000;
     last = now;
-    if (dt > 0.1) dt = 0.016;
+    if (dt > 0.1 || dt < 0) dt = 0.016;
     state.t += dt;
     const prevPhase = state.lapPhase;
     state.lapPhase = (state.lapPhase + dt / 30) % 1;
@@ -345,19 +350,25 @@ const Telemetry = (() => {
     ];
 
     subs.forEach((fn) => fn(state));
-    requestAnimationFrame(tick);
-  }
-
-  // Only run the loop in a browser/webview (guard SSR / test environments).
-  if (typeof requestAnimationFrame !== 'undefined') {
-    requestAnimationFrame(tick);
+    rafId = subs.length > 0 ? requestAnimationFrame(tick) : null;
   }
 
   return {
     subscribe(fn: Subscriber) {
       subs.push(fn);
+      // Lazy start: only spin the fallback simulator when someone is listening.
+      if (rafId === null && typeof requestAnimationFrame !== 'undefined') {
+        last = typeof performance !== 'undefined' ? performance.now() : 0;
+        rafId = requestAnimationFrame(tick);
+      }
       return () => {
         subs = subs.filter((x) => x !== fn);
+        if (subs.length === 0 && rafId !== null) {
+          if (typeof cancelAnimationFrame !== 'undefined') {
+            cancelAnimationFrame(rafId);
+          }
+          rafId = null;
+        }
       };
     },
     get() {
@@ -367,38 +378,137 @@ const Telemetry = (() => {
 })();
 
 /**
- * Optional external telemetry source. When a {@link TelemetryProvider} supplies
- * a `SimState`, widgets read it (the "real" feed); otherwise they fall back to
- * the built-in simulator (used by library previews, the web app, and tests).
+ * High-frequency subscribable telemetry feed. Passing a `TelemetryFeed` to
+ * {@link TelemetryProvider} lets each widget subscribe at its own cadence (or
+ * drive a 60/120 Hz canvas directly) without re-rendering the entire React tree.
  */
-const SimStateContext = createContext<SimState | null>(null);
+export interface TelemetryFeed {
+  /** Return the latest telemetry snapshot synchronously. */
+  get(): SimState;
+  /** Subscribe to incoming snapshots; returns an unsubscribe callback. */
+  subscribe(fn: (state: SimState) => void): () => void;
+}
 
-/** Feed widgets an external telemetry snapshot (e.g. mapped from the Rust feed). */
+function isTelemetryFeed(value: SimState | TelemetryFeed | null): value is TelemetryFeed {
+  return (
+    value !== null &&
+    typeof (value as TelemetryFeed).subscribe === 'function' &&
+    typeof (value as TelemetryFeed).get === 'function'
+  );
+}
+
+/**
+ * Optional external telemetry source. When a {@link TelemetryProvider} supplies
+ * a {@link TelemetryFeed} (recommended) or a plain `SimState` snapshot, widgets
+ * read it; otherwise they fall back to the built-in simulator (used by library
+ * previews, the web app, and tests).
+ */
+const SimStateContext = createContext<SimState | TelemetryFeed | null>(null);
+
+/** Feed widgets an external telemetry feed or snapshot (e.g. mapped from the Rust core). */
 export const TelemetryProvider = SimStateContext.Provider;
 
 /**
- * Latest telemetry snapshot.
+ * Access the active {@link TelemetryFeed} directly (for rAF/canvas widgets that
+ * want every incoming telemetry sample with zero React re-renders).
+ */
+export function useTelemetryFeed(): TelemetryFeed {
+  const provided = useContext(SimStateContext);
+  const providedFeed = isTelemetryFeed(provided) ? provided : null;
+  const providedSnapshot: SimState | null =
+    provided !== null && !isTelemetryFeed(provided) ? provided : null;
+
+  // Lightweight adapter when a caller passes a plain SimState value to TelemetryProvider.
+  const snapRef = useRef<SimState>(providedSnapshot ?? Telemetry.get());
+  const subsRef = useRef<Set<Subscriber>>(new Set());
+  const adapterRef = useRef<TelemetryFeed | null>(null);
+  if (!adapterRef.current) {
+    adapterRef.current = {
+      get: () => snapRef.current,
+      subscribe: (fn: Subscriber) => {
+        subsRef.current.add(fn);
+        return () => {
+          subsRef.current.delete(fn);
+        };
+      },
+    };
+  }
+
+  if (providedSnapshot !== null) {
+    snapRef.current = providedSnapshot;
+  }
+
+  useEffect(() => {
+    if (providedSnapshot === null) return;
+    snapRef.current = providedSnapshot;
+    subsRef.current.forEach((fn) => fn(providedSnapshot));
+  }, [providedSnapshot]);
+
+  if (providedFeed !== null) return providedFeed;
+  if (providedSnapshot !== null) return adapterRef.current;
+  return Telemetry;
+}
+
+/**
+ * Latest telemetry snapshot, throttled to `fps` per widget.
  *
- * If wrapped in a {@link TelemetryProvider}, returns the provided `SimState`
- * (re-rendering when the provider updates). Otherwise subscribes to the
- * built-in simulator, re-rendering at a capped `fps`.
+ * - If wrapped in a {@link TelemetryProvider} with a {@link TelemetryFeed},
+ *   subscribes directly and re-renders only this widget at most `fps` times/sec
+ *   (with leading + trailing delivery so final values are never dropped).
+ * - If wrapped with a plain `SimState` snapshot, returns it directly.
+ * - Otherwise subscribes to the built-in lazy simulator at `fps`.
  */
 export function useTelemetry(fps = 18): SimState {
   const provided = useContext(SimStateContext);
-  const controlled = provided !== null;
+  const providedFeed = isTelemetryFeed(provided) ? provided : null;
+  const providedSnapshot: SimState | null =
+    provided !== null && !isTelemetryFeed(provided) ? provided : null;
+  const isSnapshot = providedSnapshot !== null;
+  const feed: TelemetryFeed = providedFeed ?? Telemetry;
+
   const [, force] = useState(0);
   const lastRef = useRef(0);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   useEffect(() => {
-    if (controlled) return;
-    return Telemetry.subscribe(() => {
-      const now = performance.now();
-      if (now - lastRef.current >= 1000 / fps) {
+    if (isSnapshot) return;
+    lastRef.current = typeof performance !== 'undefined' ? performance.now() : 0;
+
+    const intervalMs = 1000 / Math.max(1, fps);
+    // Small tolerance avoids 60 Hz → 30 Hz beat-frequency frame drops (e.g. 33.1ms vs 33.33ms).
+    const toleranceMs = Math.min(2, intervalMs * 0.1);
+
+    const flush = () => {
+      timerRef.current = null;
+      lastRef.current = typeof performance !== 'undefined' ? performance.now() : 0;
+      force((n) => n + 1);
+    };
+
+    const unsub = feed.subscribe(() => {
+      const now = typeof performance !== 'undefined' ? performance.now() : 0;
+      const elapsed = now - lastRef.current;
+      if (elapsed >= intervalMs - toleranceMs) {
+        if (timerRef.current !== null) {
+          clearTimeout(timerRef.current);
+          timerRef.current = null;
+        }
         lastRef.current = now;
         force((n) => n + 1);
+      } else if (timerRef.current === null) {
+        timerRef.current = setTimeout(flush, Math.max(1, intervalMs - elapsed));
       }
     });
-  }, [fps, controlled]);
-  return provided ?? Telemetry.get();
+
+    return () => {
+      unsub();
+      if (timerRef.current !== null) {
+        clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+    };
+  }, [fps, feed, isSnapshot]);
+
+  return providedSnapshot ?? feed.get();
 }
 
 /* ---------- shared display helpers ---------- */
