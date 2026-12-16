@@ -22,6 +22,8 @@ export interface Sim {
   short: string;
   color: string;
   bg: string;
+  /** Short first-run guidance shown when this sim is selected but offline. */
+  setupHint: string;
 }
 
 // Only sources the engine can actually read: iRacing, ACC, and Le Mans Ultimate
@@ -29,9 +31,30 @@ export interface Sim {
 // fallback, but isn't user-selectable. All session details (car / track /
 // connection) come live from the telemetry store.
 export const SIMS: Sim[] = [
-  { id: 'iracing', name: 'iRacing', short: 'iR', color: '#1f74d6', bg: 'rgba(31,116,214,0.16)' },
-  { id: 'acc', name: 'Assetto Corsa Comp.', short: 'ACC', color: '#d8323d', bg: 'rgba(216,50,61,0.16)' },
-  { id: 'lmu', name: 'Le Mans Ultimate', short: 'LMU', color: '#f5b700', bg: 'rgba(245,183,0,0.16)' },
+  {
+    id: 'iracing',
+    name: 'iRacing',
+    short: 'iR',
+    color: '#1f74d6',
+    bg: 'rgba(31,116,214,0.16)',
+    setupHint: 'Run iRacing in Borderless/Windowed mode · press F8 anytime to toggle the overlay.',
+  },
+  {
+    id: 'acc',
+    name: 'Assetto Corsa Comp.',
+    short: 'ACC',
+    color: '#d8323d',
+    bg: 'rgba(216,50,61,0.16)',
+    setupHint: 'Run ACC in Borderless/Windowed mode · press F8 anytime to toggle the overlay.',
+  },
+  {
+    id: 'lmu',
+    name: 'Le Mans Ultimate',
+    short: 'LMU',
+    color: '#f5b700',
+    bg: 'rgba(245,183,0,0.16)',
+    setupHint: 'Run LMU in Borderless/Windowed and enable Settings → Gameplay → Enable Plugins (no extra DLL needed).',
+  },
 ];
 
 /** Display label for a session type. */
@@ -141,6 +164,11 @@ export function Dashboard({ sim, active, onGoLive, onEditor }: { sim: Sim; activ
             <div style={{ fontSize: 16, color: 'var(--tx-1)', marginTop: 4 }}>
               {session?.trackName ?? 'Waiting for telemetry'} · <span style={{ color: 'var(--tx-2)' }}>{sim.name}</span>
             </div>
+            {!connected && (
+              <div style={{ fontSize: 12.5, color: 'var(--tx-2)', marginTop: 8 }}>
+                {sim.setupHint}
+              </div>
+            )}
             <div style={{ marginTop: 'auto', display: 'flex', gap: 10, paddingTop: 20 }}>
               <button className="btn primary" onClick={onGoLive}>
                 <Icon name="play" size={16} fill />
