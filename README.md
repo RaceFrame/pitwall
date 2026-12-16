@@ -55,7 +55,7 @@ while the sim has focus.
 - Layouts are arranged on a virtual canvas in the **Layout Editor** and saved as
   per-discipline **profiles**.
 - A built-in **synthetic feed** powers everything off-Windows, so layouts can be designed
-  away from the rig (and the [landing page](https://pitwall-rho.vercel.app) runs the same
+  away from the rig (and the [landing page](https://pitwalloverlay.com) runs the same
   widgets live in the browser).
 
 ## Stack
