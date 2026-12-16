@@ -315,6 +315,9 @@ export function Landing() {
         <a href={`${REPO_URL}/issues`} target="_blank" rel="noreferrer">
           Report a bug
         </a>
+        <a href={`${REPO_URL}/blob/main/PRIVACY.md`} target="_blank" rel="noreferrer">
+          Privacy
+        </a>
         <span className="spacer" />
         <span className="mono">not affiliated with iRacing.com, Kunos Simulazioni or Studio 397</span>
       </footer>
