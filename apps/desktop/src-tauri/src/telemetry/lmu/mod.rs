@@ -149,6 +149,14 @@ pub fn extract_frame(
     let telem = &snap.player_telemetry;
 
     // Copy packed fields by value to avoid unaligned references.
+    let pos = telem.m_pos;
+    let (px, pz) = (pos.x, pos.z);
+    let world_pos = if px.is_finite() && pz.is_finite() && (px != 0.0 || pz != 0.0) {
+        Some([px, pz])
+    } else {
+        None
+    };
+
     let vel = telem.m_local_vel;
     let speed_ms = (vel.x * vel.x + vel.y * vel.y + vel.z * vel.z).sqrt();
 
@@ -334,6 +342,7 @@ pub fn extract_frame(
             wear_pct: Some(wear_pct),
         },
         endurance: Some(endurance),
+        world_pos,
     }
 }
 
@@ -460,6 +469,8 @@ mod tests {
         write_cstr(&mut telem.m_vehicle_model, "Ferrari 499P");
         telem.m_elapsed_time = 650.0;
         telem.m_lap_start_et = 550.0;
+        telem.m_pos.x = 412.5;
+        telem.m_pos.z = -280.0;
         telem.m_local_vel.z = 80.0; // 80 m/s = 288 km/h
         telem.m_local_vel.x = 60.0; // 3-4-5 triangle → 100 m/s
         telem.m_engine_rpm = 7_850.0;
@@ -538,6 +549,7 @@ mod tests {
         assert_eq!(end.abs, 5);
         assert!(end.tc_active);
         assert!(!end.abs_active);
+        assert_eq!(frame.world_pos, Some([412.5, -280.0]));
     }
 
     #[test]

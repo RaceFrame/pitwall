@@ -170,6 +170,10 @@ impl TelemetrySource for MockSource {
             lap_invalidated: false,
         };
 
+        let angle = phase * std::f64::consts::TAU;
+        let wx = 420.0 * angle.cos() + 110.0 * (angle * 3.0).cos();
+        let wz = 260.0 * angle.sin() + 75.0 * (angle * 2.0).sin();
+
         Ok(Frame {
             source: Source::Mock,
             timestamp: epoch_ms(),
@@ -193,6 +197,7 @@ impl TelemetrySource for MockSource {
             position: 1,
             tyres,
             endurance: Some(endurance),
+            world_pos: Some([wx, wz]),
         })
     }
 }

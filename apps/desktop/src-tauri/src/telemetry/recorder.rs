@@ -57,6 +57,12 @@ pub struct LapSample {
     /// LMU Battery SoC % (when reported).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub soc: Option<f32>,
+    /// Horizontal world X coordinate in metres (for real circuit track map).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub x: Option<f32>,
+    /// Horizontal world Z coordinate in metres (for real circuit track map).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub z: Option<f32>,
 }
 
 /// One completed lap inside a recorded session.
@@ -297,6 +303,10 @@ impl SessionRecorder {
                 Some(e) => (Some(e.virtual_energy_pct as f32), Some(e.soc_pct as f32)),
                 None => (None, None),
             };
+            let (x, z) = match frame.world_pos {
+                Some([wx, wz]) => (Some(wx as f32), Some(wz as f32)),
+                None => (None, None),
+            };
             self.samples.push(LapSample {
                 d: dist as f32,
                 t: (frame.lap.current_ms / 1_000.0).max(0.0) as f32,
@@ -313,6 +323,8 @@ impl SessionRecorder {
                 t_rr: frame.tyres.temp_c[3] as f32,
                 ve,
                 soc,
+                x,
+                z,
             });
         }
     }
@@ -510,6 +522,10 @@ mod tests {
                 brake_bias_pct: 56.0,
                 ..Default::default()
             }),
+            world_pos: Some([
+                (dist * std::f64::consts::TAU).cos() * 300.0,
+                (dist * std::f64::consts::TAU).sin() * 200.0,
+            ]),
         }
     }
 
@@ -552,6 +568,8 @@ mod tests {
         assert!((lap.fuel_used_l - 3.4).abs() < 1e-3);
         assert!(lap.samples.len() >= 30);
         assert_eq!(lap.samples[0].ve, Some(78.0));
+        assert!(lap.samples[0].x.is_some());
+        assert!(lap.samples[0].z.is_some());
 
         // Path traversal is rejected.
         assert!(load_session(&dir, "../etc/passwd").is_err());

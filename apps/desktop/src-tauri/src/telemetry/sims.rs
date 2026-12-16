@@ -221,6 +221,7 @@ mod imp {
                 position,
                 tyres,
                 endurance: None,
+                world_pos: None,
             })
         }
     }
@@ -330,6 +331,7 @@ mod imp {
                 position: graphics.position.max(1) as u32,
                 tyres,
                 endurance: None,
+                world_pos: None,
             })
         }
     }

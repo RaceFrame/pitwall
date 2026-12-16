@@ -11,14 +11,20 @@ import { formatRelative } from '../store/profiles';
 import { SIMS } from './screens';
 import {
   computeDeltaCurve,
+  computeTrackDeltaSegments,
   findBestLapIndex,
+  findNearestTrackPoint,
   generateDemoSession,
   interpolateSample,
+  interpolateTrackPoint,
+  projectTrackPoints,
   sanitizeLapSamples,
   type LapSample,
   type RecordedLap,
   type RecordedSession,
   type RecordedSessionSummary,
+  type TrackDeltaMap,
+  type TrackPoint,
 } from './analysisUtils';
 
 const isTauri = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -100,6 +106,217 @@ function buildPath(
 function fmtDelta(sec: number): string {
   const sign = sec < 0 ? '−' : '+';
   return `${sign}${Math.abs(sec).toFixed(3)}s`;
+}
+
+const MAP_W = 296;
+const MAP_H = 216;
+const MAP_PAD = 18;
+
+function blendRgb(a: [number, number, number], b: [number, number, number], t: number): string {
+  const f = Math.max(0, Math.min(1, t));
+  const r = Math.round(a[0] + (b[0] - a[0]) * f);
+  const g = Math.round(a[1] + (b[1] - a[1]) * f);
+  const bl = Math.round(a[2] + (b[2] - a[2]) * f);
+  return `rgb(${r},${g},${bl})`;
+}
+
+/** Map local delta rate (s/segment) to green (B faster) / slate (even) / red (B slower). */
+function deltaSegmentColor(rateS: number, maxAbsRateS: number): string {
+  const scale = Math.max(maxAbsRateS * 0.85, 0.012);
+  const norm = Math.max(-1, Math.min(1, rateS / scale));
+  const neutral: [number, number, number] = [92, 108, 130];
+  if (Math.abs(norm) < 0.08) return 'rgb(92,108,130)';
+  if (norm < 0) {
+    // Compare lap (B) gaining time -> emerald green
+    return blendRgb(neutral, [46, 230, 160], Math.pow(-norm, 0.7));
+  }
+  // Compare lap (B) losing time -> telemetry red
+  return blendRgb(neutral, [255, 59, 70], Math.pow(norm, 0.7));
+}
+
+interface TrackMapCardProps {
+  comparing: boolean;
+  singlePoints: readonly TrackPoint[];
+  deltaMap: TrackDeltaMap;
+  hoverDist: number | null;
+  onHover: (d: number | null) => void;
+}
+
+function TrackMapCard({ comparing, singlePoints, deltaMap, hoverDist, onHover }: TrackMapCardProps) {
+  const activePoints = comparing && deltaMap.points.length > 1 ? deltaMap.points : singlePoints;
+  const hasMap = activePoints.length >= 10;
+
+  const outlinePath = useMemo(() => {
+    if (!hasMap) return '';
+    return activePoints
+      .map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${p.y.toFixed(1)}`)
+      .join(' ');
+  }, [activePoints, hasMap]);
+
+  const sfTick = useMemo(() => {
+    if (!hasMap) return null;
+    const p0 = activePoints[0];
+    const p1 = activePoints[Math.min(3, activePoints.length - 1)];
+    const dx = p1.x - p0.x;
+    const dy = p1.y - p0.y;
+    const len = Math.hypot(dx, dy) || 1;
+    const nx = (-dy / len) * 7;
+    const ny = (dx / len) * 7;
+    return { x1: p0.x - nx, y1: p0.y - ny, x2: p0.x + nx, y2: p0.y + ny };
+  }, [activePoints, hasMap]);
+
+  const cursorPt = useMemo(
+    () => (hasMap && hoverDist !== null ? interpolateTrackPoint(activePoints, hoverDist) : null),
+    [activePoints, hasMap, hoverDist],
+  );
+
+  const handleMove = (e: MouseEvent<SVGSVGElement>) => {
+    if (!hasMap) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const svgX = ((e.clientX - rect.left) / rect.width) * MAP_W;
+    const svgY = ((e.clientY - rect.top) / rect.height) * MAP_H;
+    const nearest = findNearestTrackPoint(activePoints, svgX, svgY, 44);
+    if (nearest) onHover(nearest.d);
+  };
+
+  return (
+    <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+      <div style={{ display: 'flex', alignItems: 'center', padding: '12px 14px 10px', borderBottom: '1px solid var(--line)' }}>
+        <div>
+          <div style={{ fontSize: 14, fontWeight: 700 }}>Track Map</div>
+          <div style={{ fontSize: 11, color: 'var(--tx-2)' }}>
+            {comparing ? 'Delta heatmap · B vs A' : 'Recorded circuit line'}
+          </div>
+        </div>
+        {hoverDist !== null && hasMap && (
+          <span className="mono chip" style={{ marginLeft: 'auto', fontSize: 11 }}>
+            {(hoverDist * 100).toFixed(1)}%
+          </span>
+        )}
+      </div>
+
+      {hasMap ? (
+        <div style={{ padding: '8px 10px 10px' }}>
+          <svg
+            viewBox={`0 0 ${MAP_W} ${MAP_H}`}
+            width="100%"
+            onMouseMove={handleMove}
+            onMouseLeave={() => onHover(null)}
+            style={{
+              display: 'block',
+              aspectRatio: `${MAP_W} / ${MAP_H}`,
+              cursor: 'crosshair',
+              background: 'rgba(255,255,255,0.015)',
+              borderRadius: 8,
+            }}
+          >
+            {/* Track casing */}
+            <path
+              d={outlinePath}
+              fill="none"
+              stroke="rgba(255,255,255,0.11)"
+              strokeWidth={8.5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+
+            {/* Delta heatmap segments or single-lap cyan trace */}
+            {comparing && deltaMap.segments.length > 0 ? (
+              deltaMap.segments.map((seg, i) => (
+                <line
+                  key={i}
+                  x1={seg.x1.toFixed(1)}
+                  y1={seg.y1.toFixed(1)}
+                  x2={seg.x2.toFixed(1)}
+                  y2={seg.y2.toFixed(1)}
+                  stroke={deltaSegmentColor(seg.rateS, deltaMap.maxAbsRateS)}
+                  strokeWidth={4.2}
+                  strokeLinecap="round"
+                />
+              ))
+            ) : (
+              <path
+                d={outlinePath}
+                fill="none"
+                stroke={REF_COLOR}
+                strokeWidth={3.6}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            )}
+
+            {/* Start / Finish tick */}
+            {sfTick && (
+              <line
+                x1={sfTick.x1.toFixed(1)}
+                y1={sfTick.y1.toFixed(1)}
+                x2={sfTick.x2.toFixed(1)}
+                y2={sfTick.y2.toFixed(1)}
+                stroke="#ffffff"
+                strokeWidth={2.5}
+                strokeLinecap="round"
+              />
+            )}
+
+            {/* Synchronized hover cursor */}
+            {cursorPt && (
+              <>
+                <circle cx={cursorPt.x} cy={cursorPt.y} r={9} fill="rgba(255,255,255,0.22)" />
+                <circle
+                  cx={cursorPt.x}
+                  cy={cursorPt.y}
+                  r={4.4}
+                  fill="#ffffff"
+                  stroke="#0b0f17"
+                  strokeWidth={1.8}
+                />
+              </>
+            )}
+          </svg>
+
+          <div
+            className="mono"
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 10,
+              marginTop: 8,
+              padding: '0 2px',
+              fontSize: 10.5,
+              color: 'var(--tx-2)',
+            }}
+          >
+            {comparing ? (
+              <>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  <span style={{ width: 8, height: 8, borderRadius: 99, background: '#2ee6a0' }} />
+                  B faster
+                </span>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  <span style={{ width: 8, height: 8, borderRadius: 99, background: '#ff3b46' }} />
+                  B slower
+                </span>
+                <span style={{ marginLeft: 'auto' }}>S/F white</span>
+              </>
+            ) : (
+              <>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  <span style={{ width: 8, height: 8, borderRadius: 99, background: REF_COLOR }} />
+                  Lap A
+                </span>
+                <span style={{ marginLeft: 'auto' }}>Pick Lap B for heatmap</span>
+              </>
+            )}
+          </div>
+        </div>
+      ) : (
+        <div style={{ padding: '18px 14px', fontSize: 12, color: 'var(--tx-2)', lineHeight: 1.5 }}>
+          No track coordinates saved in this session. Drive a new lap in LMU to record the real circuit map and delta heatmap.
+        </div>
+      )}
+    </div>
+  );
 }
 
 export function Analysis() {
@@ -200,6 +417,19 @@ export function Analysis() {
     [refLap, cmpLap, comparing],
   );
 
+  const singleTrackPoints = useMemo(
+    () => projectTrackPoints(refSamples, MAP_W, MAP_H, MAP_PAD),
+    [refSamples],
+  );
+
+  const trackDeltaMap = useMemo(
+    () =>
+      comparing
+        ? computeTrackDeltaSegments(refSamples, cmpSamples, MAP_W, MAP_H, MAP_PAD, 150)
+        : { points: [], segments: [], maxAbsRateS: 0 },
+    [refSamples, cmpSamples, comparing],
+  );
+
   const maxSpeedScale = useMemo(() => {
     const a = refLap?.maxSpeedKmh ?? 280;
     const b = cmpLap?.maxSpeedKmh ?? 280;
@@ -231,9 +461,9 @@ export function Analysis() {
 
   return (
     <div className="scroll page-anim">
-      <div style={{ display: 'grid', gridTemplateColumns: '300px 1fr', gap: 18, alignItems: 'start' }}>
-        {/* ================= LEFT: SESSIONS & LAPS ================= */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: '324px 1fr', gap: 18, alignItems: 'start' }}>
+        {/* ================= LEFT: SESSIONS, TRACK MAP & LAPS ================= */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
             <div style={{ display: 'flex', alignItems: 'center', padding: '14px 14px 12px', borderBottom: '1px solid var(--line)' }}>
               <div>
@@ -246,7 +476,7 @@ export function Analysis() {
                 Refresh
               </button>
             </div>
-            <div style={{ maxHeight: 240, overflowY: 'auto' }}>
+            <div style={{ maxHeight: 170, overflowY: 'auto' }}>
               {summaries.map((s) => {
                 const active = s.id === selectedId;
                 const badge = SIMS.find((x) => x.id === s.source);
@@ -303,13 +533,22 @@ export function Analysis() {
             </div>
           </div>
 
+          {/* Interactive Track Map with Delta Heatmap */}
+          <TrackMapCard
+            comparing={comparing}
+            singlePoints={singleTrackPoints}
+            deltaMap={trackDeltaMap}
+            hoverDist={hoverDist}
+            onHover={setHoverDist}
+          />
+
           {/* Lap selector (A vs B) */}
           <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
             <div style={{ padding: '14px 14px 10px', borderBottom: '1px solid var(--line)' }}>
               <div style={{ fontSize: 14, fontWeight: 700 }}>Laps (A vs B)</div>
               <div style={{ fontSize: 11.5, color: 'var(--tx-2)' }}>Pick Reference (A) and Compare (B)</div>
             </div>
-            <div style={{ padding: '6px 10px 10px', display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <div style={{ padding: '6px 10px 10px', display: 'flex', flexDirection: 'column', gap: 4, maxHeight: 280, overflowY: 'auto' }}>
               {session.laps.map((lap, idx) => {
                 const isRef = idx === refIdx;
                 const isCmp = idx === cmpIdx;
@@ -483,7 +722,7 @@ export function Analysis() {
               </>
             ) : (
               <span style={{ color: 'var(--tx-2)' }}>
-                Hover any chart to inspect synchronized distance, delta, speed, pedal inputs &amp; energy.
+                Hover the track map or any chart to inspect synchronized distance, delta, speed, pedal inputs &amp; energy.
               </span>
             )}
           </div>

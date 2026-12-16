@@ -133,6 +133,8 @@ export interface TelemetryFrame {
   tyres: TyreInfo;
   /** Endurance / hybrid / electronics telemetry (populated natively by LMU). */
   endurance?: EnduranceInfo;
+  /** Horizontal world position `[x, z]` in metres for real circuit track maps. */
+  worldPos?: [number, number];
 }
 
 /**
