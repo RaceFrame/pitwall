@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://pitwall-rho.vercel.app/sitemap.xml
+Sitemap: https://pitwalloverlay.com/sitemap.xml
