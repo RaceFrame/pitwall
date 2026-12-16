@@ -114,6 +114,7 @@ GitHub release — including a stable-named `PITWALL-setup.exe` alias so the
   overlay window strategy, and the roadmap.
 - [`docs/releasing.md`](docs/releasing.md) — signed auto-updates, SHA-256 checksums, build
   provenance, and Windows SmartScreen code signing.
+- [`PRIVACY.md`](PRIVACY.md) — privacy policy (local-only telemetry, no user tracking).
 - [`CLAUDE.md`](CLAUDE.md) — quick reference for AI-assisted development sessions.
 
 ## License
