@@ -274,7 +274,11 @@ pub fn extract_frame(
     let raw_soc = telem.m_state_of_charge as f64;
     let raw_batt = telem.m_battery_charge_fraction;
     let soc_pct = if raw_soc > 0.0 {
-        raw_soc.clamp(0.0, 100.0)
+        if raw_soc <= 1.0 {
+            (raw_soc * 100.0).clamp(0.0, 100.0)
+        } else {
+            raw_soc.clamp(0.0, 100.0)
+        }
     } else {
         (raw_batt * 100.0).clamp(0.0, 100.0)
     };
@@ -354,13 +358,19 @@ mod imp {
 
     use super::{extract_frame, extract_session, FuelTracker};
     use crate::telemetry::lmu::reader::{LmuSharedMemory, LmuSnapshot};
-    use crate::telemetry::model::{Frame, Session};
+    use crate::telemetry::model::{Frame, Session, SessionType};
     use crate::telemetry::{Result, TelemetrySource};
 
     /// Retry cadence while waiting for LMU to start or for the player to enter a car.
     const RETRY_DELAY: Duration = Duration::from_millis(250);
     /// Poll delay while waiting between sessions / in the garage.
     const MENU_WAIT_DELAY: Duration = Duration::from_millis(100);
+    /// How often (in frames, ~1 s at 60 Hz) to re-check car/track/session changes.
+    const SESSION_POLL_STRIDE: u32 = 60;
+
+    fn session_key(s: &Session) -> (String, String, SessionType) {
+        (s.track_name.clone(), s.car_name.clone(), s.session_type)
+    }
 
     fn epoch_ms() -> f64 {
         SystemTime::now()
@@ -374,6 +384,9 @@ mod imp {
         shm: LmuSharedMemory,
         initial: Option<LmuSnapshot>,
         fuel_tracker: FuelTracker,
+        last_session_key: Option<(String, String, SessionType)>,
+        pending_session: Option<Session>,
+        frame_count: u32,
     }
 
     impl LmuSource {
@@ -398,7 +411,20 @@ mod imp {
                 shm,
                 initial: Some(initial),
                 fuel_tracker: FuelTracker::default(),
+                last_session_key: None,
+                pending_session: None,
+                frame_count: 0,
             })
+        }
+
+        fn detect_session_change(&mut self, snap: &LmuSnapshot) {
+            let session = extract_session(snap);
+            let key = session_key(&session);
+            if self.last_session_key.as_ref() != Some(&key) {
+                self.last_session_key = Some(key);
+                self.fuel_tracker = FuelTracker::default();
+                self.pending_session = Some(session);
+            }
         }
     }
 
@@ -406,10 +432,18 @@ mod imp {
     impl TelemetrySource for LmuSource {
         async fn session(&mut self) -> Option<Session> {
             let snap = self.initial.as_ref().cloned().or_else(|| self.shm.read_snapshot())?;
-            Some(extract_session(&snap))
+            let session = extract_session(&snap);
+            self.last_session_key = Some(session_key(&session));
+            self.pending_session = None;
+            Some(session)
+        }
+
+        async fn poll_session_change(&mut self) -> Option<Session> {
+            self.pending_session.take()
         }
 
         async fn next_frame(&mut self) -> Result<Frame> {
+            let mut returned_from_menu = false;
             let snap = if let Some(first) = self.initial.take() {
                 first
             } else {
@@ -417,9 +451,15 @@ mod imp {
                     if let Some(s) = self.shm.read_snapshot() {
                         break s;
                     }
+                    returned_from_menu = true;
                     tokio::time::sleep(MENU_WAIT_DELAY).await;
                 }
             };
+
+            self.frame_count = self.frame_count.wrapping_add(1);
+            if returned_from_menu || self.frame_count % SESSION_POLL_STRIDE == 0 {
+                self.detect_session_change(&snap);
+            }
 
             Ok(extract_frame(&snap, &mut self.fuel_tracker, epoch_ms()))
         }
@@ -550,6 +590,11 @@ mod tests {
         assert!(end.tc_active);
         assert!(!end.abs_active);
         assert_eq!(frame.world_pos, Some([412.5, -280.0]));
+        // Fractional SoC (0.0..=1.0, as LMU reports natively) scales to 0..100%.
+        let mut frac_snap = snap;
+        frac_snap.player_telemetry.m_state_of_charge = 0.72;
+        let frac_frame = extract_frame(&frac_snap, &mut fuel_tracker, 123_457.0);
+        assert!((frac_frame.endurance.unwrap().soc_pct - 72.0).abs() < 1e-3);
     }
 
     #[test]

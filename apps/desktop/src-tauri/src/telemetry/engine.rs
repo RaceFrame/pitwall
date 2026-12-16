@@ -211,6 +211,12 @@ async fn run_loop(
             ticker.tick().await;
             match src.next_frame().await {
                 Ok(frame) => {
+                    if let Some(session) = src.poll_session_change().await {
+                        recorder.on_session(&session);
+                        let mut fan = fanout.lock().unwrap();
+                        fan.last_session = Some(session.clone());
+                        fan.broadcast(&StreamMsg::Session(session));
+                    }
                     recorder.on_frame(&frame);
                     fanout.lock().unwrap().broadcast(&StreamMsg::Frame(frame));
                 }
