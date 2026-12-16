@@ -10,6 +10,7 @@ pub mod engine;
 pub mod lmu;
 pub mod model;
 pub mod mock;
+pub mod recorder;
 pub mod sims;
 
 use async_trait::async_trait;
