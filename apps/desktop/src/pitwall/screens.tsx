@@ -1,7 +1,8 @@
 /* ============================================================
    PITWALL — SIMS data, Dashboard, Widget Library, Settings.
    ============================================================ */
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { invoke } from '@tauri-apps/api/core';
 import {
   Icon,
   WIDGET_CATALOG,
@@ -346,7 +347,23 @@ export function Library({ active, onToggle }: { active: string[]; onToggle: (id:
 /* =================== SETTINGS =================== */
 export function Settings() {
   const [opts, setOpts] = useState<Record<string, boolean>>({ launch: true, hotkeys: true, hardware: false, autohide: true, savetel: true });
-  const flip = (k: string) => setOpts((o) => ({ ...o, [k]: !o[k] }));
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !('__TAURI_INTERNALS__' in window)) return;
+    invoke<boolean>('get_recording_enabled')
+      .then((enabled) => setOpts((o) => ({ ...o, savetel: enabled })))
+      .catch(() => undefined);
+  }, []);
+
+  const flip = (k: string) => {
+    setOpts((o) => {
+      const next = !o[k];
+      if (k === 'savetel' && typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window) {
+        invoke('set_recording_enabled', { enabled: next }).catch(() => undefined);
+      }
+      return { ...o, [k]: next };
+    });
+  };
   // Real connection state from the telemetry store (see App.tsx): a sim is only
   // "Linked" if it is the source actually streaming frames right now.
   const connected = useTelemetryStore((s) => s.connected);
@@ -357,7 +374,7 @@ export function Settings() {
     { k: 'hotkeys', t: 'Global hotkeys', d: 'Toggle overlay with F8, cycle layouts with F9.' },
     { k: 'autohide', t: 'Auto-hide in replays', d: 'Hide overlays during replay & spectator cam.' },
     { k: 'hardware', t: 'Stream Deck integration', d: 'Bind layout actions to Stream Deck buttons.' },
-    { k: 'savetel', t: 'Record telemetry', d: 'Save MoTeC-compatible logs for every session.' },
+    { k: 'savetel', t: 'Record telemetry', d: 'Automatically save completed laps locally for post-session analysis.' },
   ];
   return (
     <div className="scroll page-anim" style={{ maxWidth: 760 }}>

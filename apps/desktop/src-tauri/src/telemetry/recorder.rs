@@ -1,0 +1,504 @@
+//! Local post-session telemetry recorder and storage.
+//!
+//! Hooks into [`super::engine`] to capture completed laps for every supported
+//! sim (LMU, iRacing, ACC, and Mock) at ~250 distance-spaced samples per lap,
+//! flushing each session atomically as JSON under `<app_data_dir>/sessions/`.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use serde::{Deserialize, Serialize};
+
+use super::model::{Frame, Session, SessionType, Source};
+
+/// Minimum normalized lap distance delta between stored samples (~250 pts/lap).
+const SAMPLE_DIST_STEP: f64 = 0.004;
+/// Minimum samples required before a lap rollover is saved (filters pit/out-lap noise).
+const MIN_SAMPLES_PER_LAP: usize = 15;
+/// Maximum samples retained for a single lap (safety cap against corrupted telemetry).
+const MAX_SAMPLES_PER_LAP: usize = 1_000;
+/// Minimum plausible lap time in ms (5 seconds).
+const MIN_PLAUSIBLE_LAP_MS: f64 = 5_000.0;
+
+/// One downsampled telemetry point along a lap.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LapSample {
+    /// Normalised distance around the lap `0.0..=1.0`.
+    pub d: f32,
+    /// Elapsed seconds into the lap.
+    pub t: f32,
+    /// Speed in km/h.
+    pub spd: f32,
+    /// Engine RPM.
+    pub rpm: f32,
+    /// Selected gear (-1 = R, 0 = N, 1..n).
+    pub g: i8,
+    /// Throttle `0..1`.
+    pub thr: f32,
+    /// Brake `0..1`.
+    pub brk: f32,
+    /// Steering angle in degrees (negative = left, positive = right).
+    pub steer: f32,
+    /// Fuel remaining in litres.
+    pub fuel: f32,
+    /// Tyre temps °C `[FL, FR, RL, RR]`.
+    pub t_fl: f32,
+    pub t_fr: f32,
+    pub t_rl: f32,
+    pub t_rr: f32,
+    /// LMU Virtual Energy remaining % (when reported).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ve: Option<f32>,
+    /// LMU Battery SoC % (when reported).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub soc: Option<f32>,
+}
+
+/// One completed lap inside a recorded session.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecordedLap {
+    pub lap_number: u32,
+    pub lap_time_ms: f64,
+    pub valid: bool,
+    pub fuel_used_l: f64,
+    pub max_speed_kmh: f64,
+    pub samples: Vec<LapSample>,
+}
+
+/// Lightweight session metadata for listing sessions without loading samples.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecordedSessionSummary {
+    pub id: String,
+    pub source: Source,
+    pub track_name: String,
+    pub car_name: String,
+    pub session_type: SessionType,
+    pub started_at_ms: u64,
+    pub lap_count: usize,
+    pub best_lap_ms: Option<f64>,
+}
+
+/// Full persisted session with all recorded laps.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecordedSession {
+    pub id: String,
+    pub source: Source,
+    pub track_name: String,
+    pub car_name: String,
+    pub session_type: SessionType,
+    pub started_at_ms: u64,
+    pub track_temp_c: f64,
+    pub air_temp_c: f64,
+    pub laps: Vec<RecordedLap>,
+}
+
+impl RecordedSession {
+    pub fn summary(&self) -> RecordedSessionSummary {
+        let best_lap_ms = self
+            .laps
+            .iter()
+            .filter(|l| l.valid && l.lap_time_ms >= MIN_PLAUSIBLE_LAP_MS)
+            .map(|l| l.lap_time_ms)
+            .fold(None, |acc: Option<f64>, v| {
+                Some(acc.map_or(v, |b| b.min(v)))
+            })
+            .or_else(|| {
+                self.laps
+                    .iter()
+                    .filter(|l| l.lap_time_ms >= MIN_PLAUSIBLE_LAP_MS)
+                    .map(|l| l.lap_time_ms)
+                    .fold(None, |acc: Option<f64>, v| {
+                        Some(acc.map_or(v, |b| b.min(v)))
+                    })
+            });
+
+        RecordedSessionSummary {
+            id: self.id.clone(),
+            source: self.source,
+            track_name: self.track_name.clone(),
+            car_name: self.car_name.clone(),
+            session_type: self.session_type,
+            started_at_ms: self.started_at_ms,
+            lap_count: self.laps.len(),
+            best_lap_ms,
+        }
+    }
+}
+
+/// Live recorder owned by a running telemetry poll loop.
+pub struct SessionRecorder {
+    sessions_dir: PathBuf,
+    enabled: Arc<AtomicBool>,
+    session: Option<RecordedSession>,
+    active_lap: Option<u32>,
+    lap_start_fuel: Option<f64>,
+    lap_invalidated: bool,
+    lap_max_speed_kmh: f64,
+    last_sample_dist: f64,
+    samples: Vec<LapSample>,
+}
+
+impl SessionRecorder {
+    pub fn new(sessions_dir: PathBuf, enabled: Arc<AtomicBool>) -> Self {
+        Self {
+            sessions_dir,
+            enabled,
+            session: None,
+            active_lap: None,
+            lap_start_fuel: None,
+            lap_invalidated: false,
+            lap_max_speed_kmh: 0.0,
+            last_sample_dist: -1.0,
+            samples: Vec::new(),
+        }
+    }
+
+    /// Initialize (or reset) the active recording session from session metadata.
+    pub fn on_session(&mut self, meta: &Session) {
+        let now_ms = now_epoch_ms();
+        let slug = sanitize_slug(&meta.track_name);
+        let id = format!("{now_ms}_{slug}");
+        self.session = Some(RecordedSession {
+            id,
+            source: meta.source,
+            track_name: meta.track_name.clone(),
+            car_name: meta.car_name.clone(),
+            session_type: meta.session_type,
+            started_at_ms: now_ms,
+            track_temp_c: meta.track_temp_c,
+            air_temp_c: meta.air_temp_c,
+            laps: Vec::new(),
+        });
+        self.reset_lap_buffer(None);
+    }
+
+    /// Ingest a live telemetry frame; persists the session whenever a lap completes.
+    pub fn on_frame(&mut self, frame: &Frame) {
+        if !self.enabled.load(Ordering::Relaxed) {
+            return;
+        }
+        if self.session.is_none() {
+            // Synthesise a minimal session container if frames arrive before session metadata.
+            self.on_session(&Session {
+                source: frame.source,
+                track_name: "Unknown Track".to_string(),
+                car_name: "Unknown Car".to_string(),
+                session_type: SessionType::Unknown,
+                total_laps: None,
+                track_temp_c: 0.0,
+                air_temp_c: 0.0,
+            });
+        }
+
+        let lap_num = frame.lap.current;
+        match self.active_lap {
+            None => {
+                self.active_lap = Some(lap_num);
+                self.lap_start_fuel = Some(frame.fuel_liters);
+            }
+            Some(prev) if lap_num > prev => {
+                self.finalize_lap(prev, frame);
+                self.reset_lap_buffer(Some(lap_num));
+                self.lap_start_fuel = Some(frame.fuel_liters);
+            }
+            Some(prev) if lap_num < prev => {
+                // Session restarted; discard incomplete lap buffer.
+                self.reset_lap_buffer(Some(lap_num));
+                self.lap_start_fuel = Some(frame.fuel_liters);
+            }
+            _ => {}
+        }
+
+        if frame
+            .endurance
+            .as_ref()
+            .is_some_and(|e| e.lap_invalidated)
+        {
+            self.lap_invalidated = true;
+        }
+
+        let speed_kmh = frame.speed_ms * 3.6;
+        if speed_kmh > self.lap_max_speed_kmh {
+            self.lap_max_speed_kmh = speed_kmh;
+        }
+
+        let dist = frame.lap_dist_pct.clamp(0.0, 1.0);
+        let should_sample = self.samples.is_empty()
+            || (self.samples.len() < MAX_SAMPLES_PER_LAP
+                && (dist - self.last_sample_dist).abs() >= SAMPLE_DIST_STEP);
+
+        if should_sample {
+            self.last_sample_dist = dist;
+            let (ve, soc) = match frame.endurance.as_ref() {
+                Some(e) => (Some(e.virtual_energy_pct as f32), Some(e.soc_pct as f32)),
+                None => (None, None),
+            };
+            self.samples.push(LapSample {
+                d: dist as f32,
+                t: (frame.lap.current_ms / 1_000.0).max(0.0) as f32,
+                spd: speed_kmh as f32,
+                rpm: frame.rpm as f32,
+                g: frame.gear.clamp(i8::MIN as i32, i8::MAX as i32) as i8,
+                thr: frame.throttle.clamp(0.0, 1.0) as f32,
+                brk: frame.brake.clamp(0.0, 1.0) as f32,
+                steer: frame.steering_angle.to_degrees() as f32,
+                fuel: frame.fuel_liters as f32,
+                t_fl: frame.tyres.temp_c[0] as f32,
+                t_fr: frame.tyres.temp_c[1] as f32,
+                t_rl: frame.tyres.temp_c[2] as f32,
+                t_rr: frame.tyres.temp_c[3] as f32,
+                ve,
+                soc,
+            });
+        }
+    }
+
+    fn finalize_lap(&mut self, lap_number: u32, next_frame: &Frame) {
+        if self.samples.len() < MIN_SAMPLES_PER_LAP {
+            return;
+        }
+
+        let fallback_ms = self
+            .samples
+            .last()
+            .map(|s| s.t as f64 * 1_000.0)
+            .unwrap_or(0.0);
+        let lap_time_ms = match next_frame.lap.last_ms {
+            Some(ms) if ms >= MIN_PLAUSIBLE_LAP_MS => ms,
+            _ => fallback_ms,
+        };
+        if lap_time_ms < MIN_PLAUSIBLE_LAP_MS {
+            return;
+        }
+
+        let fuel_used_l = self
+            .lap_start_fuel
+            .map(|start| (start - next_frame.fuel_liters).max(0.0))
+            .unwrap_or(0.0);
+
+        let samples = std::mem::take(&mut self.samples);
+        let lap = RecordedLap {
+            lap_number,
+            lap_time_ms,
+            valid: !self.lap_invalidated,
+            fuel_used_l,
+            max_speed_kmh: self.lap_max_speed_kmh,
+            samples,
+        };
+
+        if let Some(session) = self.session.as_mut() {
+            session.laps.push(lap);
+            if let Err(err) = save_session(&self.sessions_dir, session) {
+                log::warn!("recorder: failed to save session {}: {err}", session.id);
+            }
+        }
+    }
+
+    fn reset_lap_buffer(&mut self, next_lap: Option<u32>) {
+        self.active_lap = next_lap;
+        self.lap_start_fuel = None;
+        self.lap_invalidated = false;
+        self.lap_max_speed_kmh = 0.0;
+        self.last_sample_dist = -1.0;
+        self.samples.clear();
+    }
+}
+
+// ----------------------------------------------------------------------
+// Persistence helpers (shared with Tauri commands)
+// ----------------------------------------------------------------------
+
+fn now_epoch_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+fn sanitize_slug(raw: &str) -> String {
+    let mut out = String::new();
+    for ch in raw.chars() {
+        if ch.is_ascii_alphanumeric() {
+            out.push(ch.to_ascii_lowercase());
+        } else if (ch == ' ' || ch == '-' || ch == '_') && !out.ends_with('-') && !out.is_empty() {
+            out.push('-');
+        }
+        if out.len() >= 28 {
+            break;
+        }
+    }
+    let trimmed = out.trim_matches('-');
+    if trimmed.is_empty() {
+        "session".to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+fn validate_session_id(id: &str) -> Result<(), String> {
+    if id.is_empty()
+        || id.len() > 128
+        || !id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    {
+        return Err(format!("invalid session id: {id:?}"));
+    }
+    Ok(())
+}
+
+fn session_path(dir: &Path, id: &str) -> Result<PathBuf, String> {
+    validate_session_id(id)?;
+    Ok(dir.join(format!("{id}.json")))
+}
+
+/// Atomically persist `session` to `<dir>/<id>.json`.
+pub fn save_session(dir: &Path, session: &RecordedSession) -> Result<(), String> {
+    fs::create_dir_all(dir).map_err(|e| format!("failed to create sessions dir: {e}"))?;
+    let target = session_path(dir, &session.id)?;
+    let tmp = dir.join(format!("{}.json.tmp", session.id));
+    let bytes = serde_json::to_vec(session)
+        .map_err(|e| format!("failed to serialise session: {e}"))?;
+    fs::write(&tmp, bytes).map_err(|e| format!("failed to write temp session: {e}"))?;
+    fs::rename(&tmp, &target).map_err(|e| format!("failed to rename session file: {e}"))?;
+    Ok(())
+}
+
+/// List all saved sessions in `dir`, newest first.
+pub fn list_sessions(dir: &Path) -> Result<Vec<RecordedSessionSummary>, String> {
+    if !dir.exists() {
+        return Ok(Vec::new());
+    }
+    let mut summaries = Vec::new();
+    let entries = fs::read_dir(dir).map_err(|e| format!("failed to read sessions dir: {e}"))?;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|e| e.to_str()) != Some("json") {
+            continue;
+        }
+        if let Ok(raw) = fs::read(&path) {
+            if let Ok(session) = serde_json::from_slice::<RecordedSession>(&raw) {
+                if !session.laps.is_empty() {
+                    summaries.push(session.summary());
+                }
+            }
+        }
+    }
+    summaries.sort_by(|a, b| b.started_at_ms.cmp(&a.started_at_ms));
+    Ok(summaries)
+}
+
+/// Load a full recorded session by `id`.
+pub fn load_session(dir: &Path, id: &str) -> Result<RecordedSession, String> {
+    let path = session_path(dir, id)?;
+    let raw = fs::read(&path).map_err(|e| format!("failed to read session {id}: {e}"))?;
+    serde_json::from_slice(&raw).map_err(|e| format!("failed to parse session {id}: {e}"))
+}
+
+/// Delete a recorded session by `id`.
+pub fn delete_session(dir: &Path, id: &str) -> Result<(), String> {
+    let path = session_path(dir, id)?;
+    if path.exists() {
+        fs::remove_file(&path).map_err(|e| format!("failed to delete session {id}: {e}"))?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::telemetry::model::{Endurance, HybridMotorState, Lap, Tyres};
+
+    fn sample_frame(lap: u32, dist: f64, elapsed_ms: f64, fuel: f64, last_ms: Option<f64>) -> Frame {
+        Frame {
+            source: Source::Lmu,
+            timestamp: elapsed_ms,
+            speed_ms: 65.0 + (dist * std::f64::consts::TAU).sin() * 20.0,
+            rpm: 7_200.0,
+            gear: 4,
+            throttle: 0.85,
+            brake: 0.0,
+            clutch: 0.0,
+            steering_angle: 0.15,
+            fuel_liters: fuel,
+            fuel_per_lap_l: 3.2,
+            lap_dist_pct: dist,
+            lap: Lap {
+                current: lap,
+                last_ms,
+                best_ms: last_ms,
+                current_ms: elapsed_ms,
+                delta_ms: Some(-120.0),
+            },
+            position: 2,
+            tyres: Tyres {
+                temp_c: [88.0, 90.0, 92.0, 91.0],
+                pressure_kpa: [185.0; 4],
+                wear_pct: Some([95.0; 4]),
+            },
+            endurance: Some(Endurance {
+                virtual_energy_pct: 78.0,
+                soc_pct: 60.0,
+                regen_kw: 0.0,
+                motor_state: HybridMotorState::Propulsion,
+                brake_bias_pct: 56.0,
+                ..Default::default()
+            }),
+        }
+    }
+
+    #[test]
+    fn records_completed_lap_and_persists_roundtrip() {
+        let dir = std::env::temp_dir().join(format!("pitwall_rec_test_{}", now_epoch_ms()));
+        let enabled = Arc::new(AtomicBool::new(true));
+        let mut rec = SessionRecorder::new(dir.clone(), enabled);
+
+        rec.on_session(&Session {
+            source: Source::Lmu,
+            track_name: "Circuit de la Sarthe".to_string(),
+            car_name: "Ferrari 499P".to_string(),
+            session_type: SessionType::Race,
+            total_laps: None,
+            track_temp_c: 32.0,
+            air_temp_c: 23.0,
+        });
+
+        // Simulate lap 1 across 40 distance steps (~120s lap, burning 3.4 L).
+        for step in 0..40 {
+            let d = step as f64 / 40.0;
+            let f = sample_frame(1, d, d * 120_000.0, 70.0 - d * 3.4, None);
+            rec.on_frame(&f);
+        }
+        // Roll over to lap 2 with official last_ms.
+        rec.on_frame(&sample_frame(2, 0.005, 500.0, 66.6, Some(119_850.0)));
+
+        let list = list_sessions(&dir).expect("list sessions");
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].track_name, "Circuit de la Sarthe");
+        assert_eq!(list[0].lap_count, 1);
+        assert_eq!(list[0].best_lap_ms, Some(119_850.0));
+
+        let loaded = load_session(&dir, &list[0].id).expect("load session");
+        assert_eq!(loaded.laps.len(), 1);
+        let lap = &loaded.laps[0];
+        assert_eq!(lap.lap_number, 1);
+        assert!(lap.valid);
+        assert!((lap.fuel_used_l - 3.4).abs() < 1e-3);
+        assert!(lap.samples.len() >= 30);
+        assert_eq!(lap.samples[0].ve, Some(78.0));
+
+        // Path traversal is rejected.
+        assert!(load_session(&dir, "../etc/passwd").is_err());
+
+        delete_session(&dir, &list[0].id).expect("delete session");
+        assert!(list_sessions(&dir).unwrap().is_empty());
+        let _ = fs::remove_dir_all(&dir);
+    }
+}

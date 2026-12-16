@@ -13,6 +13,8 @@
 //! input — so a 60 Hz event stream starves clicks on Windows (WebView2). A
 //! `Channel` has a dedicated transport and stays responsive under load.
 
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
 
@@ -23,6 +25,7 @@ use tauri::{AppHandle, Manager, Runtime, State};
 use tokio::sync::Mutex;
 
 use super::model::{Frame, Session, Source};
+use super::recorder::{self, RecordedSession, RecordedSessionSummary, SessionRecorder};
 use super::{mock::MockSource, sims, TelemetrySource};
 
 /// Target poll rate.
@@ -40,13 +43,27 @@ pub enum StreamMsg {
 }
 
 /// Shared engine state, managed by Tauri (`app.manage(...)`).
-#[derive(Default)]
 pub struct TelemetryEngine {
     /// Poll-task lifecycle (async-locked; held briefly across spawns/aborts).
     inner: Mutex<EngineInner>,
     /// Live subscribers, shared with the running poll task. A plain (sync)
     /// mutex: every lock is a quick fan-out with no `.await` held across it.
     fanout: Arc<StdMutex<Fanout>>,
+    /// Local folder where completed sessions are persisted as JSON.
+    sessions_dir: PathBuf,
+    /// Whether the background session recorder is enabled.
+    recording_enabled: Arc<AtomicBool>,
+}
+
+impl TelemetryEngine {
+    pub fn new(sessions_dir: PathBuf) -> Self {
+        Self {
+            inner: Mutex::new(EngineInner::default()),
+            fanout: Arc::new(StdMutex::new(Fanout::default())),
+            sessions_dir,
+            recording_enabled: Arc::new(AtomicBool::new(true)),
+        }
+    }
 }
 
 #[derive(Default)]
@@ -117,8 +134,12 @@ impl TelemetryEngine {
         inner.active = Some(source);
 
         let _ = app; // reserved for future per-window routing
-        let task =
-            tauri::async_runtime::spawn(run_loop(source, Arc::clone(&self.fanout)));
+        let task = tauri::async_runtime::spawn(run_loop(
+            source,
+            Arc::clone(&self.fanout),
+            self.sessions_dir.clone(),
+            Arc::clone(&self.recording_enabled),
+        ));
         inner.task = Some(task);
         Ok(())
     }
@@ -148,7 +169,12 @@ impl TelemetryEngine {
 
 /// Connect to a source, push the session, then stream frames at ~60 Hz until
 /// the task is aborted or the source ends.
-async fn run_loop(source: Source, fanout: Arc<StdMutex<Fanout>>) {
+async fn run_loop(
+    source: Source,
+    fanout: Arc<StdMutex<Fanout>>,
+    sessions_dir: PathBuf,
+    recording_enabled: Arc<AtomicBool>,
+) {
     let mut src: Box<dyn TelemetrySource> = match connect(source).await {
         Ok(src) => src,
         Err(err) => {
@@ -157,8 +183,11 @@ async fn run_loop(source: Source, fanout: Arc<StdMutex<Fanout>>) {
         }
     };
 
+    let mut recorder = SessionRecorder::new(sessions_dir, recording_enabled);
+
     // Push the session once up front, remembering it for late subscribers.
     if let Some(session) = src.session().await {
+        recorder.on_session(&session);
         let mut fan = fanout.lock().unwrap();
         fan.last_session = Some(session.clone());
         fan.broadcast(&StreamMsg::Session(session));
@@ -170,7 +199,10 @@ async fn run_loop(source: Source, fanout: Arc<StdMutex<Fanout>>) {
     loop {
         ticker.tick().await;
         match src.next_frame().await {
-            Ok(frame) => fanout.lock().unwrap().broadcast(&StreamMsg::Frame(frame)),
+            Ok(frame) => {
+                recorder.on_frame(&frame);
+                fanout.lock().unwrap().broadcast(&StreamMsg::Frame(frame));
+            }
             Err(err) => {
                 log::info!("telemetry: stream stopped ({source:?}): {err}");
                 break;
@@ -234,7 +266,56 @@ pub async fn stop_telemetry(
     Ok(())
 }
 
+/// List locally recorded sessions, newest first.
+#[tauri::command]
+pub async fn list_sessions(
+    engine: State<'_, Arc<TelemetryEngine>>,
+) -> Result<Vec<RecordedSessionSummary>, String> {
+    recorder::list_sessions(&engine.sessions_dir)
+}
+
+/// Load a full recorded session (including all lap samples) by `id`.
+#[tauri::command]
+pub async fn load_session(
+    engine: State<'_, Arc<TelemetryEngine>>,
+    id: String,
+) -> Result<RecordedSession, String> {
+    recorder::load_session(&engine.sessions_dir, &id)
+}
+
+/// Delete a locally recorded session by `id`.
+#[tauri::command]
+pub async fn delete_session(
+    engine: State<'_, Arc<TelemetryEngine>>,
+    id: String,
+) -> Result<(), String> {
+    recorder::delete_session(&engine.sessions_dir, &id)
+}
+
+/// Read whether automatic lap recording is enabled.
+#[tauri::command]
+pub async fn get_recording_enabled(
+    engine: State<'_, Arc<TelemetryEngine>>,
+) -> Result<bool, String> {
+    Ok(engine.recording_enabled.load(Ordering::Relaxed))
+}
+
+/// Toggle automatic lap recording on or off.
+#[tauri::command]
+pub async fn set_recording_enabled(
+    engine: State<'_, Arc<TelemetryEngine>>,
+    enabled: bool,
+) -> Result<(), String> {
+    engine.recording_enabled.store(enabled, Ordering::Relaxed);
+    Ok(())
+}
+
 /// Install the engine into the app's managed state. Call from `setup`.
 pub fn register<R: Runtime>(app: &AppHandle<R>) {
-    app.manage(Arc::new(TelemetryEngine::default()));
+    let sessions_dir = app
+        .path()
+        .app_data_dir()
+        .map(|d| d.join("sessions"))
+        .unwrap_or_else(|_| std::env::temp_dir().join("pitwall-sessions"));
+    app.manage(Arc::new(TelemetryEngine::new(sessions_dir)));
 }

@@ -8,11 +8,12 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen, emit } from '@tauri-apps/api/event';
 import { Icon, WIDGET_CATALOG, type IconName } from '@pitwall/ui';
 import { Dashboard, Library, Settings, SIMS } from './screens';
+import { Analysis } from './analysis';
 import { LayoutEditor, Profiles, LiveOverlay, DEFAULT_LAYOUT, type Layout } from './editor';
 import { useTelemetryStore } from '../store/telemetry';
 import { loadOverlayPrefs, saveOverlayPrefs } from '../store/overlayPrefs';
 
-type ScreenId = 'dashboard' | 'library' | 'editor' | 'profiles' | 'settings';
+type ScreenId = 'dashboard' | 'analysis' | 'library' | 'editor' | 'profiles' | 'settings';
 
 /** Are we running inside the Tauri webview (vs a plain browser)? */
 const isTauri = () =>
@@ -28,6 +29,7 @@ const SOURCE_LABEL: Record<string, string> = {
 
 const NAV: { id: ScreenId; label: string; icon: IconName; badge?: string }[] = [
   { id: 'dashboard', label: 'Dashboard', icon: 'dash' },
+  { id: 'analysis', label: 'Analysis', icon: 'inputs' },
   { id: 'library', label: 'Widget Library', icon: 'grid', badge: String(WIDGET_CATALOG.length) },
   { id: 'editor', label: 'Layout Editor', icon: 'layout' },
   { id: 'profiles', label: 'Profiles', icon: 'profile' },
@@ -151,6 +153,7 @@ export function App() {
 
   const titles: Record<ScreenId, [string, string]> = {
     dashboard: ['Dashboard', connected ? `Reading ${sim.name}` : `${sim.name} · waiting`],
+    analysis: ['Session Analysis', 'Compare recorded laps by track distance & telemetry traces'],
     library: ['Widget Library', 'Drop telemetry widgets onto your overlay'],
     editor: ['Layout Editor', 'Position widgets exactly where you want them'],
     profiles: ['Profiles', 'Per-car & per-track overlay setups'],
@@ -300,6 +303,7 @@ export function App() {
           </div>
 
           {screen === 'dashboard' && <Dashboard sim={sim} active={active} onGoLive={goLive} onEditor={() => setScreen('editor')} />}
+          {screen === 'analysis' && <Analysis />}
           {screen === 'library' && <Library active={active} onToggle={toggle} onEditor={() => setScreen('editor')} />}
           {screen === 'editor' && <LayoutEditor layout={layout} setLayout={setLayout} active={active} onToggle={toggle} onGoLive={goLive} />}
           {screen === 'profiles' && (
