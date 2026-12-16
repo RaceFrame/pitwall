@@ -15,6 +15,7 @@ import {
   type RecordedSessionSummary,
 } from './analysisUtils';
 import { SyncChart } from './SyncChart';
+import { GhostReplayView } from './GhostReplayView';
 import {
   CMP_COLOR,
   REF_COLOR,
@@ -94,6 +95,7 @@ export function SessionAnalysisView({
     return best === 0 && session.laps.length > 1 ? 1 : 0;
   });
   const [hoverDist, setHoverDist] = useState<number | null>(null);
+  const [viewMode, setViewMode] = useState<'charts' | 'replay'>('charts');
 
   // Re-initialize Ref (A) and Compare (B) laps whenever a different session is loaded.
   useEffect(() => {
@@ -501,10 +503,59 @@ export function SessionAnalysisView({
               {headerActions && (
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>{headerActions}</div>
               )}
+
+              {/* View switcher: Synchronized Telemetry Charts vs Top-Down 2D Ghost Replay */}
+              <div
+                style={{
+                  display: 'inline-flex',
+                  background: 'var(--bg-3)',
+                  border: '1px solid var(--line)',
+                  borderRadius: 8,
+                  padding: 3,
+                  gap: 2,
+                }}
+              >
+                <button
+                  onClick={() => setViewMode('charts')}
+                  style={{
+                    padding: '4px 10px',
+                    borderRadius: 6,
+                    fontSize: 11.5,
+                    fontWeight: 700,
+                    background: viewMode === 'charts' ? 'var(--accent)' : 'transparent',
+                    color: viewMode === 'charts' ? '#04141a' : 'var(--tx-1)',
+                  }}
+                >
+                  Charts
+                </button>
+                <button
+                  onClick={() => setViewMode('replay')}
+                  style={{
+                    padding: '4px 10px',
+                    borderRadius: 6,
+                    fontSize: 11.5,
+                    fontWeight: 700,
+                    background: viewMode === 'replay' ? '#2ee6a0' : 'transparent',
+                    color: viewMode === 'replay' ? '#04141a' : 'var(--tx-1)',
+                  }}
+                >
+                  2D Replay
+                </button>
+              </div>
             </div>
           </div>
 
-          {/* Live crosshair readout bar */}
+          {viewMode === 'replay' && refLap ? (
+            <GhostReplayView
+              refLap={refLap}
+              cmpLap={cmpLap}
+              comparing={comparing}
+              refSamples={refSamples}
+              cmpSamples={cmpSamples}
+            />
+          ) : (
+            <>
+              {/* Live crosshair readout bar */}
           <div
             className="card mono"
             style={{
@@ -859,6 +910,8 @@ export function SessionAnalysisView({
                 }}
               </SyncChart>
             </div>
+          )}
+            </>
           )}
         </div>
       </div>
