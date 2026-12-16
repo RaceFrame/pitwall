@@ -1,9 +1,10 @@
 # PITWALL
 
-**Your pit wall, on your screen.** Free telemetry overlays for **iRacing** and
-**Assetto Corsa Competizione** — transparent, always-on-top, click-through HUD widgets
-that float over the running sim: pedal traces, tyre temps, fuel strategy, lap delta,
-track map and relative.
+**Your pit wall, on your screen.** Free telemetry overlays for **iRacing**,
+**Assetto Corsa Competizione**, and **Le Mans Ultimate** — transparent, always-on-top,
+click-through HUD widgets that float over the running sim: pedal traces, tyre temps &
+wear, fuel strategy, virtual energy & hybrid, electronics (TC/ABS/bias), lap delta, and
+relative.
 
 [![Latest release](https://img.shields.io/github/v/release/RaceFrame/pitwall?color=00e5ff&label=download)](https://github.com/RaceFrame/pitwall/releases/latest)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-0c0e13)
@@ -111,14 +112,15 @@ GitHub release — including a stable-named `PITWALL-setup.exe` alias so the
 
 - [`docs/architecture.md`](docs/architecture.md) — data flow, the telemetry contract, the
   overlay window strategy, and the roadmap.
+- [`docs/releasing.md`](docs/releasing.md) — signed auto-updates, SHA-256 checksums, build
+  provenance, and Windows SmartScreen code signing.
 - [`CLAUDE.md`](CLAUDE.md) — quick reference for AI-assisted development sessions.
 
 ## License
 
-No license yet — the source is public so you can read and audit it, but all rights are
-reserved for now. If you'd like to use the code beyond that, open an issue.
+MIT — see [`LICENSE`](LICENSE).
 
 ---
 
-_PITWALL is a community project, not affiliated with iRacing.com Motorsport Simulations
-or Kunos Simulazioni._
+_PITWALL is a community project, not affiliated with iRacing.com Motorsport Simulations,
+Kunos Simulazioni, or Studio 397._
