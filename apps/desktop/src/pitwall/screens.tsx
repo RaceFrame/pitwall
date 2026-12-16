@@ -15,6 +15,7 @@ import {
 } from '@pitwall/ui';
 import type { SessionType, SimSource } from '@pitwall/telemetry';
 import { useTelemetryStore } from '../store/telemetry';
+import { PreRaceCard } from './PreRaceCard';
 
 export interface Sim {
   /** Telemetry source id — must be a real {@link SimSource} the engine streams. */
@@ -258,6 +259,9 @@ export function Dashboard({ sim, active, onGoLive, onEditor }: { sim: Sim; activ
           </div>
         </div>
       </div>
+
+      {/* pre-race fuel & LMU stint strategy */}
+      <PreRaceCard />
     </div>
   );
 }

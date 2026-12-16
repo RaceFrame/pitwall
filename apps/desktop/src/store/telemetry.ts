@@ -41,6 +41,8 @@ export interface TelemetryState {
   session: SessionFrame | null;
   /** Whether at least one real frame has been received. */
   connected: boolean;
+  /** Local wall-clock timestamp (`Date.now()`) of the latest received frame. */
+  lastFrameAt: number;
   /** Switch the active source. Resets `connected`/`session` so the UI reflects
    * the new source honestly until its first frame actually arrives. */
   setSource: (source: SimSource) => void;
@@ -57,11 +59,12 @@ export const useTelemetryStore = create<TelemetryState>((set) => ({
   frame: emptyFrame(initialSource),
   session: null,
   connected: false,
+  lastFrameAt: 0,
   setSource: (source) => {
     if (typeof localStorage !== 'undefined') localStorage.setItem(SOURCE_KEY, source);
-    set({ source, connected: false, session: null, frame: emptyFrame(source) });
+    set({ source, connected: false, lastFrameAt: 0, session: null, frame: emptyFrame(source) });
   },
-  setFrame: (frame) => set({ frame, connected: true }),
+  setFrame: (frame) => set({ frame, connected: true, lastFrameAt: Date.now() }),
   setSession: (session) => set({ session }),
 }));
 

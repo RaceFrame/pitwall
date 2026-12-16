@@ -7,12 +7,28 @@
  * track backdrop), so the game shows through. The window itself is borderless,
  * always-on-top and click-through (configured in Rust); F8 toggles its
  * visibility.
+ *
+ * When the overlay is armed while the driver is still in the sim's menu/garage
+ * (no live telemetry frames arriving for >2.5s), a compact **Pre-Race Briefing**
+ * HUD floats cleanly near the top of the screen confirming that PITWALL is
+ * armed and displaying the recommended starting fuel load. The instant live
+ * frames begin flowing on track, the briefing vanishes and the race widgets
+ * take over.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useTelemetryStore } from '../store/telemetry';
 import { OverlayScene, DEFAULT_LAYOUT, type Layout } from './editor';
+import {
+  calculateFuelStrategy,
+  loadFuelConfig,
+  type FuelStrategyConfig,
+  type FuelStrategyResult,
+} from './fuelStrategy';
 
 /** Design reference width the layout percentages were authored against. */
 const REF_W = 1920;
+/** Frames older than this mean the driver is in the sim menu/garage. */
+const STALE_FRAME_MS = 2_500;
 
 /** Parse `layout` / `active` from the overlay window's URL query. */
 function readParams(): { layout: Layout; active: string[] } {
@@ -35,24 +51,45 @@ function readParams(): { layout: Layout; active: string[] } {
 
 export function OverlayWindow() {
   const [{ layout, active }, setParams] = useState(readParams);
+  const [preRace, setPreRace] = useState<{ cfg: FuelStrategyConfig; result: FuelStrategyResult }>(() => {
+    const cfg = loadFuelConfig();
+    return { cfg, result: calculateFuelStrategy(cfg) };
+  });
   const ref = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(1);
 
-  // Pick up live layout/active edits pushed by the control window while armed,
-  // so changes apply without closing and reopening the overlay.
+  const connected = useTelemetryStore((s) => s.connected);
+  const lastFrameAt = useTelemetryStore((s) => s.lastFrameAt);
+  const source = useTelemetryStore((s) => s.source);
+  const [now, setNow] = useState(() => Date.now());
+
+  // Tick once per second so we detect when the driver returns to the garage.
   useEffect(() => {
-    let un: (() => void) | undefined;
+    const id = window.setInterval(() => setNow(Date.now()), 1_000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const isDriving = connected && lastFrameAt > 0 && now - lastFrameAt < STALE_FRAME_MS;
+
+  // Pick up live layout/active & pre-race fuel edits pushed by the control window.
+  useEffect(() => {
+    let unLayout: (() => void) | undefined;
+    let unPreRace: (() => void) | undefined;
     import('@tauri-apps/api/event')
-      .then(({ listen }) =>
-        listen<{ layout: Layout; active: string[] }>('overlay:layout', (e) =>
+      .then(async ({ listen }) => {
+        unLayout = await listen<{ layout: Layout; active: string[] }>('overlay:layout', (e) =>
           setParams(e.payload),
-        ),
-      )
-      .then((u) => {
-        un = u;
+        );
+        unPreRace = await listen<{ cfg: FuelStrategyConfig; result: FuelStrategyResult }>(
+          'overlay:prerace',
+          (e) => setPreRace(e.payload),
+        );
       })
       .catch(() => undefined);
-    return () => un?.();
+    return () => {
+      unLayout?.();
+      unPreRace?.();
+    };
   }, []);
 
   // The page background must be transparent (the shared theme paints it dark).
@@ -77,12 +114,79 @@ export function OverlayWindow() {
     return () => window.removeEventListener('resize', measure);
   }, []);
 
+  const raceLabel = useMemo(() => {
+    const { cfg } = preRace;
+    if (cfg.mode === 'laps') return `${cfg.raceLaps} laps`;
+    return cfg.raceMinutes >= 120
+      ? `${(cfg.raceMinutes / 60).toFixed(cfg.raceMinutes % 60 === 0 ? 0 : 1)}h race`
+      : `${cfg.raceMinutes}m race`;
+  }, [preRace]);
+
   return (
     <div
       ref={ref}
       style={{ position: 'fixed', inset: 0, background: 'transparent', overflow: 'hidden' }}
     >
-      <OverlayScene layout={layout} active={active} scale={scale} editable={false} />
+      {isDriving ? (
+        <OverlayScene layout={layout} active={active} scale={scale} editable={false} />
+      ) : (
+        <div
+          style={{
+            position: 'absolute',
+            top: 22,
+            left: '50%',
+            transform: `translateX(-50%) scale(${Math.max(0.75, scale)})`,
+            transformOrigin: 'top center',
+            background: 'rgba(8, 11, 16, 0.88)',
+            border: '1px solid rgba(0, 229, 255, 0.35)',
+            borderRadius: 14,
+            padding: '12px 18px',
+            boxShadow: '0 14px 38px rgba(0, 0, 0, 0.55)',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 18,
+            whiteSpace: 'nowrap',
+            pointerEvents: 'none',
+          }}
+        >
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <span className="dot live" />
+              <span style={{ fontSize: 11, fontWeight: 800, letterSpacing: '0.15em', color: 'var(--accent)' }}>
+                PITWALL READY
+              </span>
+              <span className="mono" style={{ fontSize: 10.5, color: 'var(--tx-2)' }}>
+                {source.toUpperCase()} · WAITING FOR TRACK · F8 HIDE
+              </span>
+            </div>
+            <div style={{ fontSize: 12, color: 'var(--tx-1)', marginTop: 4 }}>
+              {preRace.cfg.baselineLabel} · {raceLabel} (~{preRace.result.estimatedLaps} laps) ·{' '}
+              <span className="mono">{preRace.cfg.fuelPerLapL.toFixed(2)} L/lap</span>
+              {preRace.result.limitingFactor === 'virtualEnergy' && (
+                <span className="mono" style={{ color: '#f5b700', marginLeft: 8 }}>
+                  VE limit: {preRace.result.stintLapsByVe} laps/stint
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div
+            style={{
+              borderLeft: '1px solid rgba(255,255,255,0.12)',
+              paddingLeft: 16,
+              textAlign: 'right',
+            }}
+          >
+            <div style={{ fontSize: 9.5, fontWeight: 700, letterSpacing: '0.14em', color: 'var(--tx-2)' }}>
+              LOAD FUEL
+            </div>
+            <div className="mono" style={{ fontSize: 24, fontWeight: 800, color: 'var(--tx-0)', lineHeight: 1.05 }}>
+              {preRace.result.startingFuelL.toFixed(1)}
+              <span style={{ fontSize: 12, color: 'var(--accent)', marginLeft: 3 }}>L</span>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

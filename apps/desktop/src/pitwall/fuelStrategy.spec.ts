@@ -1,0 +1,55 @@
+import {
+  calculateFuelStrategy,
+  DEFAULT_FUEL_CONFIG,
+  deriveBaselineFromSession,
+} from './fuelStrategy';
+import { generateDemoSession } from './analysisUtils';
+
+describe('fuelStrategy', () => {
+  it('computes sprint race fuel with zero pit stops', () => {
+    // Interlagos LMH example: 97.7s lap, 1.8 L/lap, 40-min race
+    const res = calculateFuelStrategy({
+      ...DEFAULT_FUEL_CONFIG,
+      mode: 'timed',
+      raceMinutes: 40,
+      lapTimeSec: 97.7,
+      fuelPerLapL: 1.8,
+      vePerLapPct: 0,
+      tankCapacityL: 90,
+      marginLaps: 1.5,
+    });
+    expect(res.estimatedLaps).toBe(25); // ceil(2400 / 97.7) = 25
+    expect(res.pitStops).toBe(0);
+    expect(res.startingFuelL).toBeCloseTo(26.5 * 1.8, 2);
+    expect(res.limitingFactor).toBe('none');
+  });
+
+  it('caps starting fuel to a single LMU Virtual Energy stint when VE limits before tank', () => {
+    // 60-min race at Le Mans: 205s/lap (18 laps), 4.1 L/lap, 8% VE/lap → 12 laps/stint by VE
+    const res = calculateFuelStrategy({
+      ...DEFAULT_FUEL_CONFIG,
+      mode: 'timed',
+      raceMinutes: 60,
+      lapTimeSec: 205,
+      fuelPerLapL: 4.1,
+      vePerLapPct: 8.0,
+      tankCapacityL: 90, // 21 laps by fuel, but VE limits to 12 laps!
+      marginLaps: 1,
+    });
+    expect(res.stintLapsByVe).toBe(12);
+    expect(res.effectiveStintLaps).toBe(12);
+    expect(res.pitStops).toBe(1);
+    expect(res.limitingFactor).toBe('virtualEnergy');
+    // Only loads ~12.5 laps of fuel instead of full 90L tank
+    expect(res.startingFuelL).toBeCloseTo(12.5 * 4.1, 2);
+  });
+
+  it('derives realistic lap time, fuel/lap and VE/lap from a recorded session', () => {
+    const demo = generateDemoSession();
+    const base = deriveBaselineFromSession(demo);
+    expect(base).not.toBeNull();
+    expect(base!.fuelPerLapL).toBeCloseTo(4.1, 1);
+    expect(base!.vePerLapPct).toBeGreaterThan(5);
+    expect(base!.lapTimeSec).toBeGreaterThan(100);
+  });
+});
