@@ -36,9 +36,9 @@ function LIcon({ name, size = 16 }: { name: string; size?: number }) {
   );
 }
 
-/* Stable alias uploaded by the release workflow — always serves the newest
-   published release, so this URL never needs updating. */
-const DOWNLOAD_URL = 'https://github.com/RaceFrame/pitwall/releases/latest/download/PITWALL-setup.exe';
+/* Link visitors to GitHub Releases while Windows code signing (SignPath
+   Foundation) is pending, so nobody hits an unexpected SmartScreen prompt
+   without seeing the open-source context & SHA-256 checksums first. */
 const REPO_URL = 'https://github.com/RaceFrame/pitwall';
 const RELEASES_URL = `${REPO_URL}/releases/latest`;
 
@@ -371,9 +371,9 @@ export function Landing() {
             <LIcon name="github" />
             GitHub
           </a>
-          <a className="btn primary" href={DOWNLOAD_URL}>
+          <a className="btn primary" href={RELEASES_URL} target="_blank" rel="noreferrer">
             <LIcon name="download" />
-            Download
+            Early Access
           </a>
         </div>
       </nav>
@@ -395,9 +395,9 @@ export function Landing() {
             LMU virtual energy &amp; hybrid, electronics, fuel strategy and lap delta.
           </p>
           <div className="lp-hero-cta">
-            <a className="btn primary lg" href={DOWNLOAD_URL}>
+            <a className="btn primary lg" href={RELEASES_URL} target="_blank" rel="noreferrer">
               <LIcon name="download" />
-              Download for Windows
+              Download on GitHub Releases
             </a>
             <a className="btn lg" href={REPO_URL} target="_blank" rel="noreferrer">
               <LIcon name="github" />
@@ -405,16 +405,8 @@ export function Landing() {
             </a>
           </div>
           <div className="lp-meta">
-            Windows 10/11 · per-user install (no admin) ·{' '}
-            <span className="k">F8</span> toggles overlay ·{' '}
-            <a
-              href={RELEASES_URL}
-              target="_blank"
-              rel="noreferrer"
-              style={{ color: 'var(--accent)', textDecoration: 'none' }}
-            >
-              releases &amp; SHA-256
-            </a>
+            Early Access · Windows code signing pending (SignPath Foundation) ·{' '}
+            <span className="k">F8</span> toggles overlay · verify SHA-256 &amp; source on GitHub
           </div>
         </div>
 
@@ -609,15 +601,16 @@ export function Landing() {
             Lights out in <b>one download.</b>
           </h2>
           <div className="lp-hero-cta">
-            <a className="btn primary lg" href={DOWNLOAD_URL}>
+            <a className="btn primary lg" href={RELEASES_URL} target="_blank" rel="noreferrer">
               <LIcon name="download" />
-              Download PITWALL for Windows
+              Get Early Access on GitHub
             </a>
-            <a className="btn lg" href={RELEASES_URL} target="_blank" rel="noreferrer">
-              Release notes &amp; checksums
+            <a className="btn lg" href={REPO_URL} target="_blank" rel="noreferrer">
+              <LIcon name="github" />
+              Browse source code
             </a>
           </div>
-          <div className="lp-meta">Windows 10/11 · MIT · no admin prompt · no account required</div>
+          <div className="lp-meta">Windows 10/11 · MIT · code signing in review (SignPath Foundation) · SHA-256 included</div>
         </div>
       </section>
 
