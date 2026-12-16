@@ -4,13 +4,13 @@
    <TelemetryProvider> mounted they run on the built-in
    simulator, so the page doubles as a live demo.
    ============================================================ */
-import type { ReactNode } from 'react';
-import { DeltaWidget, FuelWidget, Icon, InputsWidget, WIDGET_CATALOG } from '@pitwall/ui';
+import { useMemo, useState, type MouseEvent, type ReactNode } from 'react';
+import { DeltaWidget, EnergyWidget, Icon, InputsWidget, WIDGET_CATALOG } from '@pitwall/ui';
 
 /* Icons the shared set doesn't have (it's a cockpit set, not a marketing set). */
 const EXTRA_ICONS: Record<string, { d: string; fill?: boolean }> = {
   download: { d: 'M12 3v12m0 0l-5-5m5 5l5-5M4 21h16' },
-  bolt: { d: 'M13 2L4 14h6l-1 8 9-12h-6l1-8z' },
+  shield: { d: 'M12 2l7 3v6c0 5-3.4 9.4-7 11-3.6-1.6-7-6-7-11V5l7-3zm-2.5 10.5l2 2 4-4.5' },
   github: {
     fill: true,
     d: 'M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12',
@@ -43,73 +43,311 @@ const REPO_URL = 'https://github.com/RaceFrame/pitwall';
 const RELEASES_URL = `${REPO_URL}/releases/latest`;
 
 const TICKER = [
-  'THR 087%', 'BRK 000%', 'GEAR 4', 'SPD 212 KPH', 'DELTA -0.214',
-  'FUEL 42.7 L', 'LAP 12/24', 'TYRE FL 84°C', 'S2 +0.06', 'P3 → P2',
-  'F8 OVERLAY ON', 'LMU CONNECTED', 'IRACING CONNECTED', '60 FPS', 'ACC CONNECTED',
+  'VE 78.4%', 'SOC 64% · REGEN 145 KW', 'THR 087%', 'BRK 000%', 'GEAR 5',
+  'SPD 312 KPH', 'DELTA -0.214', 'FUEL 42.7 L', 'TYRE FL 88°C · 94%',
+  'TC 4 · ABS 5 · BB 56.0%', 'F8 OVERLAY ON', 'LMU NATIVE SHM', 'IRACING SDK', 'ACC SHM',
+];
+
+const SUPPORTED_SIMS = [
+  {
+    short: 'LMU',
+    name: 'Le Mans Ultimate',
+    tag: 'NEW IN v1.1',
+    color: '#f5b700',
+    bg: 'rgba(245,183,0,0.16)',
+    note: (
+      <>
+        Reads native <code>LMU_Data</code> shared memory — Virtual Energy, Hybrid SoC/Regen,
+        TC/ABS &amp; tyre wear. Zero third-party DLL plugins required.
+      </>
+    ),
+  },
+  {
+    short: 'iR',
+    name: 'iRacing',
+    color: '#1f74d6',
+    bg: 'rgba(31,116,214,0.16)',
+    note: (
+      <>
+        Native iRacing SDK reader with automatic reconnection — launch PITWALL before or after
+        the sim and widgets link as soon as you enter the car.
+      </>
+    ),
+  },
+  {
+    short: 'ACC',
+    name: 'Assetto Corsa Competizione',
+    color: '#d8323d',
+    bg: 'rgba(216,50,61,0.16)',
+    note: (
+      <>
+        Direct shared-memory pages (Physics, Graphics, Static) for pedals, tyre core temps,
+        pressures, fuel strategy and lap delta.
+      </>
+    ),
+  },
 ];
 
 const FEATURES: { icon: string; title: string; body: ReactNode }[] = [
   {
     icon: 'live',
-    title: 'True overlay window',
+    title: 'True click-through overlay',
     body: (
       <>
         Go Live opens a transparent, borderless, always-on-top window that floats over your
-        game — fully <b>click-through</b>, so it never steals your mouse mid-corner.
+        sim — fully <b>click-through</b>, so it never steals your mouse mid-corner.
+      </>
+    ),
+  },
+  {
+    icon: 'inputs',
+    title: 'Post-session lap analysis',
+    body: (
+      <>
+        Every completed lap is recorded locally in the background (non-blocking). Compare any
+        two laps side by side with synchronized delta, speed, pedal and energy traces.
       </>
     ),
   },
   {
     icon: 'bolt',
-    title: 'F8, anywhere',
+    title: 'Built for endurance & LMU',
     body: (
       <>
-        A global <code>F8</code> shortcut toggles the overlay even while the sim has focus.
-        Qualifying screen clean, race screen loaded.
+        Dedicated <b>Energy &amp; Hybrid</b> and <b>Electronics</b> widgets read LMU Virtual
+        Energy, battery SoC/regen kW, TC/ABS maps, brake bias and tyre wear natively.
       </>
     ),
   },
   {
     icon: 'layout',
-    title: 'Layout editor & profiles',
+    title: 'Layout editor & F8 hotkey',
     body: (
       <>
-        Drag, scale and arrange widgets on a virtual canvas. Save per-discipline profiles —
-        endurance fuel page, sprint delta page — and switch instantly.
+        Drag, scale and save per-discipline profiles in the Layout Editor. Global{' '}
+        <code>F8</code> toggles the overlay instantly, even while the sim has focus.
       </>
     ),
   },
   {
     icon: 'speed',
-    title: 'Native performance',
+    title: 'Native Rust performance',
     body: (
       <>
-        Rust core + Tauri shell. Telemetry streams over a dedicated IPC channel at race
-        rate without touching your frame times.
+        Rust backend + Tauri 2 shell. Telemetry streams over a dedicated 60 Hz IPC channel
+        with auto-reconnect and zero impact on your sim frame times.
       </>
     ),
   },
   {
-    icon: 'flag',
-    title: 'iRacing, ACC & LMU',
-    body: (
-      <>
-        Native shared-memory connectors for iRacing, Assetto Corsa Competizione and Le Mans
-        Ultimate on Windows — no third-party DLL plugins required.
-      </>
-    ),
-  },
-  {
-    icon: 'github',
+    icon: 'shield',
     title: 'Open-source & verifiable',
     body: (
       <>
-        No subscription, no account, no admin prompt. Every Windows installer is built on
-        GitHub Actions with published SHA-256 checksums and build provenance attestations.
+        MIT licensed, zero account, zero user tracking. Per-user installer (no admin prompt),
+        signed in-app auto-updates, published SHA-256 checksums and GitHub build provenance.
       </>
     ),
   },
 ];
+
+/* Synthetic Le Mans telemetry pair for the interactive landing analysis preview. */
+interface PreviewPoint {
+  d: number;
+  spdA: number;
+  spdB: number;
+  thrA: number;
+  brkA: number;
+  brkB: number;
+  deltaS: number;
+}
+
+function buildAnalysisPreview(): PreviewPoint[] {
+  const corners: [number, number, number][] = [
+    [0.09, 0.032, 126],
+    [0.24, 0.028, 108],
+    [0.44, 0.025, 86],
+    [0.64, 0.027, 74],
+    [0.82, 0.036, 168],
+    [0.94, 0.022, 78],
+  ];
+  const N = 140;
+  const pts: PreviewPoint[] = [];
+  let tA = 0;
+  let tB = 0;
+  const segLenM = 13_626 / N;
+
+  const evalSpd = (d: number, shift: number, pace: number) => {
+    let s = 326 / pace;
+    for (const [c, w, apex] of corners) {
+      const dist = d - (c + shift);
+      const g = Math.exp(-(dist * dist) / (2 * w * w));
+      s = Math.min(s, 326 / pace - (326 - apex) * g);
+    }
+    return s;
+  };
+
+  for (let i = 0; i <= N; i++) {
+    const d = i / N;
+    const spdA = evalSpd(d, 0.002, 0.996); // faster ref lap
+    const spdB = evalSpd(d, -0.004, 1.008); // slightly slower compare lap
+    const dvA = evalSpd(Math.min(1, d + 0.014), 0.002, 0.996) - spdA;
+    const dvB = evalSpd(Math.min(1, d + 0.014), -0.004, 1.008) - spdB;
+    const brkA = dvA < -7 ? Math.min(1, (-dvA - 7) / 62) : 0;
+    const brkB = dvB < -7 ? Math.min(1, (-dvB - 7) / 62) : 0;
+    const thrA = brkA > 0.05 ? 0 : Math.min(1, Math.max(0.3, 0.78 + dvA / 55));
+
+    if (i > 0) {
+      tA += segLenM / Math.max(18, spdA / 3.6);
+      tB += segLenM / Math.max(18, spdB / 3.6);
+    }
+    pts.push({ d, spdA, spdB, thrA, brkA, brkB, deltaS: tB - tA });
+  }
+  return pts;
+}
+
+function AnalysisPreview() {
+  const pts = useMemo(() => buildAnalysisPreview(), []);
+  const [hoverIdx, setHoverIdx] = useState<number | null>(58);
+
+  const W = 900;
+  const xOf = (d: number) => d * W;
+  const pathOf = (fn: (p: PreviewPoint) => number) =>
+    pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${xOf(p.d).toFixed(1)},${fn(p).toFixed(1)}`).join(' ');
+
+  const maxDelta = Math.max(0.5, ...pts.map((p) => Math.abs(p.deltaS)));
+  const cur = hoverIdx !== null ? pts[hoverIdx] : null;
+
+  const onMove = (e: MouseEvent<SVGSVGElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    setHoverIdx(Math.round(ratio * (pts.length - 1)));
+  };
+
+  return (
+    <div className="lp-analysis">
+      <div className="lp-analysis-head">
+        <div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
+            <span style={{ fontSize: 17, fontWeight: 700 }}>Ferrari 499P · Circuit de la Sarthe</span>
+            <span className="chip" style={{ color: '#f5b700', borderColor: 'rgba(245,183,0,0.3)', background: 'rgba(245,183,0,0.12)' }}>
+              LMU
+            </span>
+            <span className="chip">INTERACTIVE PREVIEW</span>
+          </div>
+          <div style={{ fontSize: 12.5, color: 'var(--tx-2)', marginTop: 3 }}>
+            Move your cursor across any trace to inspect synchronized corner-by-corner data.
+          </div>
+        </div>
+        <div style={{ display: 'flex', gap: 18 }} className="mono">
+          <div>
+            <div style={{ fontSize: 10, color: 'var(--accent)', fontWeight: 700, letterSpacing: '0.12em' }}>REF · LAP 3</div>
+            <div style={{ fontSize: 16, fontWeight: 800 }}>3:25.104</div>
+          </div>
+          <div>
+            <div style={{ fontSize: 10, color: '#f5b700', fontWeight: 700, letterSpacing: '0.12em' }}>CMP · LAP 1</div>
+            <div style={{ fontSize: 16, fontWeight: 800 }}>
+              3:26.821 <span style={{ fontSize: 12, color: 'var(--bad)' }}>+1.717s</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="lp-analysis-readout">
+        {cur ? (
+          <>
+            <span>
+              DIST <b style={{ color: 'var(--tx-0)' }}>{(cur.d * 100).toFixed(1)}%</b>
+            </span>
+            <span>
+              DELTA{' '}
+              <b style={{ color: cur.deltaS < 0 ? 'var(--good)' : 'var(--bad)' }}>
+                {cur.deltaS < 0 ? '−' : '+'}
+                {Math.abs(cur.deltaS).toFixed(3)}s
+              </b>
+            </span>
+            <span>
+              SPEED <b style={{ color: 'var(--accent)' }}>{Math.round(cur.spdA)}</b> /{' '}
+              <b style={{ color: '#f5b700' }}>{Math.round(cur.spdB)}</b> km/h
+            </span>
+            <span>
+              THR <b style={{ color: 'var(--good)' }}>{Math.round(cur.thrA * 100)}%</b>
+            </span>
+            <span>
+              BRK <b style={{ color: 'var(--bad)' }}>{Math.round(cur.brkA * 100)}%</b> / {Math.round(cur.brkB * 100)}%
+            </span>
+          </>
+        ) : (
+          <span>Hover charts below to inspect Lap 3 vs Lap 1.</span>
+        )}
+      </div>
+
+      <div className="lp-analysis-charts">
+        <div className="lp-chart-box">
+          <div className="lp-chart-label">
+            <span>Speed (km/h)</span>
+            <span>Cyan = Lap 3 · Gold dashed = Lap 1</span>
+          </div>
+          <svg
+            viewBox={`0 0 ${W} 96`}
+            width="100%"
+            height={96}
+            preserveAspectRatio="none"
+            onMouseMove={onMove}
+            style={{ display: 'block', cursor: 'crosshair' }}
+          >
+            {[24, 48, 72].map((y) => (
+              <line key={y} x1={0} x2={W} y1={y} y2={y} stroke="rgba(255,255,255,0.05)" strokeWidth={1} />
+            ))}
+            <path d={pathOf((p) => 92 - (p.spdA / 340) * 86)} fill="none" stroke="#00e5ff" strokeWidth={2} />
+            <path d={pathOf((p) => 92 - (p.spdB / 340) * 86)} fill="none" stroke="#f5b700" strokeWidth={1.7} strokeDasharray="5 3" />
+            {cur && <line x1={xOf(cur.d)} x2={xOf(cur.d)} y1={0} y2={96} stroke="rgba(255,255,255,0.55)" strokeDasharray="3 3" />}
+          </svg>
+        </div>
+
+        <div className="lp-chart-box">
+          <div className="lp-chart-label">
+            <span>Cumulative Time Delta (Lap 1 vs Lap 3)</span>
+            <span>±{maxDelta.toFixed(2)}s</span>
+          </div>
+          <svg
+            viewBox={`0 0 ${W} 66`}
+            width="100%"
+            height={66}
+            preserveAspectRatio="none"
+            onMouseMove={onMove}
+            style={{ display: 'block', cursor: 'crosshair' }}
+          >
+            <line x1={0} x2={W} y1={33} y2={33} stroke="rgba(255,255,255,0.22)" strokeWidth={1} />
+            <path d={pathOf((p) => 33 + (p.deltaS / maxDelta) * 28)} fill="none" stroke="#f5b700" strokeWidth={2} />
+            {cur && <line x1={xOf(cur.d)} x2={xOf(cur.d)} y1={0} y2={66} stroke="rgba(255,255,255,0.55)" strokeDasharray="3 3" />}
+          </svg>
+        </div>
+
+        <div className="lp-chart-box">
+          <div className="lp-chart-label">
+            <span>Pedal Inputs — Throttle &amp; Brake (%)</span>
+            <span>Green = THR · Red = BRK</span>
+          </div>
+          <svg
+            viewBox={`0 0 ${W} 68`}
+            width="100%"
+            height={68}
+            preserveAspectRatio="none"
+            onMouseMove={onMove}
+            style={{ display: 'block', cursor: 'crosshair' }}
+          >
+            <path d={pathOf((p) => 64 - p.thrA * 58)} fill="none" stroke="#2ee6a0" strokeWidth={1.8} />
+            <path d={pathOf((p) => 64 - p.brkA * 58)} fill="none" stroke="#ff3b46" strokeWidth={1.8} />
+            <path d={pathOf((p) => 64 - p.brkB * 58)} fill="none" stroke="#ff3b46" strokeOpacity={0.55} strokeWidth={1.4} strokeDasharray="4 3" />
+            {cur && <line x1={xOf(cur.d)} x2={xOf(cur.d)} y1={0} y2={68} stroke="rgba(255,255,255,0.55)" strokeDasharray="3 3" />}
+          </svg>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export function Landing() {
   const ticker = [...TICKER, ...TICKER];
@@ -124,8 +362,9 @@ export function Landing() {
         </div>
         <div className="lp-nav-links">
           <a href="#widgets">Widgets</a>
+          <a href="#analysis">Analysis</a>
           <a href="#features">Features</a>
-          <a href="#how">How it works</a>
+          <a href="#how">Setup</a>
         </div>
         <div className="lp-nav-cta">
           <a className="btn ghost" href={REPO_URL} target="_blank" rel="noreferrer">
@@ -144,16 +383,16 @@ export function Landing() {
         <div className="page-anim">
           <span className="lp-eyebrow">
             <span className="dot live" />
-            FREE · IRACING · ACC · LMU
+            FREE &amp; MIT · LMU · IRACING · ACC
           </span>
           <h1 className="lp-title">
             Your pit wall.
             <span className="stroke">On your screen.</span>
           </h1>
           <p className="lp-sub">
-            PITWALL floats <b>live telemetry widgets</b> over your sim — pedal traces, tyre
-            temps, fuel strategy, lap delta and more. Arrange them once, hit <b>Go Live</b>,
-            and race with your engineer's screen in front of you.
+            PITWALL floats <b>live telemetry overlays</b> over your sim and records every lap
+            locally for <b>post-session analysis</b> — pedal traces, tyre temps &amp; wear,
+            LMU virtual energy &amp; hybrid, electronics, fuel strategy and lap delta.
           </p>
           <div className="lp-hero-cta">
             <a className="btn primary lg" href={DOWNLOAD_URL}>
@@ -162,12 +401,12 @@ export function Landing() {
             </a>
             <a className="btn lg" href={REPO_URL} target="_blank" rel="noreferrer">
               <LIcon name="github" />
-              View on GitHub
+              View source on GitHub
             </a>
           </div>
           <div className="lp-meta">
-            Windows 10/11 · no admin required · built on GitHub Actions ·{' '}
-            <span className="k">F8</span> toggles the overlay ·{' '}
+            Windows 10/11 · per-user install (no admin) ·{' '}
+            <span className="k">F8</span> toggles overlay ·{' '}
             <a
               href={RELEASES_URL}
               target="_blank"
@@ -182,7 +421,7 @@ export function Landing() {
         <div className="lp-cluster" aria-hidden="true">
           <span className="lp-demo-tag">
             <span className="dot live" />
-            LIVE DEMO — SYNTHETIC FEED
+            LIVE DEMO — REAL WIDGETS
           </span>
           <div className="lp-float f1" style={{ width: 248 }}>
             <InputsWidget />
@@ -191,7 +430,7 @@ export function Landing() {
             <DeltaWidget />
           </div>
           <div className="lp-float f3" style={{ width: 248 }}>
-            <FuelWidget />
+            <EnergyWidget />
           </div>
         </div>
       </header>
@@ -208,15 +447,43 @@ export function Landing() {
         </div>
       </div>
 
+      {/* ---------------- supported sims ---------------- */}
+      <section className="lp-section" style={{ paddingTop: 64 }}>
+        <div className="lp-kicker">NATIVE CONNECTORS</div>
+        <h2 className="lp-h2">
+          Three sims. <b>Zero plugins.</b>
+        </h2>
+        <div className="lp-sims">
+          {SUPPORTED_SIMS.map((s) => (
+            <div key={s.short} className="card lp-sim-card">
+              <div className="lp-sim-pill" style={{ background: s.bg, color: s.color }}>
+                {s.short}
+              </div>
+              <div>
+                <div className="lp-sim-name">
+                  {s.name}
+                  {s.tag && (
+                    <span className="chip" style={{ color: s.color, borderColor: s.bg, background: s.bg }}>
+                      {s.tag}
+                    </span>
+                  )}
+                </div>
+                <div className="lp-sim-note">{s.note}</div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
       {/* ---------------- widgets ---------------- */}
       <section id="widgets" className="lp-section">
-        <div className="lp-kicker">WIDGET LIBRARY</div>
+        <div className="lp-kicker">IN-RACE OVERLAYS</div>
         <h2 className="lp-h2">
-          {WIDGET_CATALOG.length} widgets. <b>All live.</b>
+          {WIDGET_CATALOG.length} live widgets. <b>Zero clutter.</b>
         </h2>
         <p className="lp-lead">
-          These aren't screenshots — every widget below is the real component running on the
-          built-in simulator, exactly as it renders over your game.
+          These aren&apos;t screenshots — every widget below is the real PITWALL component
+          running live on the built-in simulator, exactly as it floats over your game.
         </p>
         <div className="lp-widgets stagger">
           {WIDGET_CATALOG.map(({ id, name, icon, cat, desc, Comp, w }) => (
@@ -235,6 +502,20 @@ export function Landing() {
             </div>
           ))}
         </div>
+      </section>
+
+      {/* ---------------- post-session analysis ---------------- */}
+      <section id="analysis" className="lp-section">
+        <div className="lp-kicker">POST-SESSION ANALYSIS</div>
+        <h2 className="lp-h2">
+          Review every stint. <b>Find the tenths.</b>
+        </h2>
+        <p className="lp-lead">
+          PITWALL automatically saves completed laps locally in the background without touching
+          your 60 Hz overlay loop. Open the <b>Analysis</b> tab after your stint to compare
+          braking points, apex speeds, cumulative delta and LMU energy usage.
+        </p>
+        <AnalysisPreview />
       </section>
 
       {/* ---------------- features ---------------- */}
@@ -264,25 +545,58 @@ export function Landing() {
         </h2>
         <div className="lp-steps">
           <div className="card lp-step">
-            <h3>Download & launch</h3>
+            <h3>Install &amp; pick your sim</h3>
             <p>
-              Run the lightweight per-user installer (no admin prompt) and pick your sim in
-              the sidebar. PITWALL connects natively to iRacing, ACC and Le Mans Ultimate.
+              Run the per-user Windows installer (no admin prompt) and pick LMU, iRacing or
+              ACC in the sidebar. For LMU, make sure <b>Settings → Gameplay → Enable Plugins</b>{' '}
+              is turned on.
             </p>
           </div>
           <div className="card lp-step">
-            <h3>Arrange your layout</h3>
+            <h3>Arrange your HUD</h3>
             <p>
-              Open the Layout Editor, drop in widgets from the library and place them where
-              your eyes already look. Save it as a profile.
+              Enable only the widgets you want in the Layout Editor, position and scale them on
+              your screen, and save setups as per-car or per-discipline profiles.
             </p>
           </div>
           <div className="card lp-step">
-            <h3>Go Live</h3>
+            <h3>Go Live &amp; review</h3>
             <p>
-              Set your sim to borderless/windowed, hit Go Live, and the overlay floats over
-              the game. <span className="mono">F8</span> shows or hides it any time.
+              Run your sim in borderless/windowed mode and hit <b>Go Live</b>. Press{' '}
+              <span className="mono">F8</span> anytime to show or hide the overlay, then compare
+              your laps in <b>Analysis</b>.
             </p>
+          </div>
+        </div>
+
+        <div className="lp-trust">
+          <div className="lp-trust-item">
+            <LIcon name="shield" size={18} />
+            <div>
+              <b>No admin privileges</b>
+              <span>Per-user NSIS install straight into your user profile.</span>
+            </div>
+          </div>
+          <div className="lp-trust-item">
+            <LIcon name="github" size={18} />
+            <div>
+              <b>MIT Open Source</b>
+              <span>100% public source code — audit every line before running.</span>
+            </div>
+          </div>
+          <div className="lp-trust-item">
+            <LIcon name="check" size={18} />
+            <div>
+              <b>Verifiable CI builds</b>
+              <span>Compiled on GitHub Actions with SHA-256 &amp; SLSA provenance.</span>
+            </div>
+          </div>
+          <div className="lp-trust-item">
+            <LIcon name="bolt" size={18} />
+            <div>
+              <b>Signed auto-updates</b>
+              <span>Ed25519-verified 1-click updates right from the top bar.</span>
+            </div>
           </div>
         </div>
       </section>
@@ -299,8 +613,11 @@ export function Landing() {
               <LIcon name="download" />
               Download PITWALL for Windows
             </a>
+            <a className="btn lg" href={RELEASES_URL} target="_blank" rel="noreferrer">
+              Release notes &amp; checksums
+            </a>
           </div>
-          <div className="lp-meta">Windows 10/11 · free · no admin prompt · no account required</div>
+          <div className="lp-meta">Windows 10/11 · MIT · no admin prompt · no account required</div>
         </div>
       </section>
 
@@ -312,11 +629,17 @@ export function Landing() {
         <a href={REPO_URL} target="_blank" rel="noreferrer">
           GitHub
         </a>
+        <a href={`${REPO_URL}/releases`} target="_blank" rel="noreferrer">
+          Releases
+        </a>
         <a href={`${REPO_URL}/issues`} target="_blank" rel="noreferrer">
           Report a bug
         </a>
         <a href={`${REPO_URL}/blob/main/PRIVACY.md`} target="_blank" rel="noreferrer">
           Privacy
+        </a>
+        <a href={`${REPO_URL}/blob/main/LICENSE`} target="_blank" rel="noreferrer">
+          MIT License
         </a>
         <span className="spacer" />
         <span className="mono">not affiliated with iRacing.com, Kunos Simulazioni or Studio 397</span>

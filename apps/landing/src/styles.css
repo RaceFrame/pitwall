@@ -435,6 +435,136 @@ body {
   justify-content: center;
 }
 
+/* ---------- supported sims strip ---------- */
+.lp-sims {
+  margin-top: 32px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: var(--gap);
+}
+.lp-sim-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 18px 20px;
+}
+.lp-sim-pill {
+  flex: 0 0 auto;
+  min-width: 46px;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+.lp-sim-name {
+  font-size: 15px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.lp-sim-note {
+  margin-top: 4px;
+  font-size: 12.5px;
+  color: var(--tx-1);
+  line-height: 1.5;
+}
+.lp-sim-note code {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--accent);
+}
+
+/* ---------- interactive post-session analysis preview ---------- */
+.lp-analysis {
+  margin-top: 36px;
+  padding: 20px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-l);
+  background:
+    radial-gradient(520px 240px at 90% 0%, rgba(245, 183, 0, 0.08), transparent 65%),
+    var(--bg-2);
+}
+.lp-analysis-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+}
+.lp-analysis-readout {
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  margin-top: 12px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid var(--line);
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--tx-1);
+}
+.lp-analysis-charts {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 12px;
+}
+.lp-chart-box {
+  background: rgba(5, 8, 13, 0.55);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 9px 12px;
+}
+.lp-chart-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 5px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: 0.1em;
+  color: var(--tx-2);
+  text-transform: uppercase;
+}
+
+/* ---------- trust bar ---------- */
+.lp-trust {
+  margin-top: 28px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+}
+.lp-trust-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid var(--line);
+}
+.lp-trust-item b {
+  display: block;
+  font-size: 13.5px;
+  color: var(--tx-0);
+}
+.lp-trust-item span {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--tx-2);
+  line-height: 1.45;
+}
+
 /* ---------- footer ---------- */
 .lp-footer {
   position: relative;
@@ -444,6 +574,7 @@ body {
   padding: 28px;
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 18px;
   max-width: 1180px;
   margin-left: auto;
