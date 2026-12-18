@@ -97,6 +97,27 @@ export function Analysis() {
     }
   };
 
+  const comboBestMs = useMemo(() => {
+    if (isDemo) return null;
+    const track = session.trackName.trim().toLowerCase();
+    const car = session.carName.trim().toLowerCase();
+    let best: number | null = null;
+    let matchingSessions = 0;
+    for (const s of summaries) {
+      if (
+        s.source === session.source &&
+        s.trackName.trim().toLowerCase() === track &&
+        s.carName.trim().toLowerCase() === car &&
+        s.bestLapMs != null &&
+        s.bestLapMs > 5_000
+      ) {
+        matchingSessions++;
+        best = best == null ? s.bestLapMs : Math.min(best, s.bestLapMs);
+      }
+    }
+    return matchingSessions >= 2 ? best : null;
+  }, [isDemo, session.source, session.trackName, session.carName, summaries]);
+
   const handleExport = () => {
     downloadSessionJson(session);
     setNotice({
@@ -225,6 +246,7 @@ export function Analysis() {
         onRefreshSessions={() => void refreshSessions()}
         headerActions={headerActions}
         banner={banner}
+        comboBestMs={comboBestMs}
       />
     </div>
   );

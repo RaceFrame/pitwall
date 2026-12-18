@@ -16,6 +16,7 @@ import {
   useTelemetry,
 } from '@pitwall/ui';
 import type { SessionType, SimSource } from '@pitwall/telemetry';
+import { formatRelativeTime, type RecordedSessionSummary } from '@pitwall/analysis';
 import { useTelemetryStore } from '../store/telemetry';
 import { PreRaceCard } from './PreRaceCard';
 
@@ -170,20 +171,36 @@ export function Dashboard({
   onToggle,
   onGoLive,
   onEditor,
+  onAnalysis,
 }: {
   sim: Sim;
   active: string[];
   onToggle: (id: string) => void;
   onGoLive: () => void;
   onEditor: () => void;
+  onAnalysis: () => void;
 }) {
   const tel = useTelemetry(3);
+  const [latestSession, setLatestSession] = useState<RecordedSessionSummary | null>(null);
   // Live session + lifecycle state, straight from the store.
   const simStatus = useTelemetryStore((s) => s.status);
   const connected = simStatus === 'garage' || simStatus === 'driving';
   const session = useTelemetryStore((s) => s.session);
   const position = useTelemetryStore((s) => s.frame.position);
   const totalLaps = session?.totalLaps ?? null;
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !('__TAURI_INTERNALS__' in window)) return;
+    let cancelled = false;
+    invoke<RecordedSessionSummary[]>('list_sessions')
+      .then((list) => {
+        if (!cancelled) setLatestSession(list[0] ?? null);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [simStatus]);
 
   const statusMeta =
     simStatus === 'driving'
@@ -324,6 +341,60 @@ export function Dashboard({
             })}
           </div>
         </div>
+      </div>
+
+      {/* latest post-session debrief shortcut */}
+      <div
+        className="card"
+        style={{
+          marginTop: 22,
+          padding: '16px 20px',
+          display: 'flex',
+          alignItems: 'center',
+          gap: 16,
+          flexWrap: 'wrap',
+          borderColor: 'rgba(0,229,255,0.28)',
+          background: 'linear-gradient(135deg, rgba(0,229,255,0.06), rgba(46,230,160,0.03))',
+        }}
+      >
+        <div
+          style={{
+            width: 38,
+            height: 38,
+            borderRadius: 9,
+            background: 'rgba(0,229,255,0.14)',
+            color: 'var(--accent)',
+            display: 'grid',
+            placeItems: 'center',
+            flex: '0 0 38px',
+          }}
+        >
+          <Icon name="inputs" size={18} />
+        </div>
+        <div style={{ flex: 1, minWidth: 240 }}>
+          <div style={{ fontSize: 10.5, letterSpacing: '0.12em', color: 'var(--accent)', fontWeight: 800 }}>
+            POST-SESSION DEBRIEF
+          </div>
+          {latestSession ? (
+            <>
+              <div style={{ fontSize: 15, fontWeight: 700, marginTop: 2 }}>
+                {latestSession.carName} · {latestSession.trackName}
+              </div>
+              <div className="mono" style={{ fontSize: 12, color: 'var(--tx-2)', marginTop: 2 }}>
+                Best {latestSession.bestLapMs != null ? fmtTime(latestSession.bestLapMs / 1000) : '—'} ·{' '}
+                {latestSession.lapCount} laps · {formatRelativeTime(latestSession.startedAtMs)}
+              </div>
+            </>
+          ) : (
+            <div style={{ fontSize: 13, color: 'var(--tx-1)', marginTop: 3 }}>
+              Review your Stint Grade, Theoretical Best, Top 3 corner time losses &amp; 2D Ghost Replay after every stint.
+            </div>
+          )}
+        </div>
+        <button className="btn primary" onClick={onAnalysis}>
+          <Icon name="inputs" size={15} />
+          {latestSession ? 'Open Stint Report' : 'Explore Demo Report'}
+        </button>
       </div>
 
       {/* pre-race fuel & LMU stint strategy */}

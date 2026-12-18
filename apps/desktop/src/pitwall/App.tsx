@@ -182,7 +182,7 @@ export function App() {
 
   const titles: Record<ScreenId, [string, string]> = {
     dashboard: ['Dashboard', dashboardSub],
-    analysis: ['Session Analysis', 'Compare recorded laps by track distance & telemetry traces'],
+    analysis: ['Session Analysis', 'Post-session debrief, corner deltas, telemetry traces & 2D Ghost Replay'],
     library: ['Widget Library', 'Drop telemetry widgets onto your overlay'],
     editor: ['Layout Editor', 'Position widgets exactly where you want them'],
     profiles: ['Profiles', 'Per-car & per-track overlay setups'],
@@ -355,7 +355,16 @@ export function App() {
             </div>
           </div>
 
-          {screen === 'dashboard' && <Dashboard sim={sim} active={active} onToggle={toggle} onGoLive={goLive} onEditor={() => setScreen('editor')} />}
+          {screen === 'dashboard' && (
+            <Dashboard
+              sim={sim}
+              active={active}
+              onToggle={toggle}
+              onGoLive={goLive}
+              onEditor={() => setScreen('editor')}
+              onAnalysis={() => setScreen('analysis')}
+            />
+          )}
           {screen === 'analysis' && <Analysis />}
           {screen === 'library' && <Library active={active} onToggle={toggle} onEditor={() => setScreen('editor')} />}
           {screen === 'editor' && (

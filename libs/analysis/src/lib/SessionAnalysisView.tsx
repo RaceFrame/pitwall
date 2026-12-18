@@ -19,6 +19,7 @@ import {
 } from './analysisUtils';
 import { SyncChart } from './SyncChart';
 import { GhostReplayView } from './GhostReplayView';
+import { StintReportView } from './StintReportView';
 import {
   CMP_COLOR,
   REF_COLOR,
@@ -71,6 +72,10 @@ export interface SessionAnalysisViewProps {
   banner?: ReactNode;
   /** Optional hint shown inside TrackMapCard when no world coordinates exist. */
   emptyTrackMapHint?: string;
+  /** Optional all-time local PB lap time (ms) on this same sim/track/car combo. */
+  comboBestMs?: number | null;
+  /** Initial analysis tab (`report` by default). */
+  defaultView?: 'report' | 'charts' | 'replay';
 }
 
 /**
@@ -91,6 +96,8 @@ export function SessionAnalysisView({
   headerActions,
   banner,
   emptyTrackMapHint,
+  comboBestMs = null,
+  defaultView = 'report',
 }: SessionAnalysisViewProps) {
   const [refIdx, setRefIdx] = useState<number>(() => Math.max(0, findBestLapIndex(session.laps)));
   const [cmpIdx, setCmpIdx] = useState<number>(() => {
@@ -98,7 +105,8 @@ export function SessionAnalysisView({
     return findSecondBestLapIndex(session.laps, best);
   });
   const [hoverDist, setHoverDist] = useState<number | null>(null);
-  const [viewMode, setViewMode] = useState<'charts' | 'replay'>('charts');
+  const [viewMode, setViewMode] = useState<'report' | 'charts' | 'replay'>(defaultView);
+  const [replayCornerIdx, setReplayCornerIdx] = useState<number | null>(null);
 
   // Re-initialize Ref (A) and Compare (B) laps whenever a different session is loaded.
   useEffect(() => {
@@ -106,6 +114,7 @@ export function SessionAnalysisView({
     setRefIdx(best);
     setCmpIdx(findSecondBestLapIndex(session.laps, best));
     setHoverDist(null);
+    setReplayCornerIdx(null);
   }, [session.id, session.laps]);
 
   const refLap: RecordedLap | undefined = session.laps[refIdx] ?? session.laps[0];
@@ -508,7 +517,7 @@ export function SessionAnalysisView({
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>{headerActions}</div>
               )}
 
-              {/* View switcher: Synchronized Telemetry Charts vs Top-Down 2D Ghost Replay */}
+              {/* View switcher: Post-Session Report | Synchronized Telemetry Charts | Top-Down 2D Ghost Replay */}
               <div
                 style={{
                   display: 'inline-flex',
@@ -519,6 +528,19 @@ export function SessionAnalysisView({
                   gap: 2,
                 }}
               >
+                <button
+                  onClick={() => setViewMode('report')}
+                  style={{
+                    padding: '4px 10px',
+                    borderRadius: 6,
+                    fontSize: 11.5,
+                    fontWeight: 700,
+                    background: viewMode === 'report' ? 'var(--accent)' : 'transparent',
+                    color: viewMode === 'report' ? '#04141a' : 'var(--tx-1)',
+                  }}
+                >
+                  Report
+                </button>
                 <button
                   onClick={() => setViewMode('charts')}
                   style={{
@@ -533,7 +555,10 @@ export function SessionAnalysisView({
                   Charts
                 </button>
                 <button
-                  onClick={() => setViewMode('replay')}
+                  onClick={() => {
+                    setReplayCornerIdx(null);
+                    setViewMode('replay');
+                  }}
                   style={{
                     padding: '4px 10px',
                     borderRadius: 6,
@@ -549,13 +574,34 @@ export function SessionAnalysisView({
             </div>
           </div>
 
-          {viewMode === 'replay' && refLap ? (
+          {viewMode === 'report' ? (
+            <StintReportView
+              session={session}
+              refLap={refLap}
+              cmpLap={cmpLap}
+              comparing={comparing}
+              comboBestMs={comboBestMs}
+              onSelectCompareLapIndex={(idx) => {
+                if (idx !== refIdx) setCmpIdx(idx);
+              }}
+              onJumpToReplayCorner={(cornerIdx) => {
+                setReplayCornerIdx(cornerIdx);
+                setViewMode('replay');
+              }}
+              onInspectCornerTraces={(apexDist) => {
+                setHoverDist(apexDist);
+                setViewMode('charts');
+              }}
+              onHoverDist={setHoverDist}
+            />
+          ) : viewMode === 'replay' && refLap ? (
             <GhostReplayView
               refLap={refLap}
               cmpLap={cmpLap}
               comparing={comparing}
               refSamples={refSamples}
               cmpSamples={cmpSamples}
+              initialCornerIndex={replayCornerIdx}
             />
           ) : (
             <>

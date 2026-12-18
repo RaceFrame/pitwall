@@ -53,6 +53,22 @@ export {
 } from './lib/GhostReplayView';
 
 export {
+  StintReportView,
+  type StintReportViewProps,
+} from './lib/StintReportView';
+
+export {
+  buildStintReport,
+  estimateTrackLengthMetres,
+  type CornerBreakdown,
+  type CornerFocus,
+  type StintGrade,
+  type StintLapPoint,
+  type StintReport,
+  type StintScoreAxis,
+} from './lib/stintReport';
+
+export {
   buildTrackSpline,
   carDistanceMetres,
   detectCornerSegments,
