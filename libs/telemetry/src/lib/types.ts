@@ -255,6 +255,8 @@ export interface SessionFrame {
   sessionType: SessionType;
   /** Total race laps, or `null` for a timed session. */
   totalLaps: number | null;
+  /** Scheduled session duration in seconds for timed sessions, when reported by the sim. */
+  sessionDurationSec?: number;
   /** Track surface temperature in degrees Celsius. */
   trackTempC: number;
   /** Ambient air temperature in degrees Celsius. */

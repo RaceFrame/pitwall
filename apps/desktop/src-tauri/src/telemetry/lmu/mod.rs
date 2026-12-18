@@ -31,6 +31,19 @@ const KELVIN_OFFSET: f64 = 273.15;
 const DEFAULT_STEER_RANGE_DEG: f64 = 540.0;
 /// LMU/rF2 encodes timed sessions with `mMaxLaps == i32::MAX` (or very large sentinel).
 const MAX_FINITE_LAPS: i32 = 100_000;
+/// Maximum plausible finite session duration (48 hours; covers 24h Le Mans cleanly).
+const MAX_FINITE_DURATION_S: f64 = 172_800.0;
+/// Minimum duration (3 min) for falling back to `m_session_time_remaining` when
+/// `m_end_et` is unset, so short pre-race grid countdowns are never mistaken for race length.
+const MIN_REMAINING_FALLBACK_S: f64 = 180.0;
+
+fn opt_duration_sec(secs: f64, min_secs: f64) -> Option<u32> {
+    if secs.is_finite() && secs >= min_secs && secs <= MAX_FINITE_DURATION_S {
+        Some(secs.round() as u32)
+    } else {
+        None
+    }
+}
 
 /// Tracks per-lap fuel burn from lap-to-lap `mFuel` drops, ignoring refuels.
 #[derive(Debug, Default)]
@@ -134,6 +147,17 @@ pub fn extract_session(snap: &LmuSnapshot) -> Session {
         None
     };
 
+    let session_duration_sec = opt_duration_sec(scoring.m_end_et, 60.0).or_else(|| {
+        if scoring.m_game_phase < 5 {
+            opt_duration_sec(
+                scoring.m_session_time_remaining as f64,
+                MIN_REMAINING_FALLBACK_S,
+            )
+        } else {
+            None
+        }
+    });
+
     let fuel_cap = telem.m_fuel_capacity;
     let fuel_capacity_l = if fuel_cap.is_finite() && fuel_cap > 5.0 {
         Some(fuel_cap)
@@ -147,6 +171,7 @@ pub fn extract_session(snap: &LmuSnapshot) -> Session {
         car_name,
         session_type: map_session_type(scoring.m_session),
         total_laps,
+        session_duration_sec,
         track_temp_c: scoring.m_track_temp,
         air_temp_c: scoring.m_ambient_temp,
         fuel_capacity_l,
@@ -578,6 +603,13 @@ mod imp {
         (s.track_name.clone(), s.car_name.clone(), s.session_type)
     }
 
+    fn session_length_key(s: &Session) -> (Option<u32>, Option<u32>) {
+        (
+            s.total_laps,
+            s.session_duration_sec.map(|sec| ((sec + 30) / 60).max(1)),
+        )
+    }
+
     fn epoch_ms() -> f64 {
         SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -591,6 +623,7 @@ mod imp {
         initial: Option<LmuSnapshot>,
         fuel_tracker: FuelTracker,
         last_session_key: Option<(String, String, SessionType)>,
+        last_session_length: Option<(Option<u32>, Option<u32>)>,
         pending_session: Option<Session>,
         frame_count: u32,
         was_in_menu: bool,
@@ -618,6 +651,7 @@ mod imp {
                 initial,
                 fuel_tracker: FuelTracker::default(),
                 last_session_key: None,
+                last_session_length: None,
                 pending_session: None,
                 frame_count: 0,
                 was_in_menu: false,
@@ -642,12 +676,20 @@ mod imp {
             }
         }
 
-        fn detect_session_change(&mut self, snap: &LmuSnapshot) {
+        fn detect_session_change(&mut self, snap: &LmuSnapshot, in_realtime: bool) {
             let session = extract_session(snap);
             let key = session_key(&session);
+            let length_key = session_length_key(&session);
             if self.last_session_key.as_ref() != Some(&key) {
                 self.last_session_key = Some(key);
+                self.last_session_length = Some(length_key);
                 self.fuel_tracker = FuelTracker::default();
+                self.pending_session = Some(session);
+            } else if !in_realtime && self.last_session_length != Some(length_key) {
+                // While parked in the Pit Garage, propagate race length updates (e.g.
+                // switching from a 40m to a 30m race on the same car/track, or late
+                // m_end_et population) without ever splitting on-track recordings.
+                self.last_session_length = Some(length_key);
                 self.pending_session = Some(session);
             }
         }
@@ -667,6 +709,7 @@ mod imp {
                 .or_else(|| self.read_current_snapshot())?;
             let session = extract_session(&snap);
             self.last_session_key = Some(session_key(&session));
+            self.last_session_length = Some(session_length_key(&session));
             self.pending_session = None;
             Some(session)
         }
@@ -695,6 +738,7 @@ mod imp {
                 // Player is in LMU main menu / lobby / loading (no vehicle active).
                 self.was_in_menu = true;
                 self.last_session_key = None;
+                self.last_session_length = None;
                 self.last_clocks = None;
                 if self.last_probe.elapsed() >= LIVENESS_PROBE_INTERVAL && !self.probe_alive() {
                     return Err(Error::Ended);
@@ -721,6 +765,7 @@ mod imp {
                 if self.read_current_snapshot().is_none() {
                     self.was_in_menu = true;
                     self.last_session_key = None;
+                    self.last_session_length = None;
                     return Ok(SourceEvent::Menu);
                 }
             }
@@ -729,7 +774,7 @@ mod imp {
             self.frame_count = self.frame_count.wrapping_add(1);
             if self.was_in_menu || !in_realtime || self.frame_count % SESSION_POLL_STRIDE == 0 {
                 self.was_in_menu = false;
-                self.detect_session_change(&snap);
+                self.detect_session_change(&snap, in_realtime);
             }
 
             if !in_realtime {
@@ -982,5 +1027,61 @@ mod tests {
         assert_eq!(radar[0].id, 2);
         assert!((radar[0].dx - 3.0).abs() < 1e-6); // +3m right
         assert!((radar[0].dz - 6.0).abs() < 1e-6); // +6m ahead
+    }
+
+    #[test]
+    fn extracts_timed_and_lap_session_durations() {
+        let telem: LmuVehicleTelemetry = zeroed();
+
+        // Standard 30-minute timed LMU race (`m_end_et` = 1800s).
+        let mut scoring: LmuScoringInfo = zeroed();
+        scoring.m_session = 10;
+        scoring.m_max_laps = i32::MAX;
+        scoring.m_end_et = 1_800.0;
+        scoring.m_game_phase = 0;
+        let snap = LmuSnapshot {
+            scoring_info: scoring,
+            player_scoring: None,
+            player_telemetry: telem,
+            vehicles: vec![],
+        };
+        let s = extract_session(&snap);
+        assert_eq!(s.total_laps, None);
+        assert_eq!(s.session_duration_sec, Some(1_800));
+
+        // Pre-race fallback when `m_end_et` is unset but `m_session_time_remaining` has the race duration.
+        scoring.m_end_et = 0.0;
+        scoring.m_session_time_remaining = 1_800.0;
+        let s = extract_session(&LmuSnapshot {
+            scoring_info: scoring,
+            player_scoring: None,
+            player_telemetry: telem,
+            vehicles: vec![],
+        });
+        assert_eq!(s.session_duration_sec, Some(1_800));
+
+        // Short pre-race grid countdown (90s) is NOT mistaken for race duration.
+        scoring.m_game_phase = 2;
+        scoring.m_session_time_remaining = 90.0;
+        let s = extract_session(&LmuSnapshot {
+            scoring_info: scoring,
+            player_scoring: None,
+            player_telemetry: telem,
+            vehicles: vec![],
+        });
+        assert_eq!(s.session_duration_sec, None);
+
+        // Lap-limited race with huge sentinel `m_end_et`.
+        scoring.m_end_et = 1e12;
+        scoring.m_session_time_remaining = 0.0;
+        scoring.m_max_laps = 25;
+        let s = extract_session(&LmuSnapshot {
+            scoring_info: scoring,
+            player_scoring: None,
+            player_telemetry: telem,
+            vehicles: vec![],
+        });
+        assert_eq!(s.total_laps, Some(25));
+        assert_eq!(s.session_duration_sec, None);
     }
 }

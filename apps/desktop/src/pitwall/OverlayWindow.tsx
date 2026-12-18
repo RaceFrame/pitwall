@@ -23,6 +23,7 @@ import { OverlayScene, DEFAULT_LAYOUT, type Layout } from './editor';
 import {
   calculateFuelStrategy,
   deriveBaselineFromSession,
+  deriveRaceLengthFromSession,
   findMatchingSessionSummary,
   loadFuelConfig,
   type FuelStrategyConfig,
@@ -113,6 +114,31 @@ export function OverlayWindow() {
       window.clearInterval(id);
     };
   }, []);
+
+  // Automatically sync race duration / lap count from live Race sessions
+  // (e.g. 30m LMU race) even when the Dashboard isn't open.
+  useEffect(() => {
+    const patch = deriveRaceLengthFromSession(session);
+    if (!patch) return;
+    setPreRace((prev) => {
+      if (patch.mode === 'timed') {
+        if (prev.cfg.mode === 'timed' && prev.cfg.raceMinutes === patch.raceMinutes) return prev;
+        const nextCfg: FuelStrategyConfig = {
+          ...prev.cfg,
+          mode: 'timed',
+          raceMinutes: patch.raceMinutes,
+        };
+        return { cfg: nextCfg, result: calculateFuelStrategy(nextCfg) };
+      }
+      if (prev.cfg.mode === 'laps' && prev.cfg.raceLaps === patch.raceLaps) return prev;
+      const nextCfg: FuelStrategyConfig = {
+        ...prev.cfg,
+        mode: 'laps',
+        raceLaps: patch.raceLaps,
+      };
+      return { cfg: nextCfg, result: calculateFuelStrategy(nextCfg) };
+    });
+  }, [session?.sessionType, session?.sessionDurationSec, session?.totalLaps]);
 
   // Automatically recalibrate fuel strategy directly inside the overlay whenever
   // the driver switches car or circuit in the sim (even if Dashboard isn't open).
