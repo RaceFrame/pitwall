@@ -23,7 +23,9 @@ import { OverlayScene, DEFAULT_LAYOUT, type Layout } from './editor';
 import {
   calculateFuelStrategy,
   deriveBaselineFromSession,
+  deriveRaceLengthFromSession,
   findMatchingSessionSummary,
+  formatLiveSessionLength,
   loadFuelConfig,
   type FuelStrategyConfig,
   type FuelStrategyResult,
@@ -113,6 +115,31 @@ export function OverlayWindow() {
       window.clearInterval(id);
     };
   }, []);
+
+  // Automatically sync race duration / lap count from live Race sessions
+  // (e.g. 30m LMU race) even when the Dashboard isn't open.
+  useEffect(() => {
+    const patch = deriveRaceLengthFromSession(session);
+    if (!patch) return;
+    setPreRace((prev) => {
+      if (patch.mode === 'timed') {
+        if (prev.cfg.mode === 'timed' && prev.cfg.raceMinutes === patch.raceMinutes) return prev;
+        const nextCfg: FuelStrategyConfig = {
+          ...prev.cfg,
+          mode: 'timed',
+          raceMinutes: patch.raceMinutes,
+        };
+        return { cfg: nextCfg, result: calculateFuelStrategy(nextCfg) };
+      }
+      if (prev.cfg.mode === 'laps' && prev.cfg.raceLaps === patch.raceLaps) return prev;
+      const nextCfg: FuelStrategyConfig = {
+        ...prev.cfg,
+        mode: 'laps',
+        raceLaps: patch.raceLaps,
+      };
+      return { cfg: nextCfg, result: calculateFuelStrategy(nextCfg) };
+    });
+  }, [session?.sessionType, session?.sessionDurationSec, session?.totalLaps]);
 
   // Automatically recalibrate fuel strategy directly inside the overlay whenever
   // the driver switches car or circuit in the sim (even if Dashboard isn't open).
@@ -225,6 +252,26 @@ export function OverlayWindow() {
     return () => window.removeEventListener('resize', measure);
   }, []);
 
+  const liveSessionLength = useMemo(
+    () => formatLiveSessionLength(session),
+    [session?.sessionType, session?.sessionDurationSec, session?.totalLaps],
+  );
+  const hasLiveRaceLength = useMemo(
+    () => deriveRaceLengthFromSession(session) !== null,
+    [session?.sessionType, session?.sessionDurationSec, session?.totalLaps],
+  );
+  const hasCalibration = calibration.kind !== 'none';
+  // Only predict starting fuel when every input is genuinely known:
+  // an active Race session with a real sim duration/lap count AND a real
+  // fuel/lap calibration. Never display guessed defaults (e.g. "40m race").
+  const showFuelPrediction =
+    session?.sessionType === 'race' && hasLiveRaceLength && hasCalibration;
+
+  const tankRangeLaps =
+    fuelLiters > 0.1 && hasCalibration && preRace.cfg.fuelPerLapL > 0.1
+      ? Math.floor(fuelLiters / preRace.cfg.fuelPerLapL)
+      : null;
+
   const raceLabel = useMemo(() => {
     const { cfg } = preRace;
     if (cfg.mode === 'laps') return `${cfg.raceLaps} laps`;
@@ -288,47 +335,85 @@ export function OverlayWindow() {
               {session.carName}{' '}
               <span style={{ fontWeight: 400, color: 'var(--tx-1)' }}>· {session.trackName}</span>
             </div>
-            <div className="mono" style={{ fontSize: 11, color: 'var(--tx-2)', marginTop: 3 }}>
-              {raceLabel} (~{preRace.result.estimatedLaps} laps) ·{' '}
-              <span style={{ color: 'var(--tx-1)' }}>{preRace.cfg.fuelPerLapL.toFixed(2)} L/lap</span>
-              {preRace.result.limitingFactor === 'virtualEnergy' && (
-                <span style={{ color: '#f5b700', marginLeft: 8 }}>
-                  VE limit: {preRace.result.stintLapsByVe} laps/stint
-                </span>
-              )}
-              {calibration.kind === 'track' && calibration.sourceCar && (
-                <span style={{ color: '#f5b700', marginLeft: 8 }}>
-                  est. ({calibration.sourceCar})
-                </span>
-              )}
-              {calibration.kind === 'none' && (
-                <span style={{ color: '#f5b700', marginLeft: 8 }}>
-                  drive 1 lap to calibrate
-                </span>
-              )}
-            </div>
-          </div>
-
-          <div
-            style={{
-              borderLeft: '1px solid rgba(255,255,255,0.12)',
-              paddingLeft: 16,
-              textAlign: 'right',
-            }}
-          >
-            <div style={{ fontSize: 9.5, fontWeight: 700, letterSpacing: '0.14em', color: 'var(--tx-2)' }}>
-              LOAD FUEL
-            </div>
-            <div className="mono" style={{ fontSize: 24, fontWeight: 800, color: 'var(--tx-0)', lineHeight: 1.05 }}>
-              {preRace.result.startingFuelL.toFixed(1)}
-              <span style={{ fontSize: 12, color: 'var(--accent)', marginLeft: 3 }}>L</span>
-            </div>
-            {fuelLiters > 0.1 && (
-              <div className="mono" style={{ fontSize: 10.5, color: tankStatusColor, marginTop: 2 }}>
-                IN TANK {fuelLiters.toFixed(1)} L
+            {showFuelPrediction ? (
+              <div className="mono" style={{ fontSize: 11, color: 'var(--tx-2)', marginTop: 3 }}>
+                {raceLabel} (~{preRace.result.estimatedLaps} laps) ·{' '}
+                <span style={{ color: 'var(--tx-1)' }}>{preRace.cfg.fuelPerLapL.toFixed(2)} L/lap</span>
+                {preRace.result.limitingFactor === 'virtualEnergy' && (
+                  <span style={{ color: '#f5b700', marginLeft: 8 }}>
+                    VE limit: {preRace.result.stintLapsByVe} laps/stint
+                  </span>
+                )}
+                {calibration.kind === 'track' && calibration.sourceCar && (
+                  <span style={{ color: '#f5b700', marginLeft: 8 }}>
+                    est. ({calibration.sourceCar})
+                  </span>
+                )}
+              </div>
+            ) : (liveSessionLength || hasCalibration) && (
+              <div className="mono" style={{ fontSize: 11, color: 'var(--tx-2)', marginTop: 3 }}>
+                {liveSessionLength}
+                {liveSessionLength && hasCalibration && ' · '}
+                {hasCalibration && (
+                  <span style={{ color: 'var(--tx-1)' }}>{preRace.cfg.fuelPerLapL.toFixed(2)} L/lap</span>
+                )}
+                {calibration.kind === 'track' && calibration.sourceCar && (
+                  <span style={{ color: '#f5b700', marginLeft: 8 }}>
+                    est. ({calibration.sourceCar})
+                  </span>
+                )}
+                {session.sessionType === 'race' && hasLiveRaceLength && !hasCalibration && (
+                  <span style={{ color: '#f5b700', marginLeft: 8 }}>
+                    drive 1 lap to calibrate
+                  </span>
+                )}
               </div>
             )}
           </div>
+
+          {showFuelPrediction ? (
+            <div
+              style={{
+                borderLeft: '1px solid rgba(255,255,255,0.12)',
+                paddingLeft: 16,
+                textAlign: 'right',
+              }}
+            >
+              <div style={{ fontSize: 9.5, fontWeight: 700, letterSpacing: '0.14em', color: 'var(--tx-2)' }}>
+                LOAD FUEL
+              </div>
+              <div className="mono" style={{ fontSize: 24, fontWeight: 800, color: 'var(--tx-0)', lineHeight: 1.05 }}>
+                {preRace.result.startingFuelL.toFixed(1)}
+                <span style={{ fontSize: 12, color: 'var(--accent)', marginLeft: 3 }}>L</span>
+              </div>
+              {fuelLiters > 0.1 && (
+                <div className="mono" style={{ fontSize: 10.5, color: tankStatusColor, marginTop: 2 }}>
+                  IN TANK {fuelLiters.toFixed(1)} L
+                </div>
+              )}
+            </div>
+          ) : fuelLiters > 0.1 && (
+            <div
+              style={{
+                borderLeft: '1px solid rgba(255,255,255,0.12)',
+                paddingLeft: 16,
+                textAlign: 'right',
+              }}
+            >
+              <div style={{ fontSize: 9.5, fontWeight: 700, letterSpacing: '0.14em', color: 'var(--tx-2)' }}>
+                IN TANK
+              </div>
+              <div className="mono" style={{ fontSize: 22, fontWeight: 800, color: 'var(--tx-0)', lineHeight: 1.05 }}>
+                {fuelLiters.toFixed(1)}
+                <span style={{ fontSize: 12, color: 'var(--accent)', marginLeft: 3 }}>L</span>
+              </div>
+              {tankRangeLaps !== null && (
+                <div className="mono" style={{ fontSize: 10.5, color: 'var(--tx-2)', marginTop: 2 }}>
+                  ~{tankRangeLaps} LAPS
+                </div>
+              )}
+            </div>
+          )}
         </div>
       ) : (
         /* ================= STANDBY / IN-MENU STATUS PILL ================= */

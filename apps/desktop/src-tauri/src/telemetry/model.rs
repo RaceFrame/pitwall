@@ -313,6 +313,9 @@ pub struct Session {
     pub session_type: SessionType,
     /// `None` for timed sessions.
     pub total_laps: Option<u32>,
+    /// Scheduled session duration in seconds for timed sessions, when reported by the sim.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub session_duration_sec: Option<u32>,
     /// Track surface temperature, °C.
     pub track_temp_c: f64,
     /// Ambient air temperature, °C.
