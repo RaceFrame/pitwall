@@ -7,8 +7,7 @@ import { LapTimesCard } from './cards/LapTimesCard';
 import { SessionHistoryCard } from './cards/SessionHistoryCard';
 
 /**
- * Main dashboard view. Driven entirely by a synthetic 60 Hz feed today; the
- * `useMockTelemetry` hook is the single seam to swap in a real backend later.
+ * Synthetic 60 Hz HUD preview driven in-browser by `useMockTelemetry`.
  */
 export function DashboardPage() {
   const { frame, session } = useMockTelemetry();

@@ -17,6 +17,7 @@ import {
   SESSION_EVENT,
   type SessionFrame,
   type SimSource,
+  type SimStatusFrame,
   type TelemetryEventPayload,
   type TelemetryFrame,
 } from '@pitwall/telemetry';
@@ -26,7 +27,10 @@ import { useTelemetryStore } from './telemetry';
  * A message pushed down the telemetry channel by the Rust core. Mirrors the
  * externally-tagged `StreamMsg` enum in `engine.rs`.
  */
-type StreamMsg = { session: SessionFrame } | { frame: TelemetryFrame };
+type StreamMsg =
+  | { status: SimStatusFrame }
+  | { session: SessionFrame }
+  | { frame: TelemetryFrame };
 
 /** Narrow runtime check: are we running inside the Tauri webview? */
 function isTauri(): boolean {
@@ -68,6 +72,7 @@ export function useTelemetryBridge(
   useEffect(() => {
     const setFrame = useTelemetryStore.getState().setFrame;
     const setSession = useTelemetryStore.getState().setSession;
+    const setStatus = useTelemetryStore.getState().setStatus;
 
     if (isTauri()) {
       let disposed = false;
@@ -81,6 +86,7 @@ export function useTelemetryBridge(
             if (disposed) return;
             if ('frame' in msg) setFrame(msg.frame);
             else if ('session' in msg) setSession(msg.session);
+            else if ('status' in msg) setStatus(msg.status.status, msg.status.source);
           };
 
           // The component may have unmounted while we were awaiting the import.
@@ -115,6 +121,7 @@ export function useTelemetryBridge(
     }
 
     // Browser fallback: synthesise frames from wall-clock elapsed time.
+    setStatus('driving', 'mock');
     setSession(mockSession());
     const start = performance.now();
     const intervalMs = 1000 / DEFAULT_TELEMETRY_HZ;

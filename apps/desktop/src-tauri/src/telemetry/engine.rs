@@ -24,20 +24,21 @@ use tauri::ipc::Channel;
 use tauri::{AppHandle, Manager, Runtime, State};
 use tokio::sync::Mutex;
 
-use super::model::{Frame, Session, Source};
+use super::model::{Frame, Session, SimStatus, Source, StatusUpdate};
 use super::recorder::{self, RecordedSession, RecordedSessionSummary, SessionRecorder};
-use super::{mock::MockSource, sims, TelemetrySource};
+use super::{mock::MockSource, sims, SourceEvent, TelemetrySource};
 
 /// Target poll rate.
 const TARGET_HZ: u64 = 60;
 const FRAME_INTERVAL: Duration = Duration::from_nanos(1_000_000_000 / TARGET_HZ);
 
 /// A message pushed down a subscriber's channel. Serialized externally-tagged,
-/// i.e. `{ "session": { … } }` or `{ "frame": { … } }`, so the frontend can
-/// discriminate on the presence of the `session` / `frame` key.
+/// i.e. `{ "status": { … } }`, `{ "session": { … } }`, or `{ "frame": { … } }`,
+/// so the frontend can discriminate on the presence of the key.
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum StreamMsg {
+    Status(StatusUpdate),
     Session(Session),
     Frame(Frame),
 }
@@ -83,6 +84,8 @@ struct Fanout {
     extra: Vec<Channel<StreamMsg>>,
     /// Last session emitted, replayed to windows that subscribe mid-stream.
     last_session: Option<Session>,
+    /// Last lifecycle status emitted, replayed to windows that subscribe mid-stream.
+    last_status: Option<StatusUpdate>,
 }
 
 impl Fanout {
@@ -108,23 +111,33 @@ impl TelemetryEngine {
         source: Source,
         channel: Channel<StreamMsg>,
     ) -> Result<(), String> {
-        // Register the control channel and replay the current session to it,
-        // so a freshly (re)mounted control window isn't blank until the next
-        // connect.
+        // Register the control channel and replay current status + session
+        // when re-attaching to the already-running source.
+        let mut inner = self.inner.lock().await;
+        let same_source = inner.active == Some(source) && inner.task.is_some();
+
         {
             let mut fan = self.fanout.lock().unwrap();
-            if let Some(session) = &fan.last_session {
-                let _ = channel.send(StreamMsg::Session(session.clone()));
+            if same_source {
+                if let Some(status) = &fan.last_status {
+                    let _ = channel.send(StreamMsg::Status(status.clone()));
+                }
+                if let Some(session) = &fan.last_session {
+                    let _ = channel.send(StreamMsg::Session(session.clone()));
+                }
+                fan.control = Some(channel);
+                return Ok(());
             }
+
+            // Switching source or fresh start: reset stale session and announce Offline.
+            fan.last_session = None;
+            let offline = StatusUpdate {
+                source,
+                status: SimStatus::Offline,
+            };
+            fan.last_status = Some(offline.clone());
             fan.control = Some(channel);
-        }
-
-        let mut inner = self.inner.lock().await;
-
-        // Already streaming this source: the new control channel above is
-        // enough, leave the running task alone.
-        if inner.active == Some(source) && inner.task.is_some() {
-            return Ok(());
+            fan.broadcast(&StreamMsg::Status(offline));
         }
 
         // Tear down any previous task before starting a new one.
@@ -145,9 +158,12 @@ impl TelemetryEngine {
     }
 
     /// Register an additional listener (the overlay) without touching the
-    /// engine lifecycle. Replays the current session immediately.
+    /// engine lifecycle. Replays the current status & session immediately.
     fn subscribe(&self, channel: Channel<StreamMsg>) {
         let mut fan = self.fanout.lock().unwrap();
+        if let Some(status) = &fan.last_status {
+            let _ = channel.send(StreamMsg::Status(status.clone()));
+        }
         if let Some(session) = &fan.last_session {
             let _ = channel.send(StreamMsg::Session(session.clone()));
         }
@@ -170,6 +186,28 @@ impl TelemetryEngine {
 /// Delay before retrying connection when the sim is not running or closes.
 const RECONNECT_DELAY: Duration = Duration::from_secs(1);
 
+fn publish_status(
+    fanout: &Arc<StdMutex<Fanout>>,
+    source: Source,
+    current_status: &mut SimStatus,
+    next_status: SimStatus,
+) {
+    if *current_status == next_status {
+        return;
+    }
+    *current_status = next_status;
+    let update = StatusUpdate {
+        source,
+        status: next_status,
+    };
+    let mut fan = fanout.lock().unwrap();
+    if matches!(next_status, SimStatus::Offline | SimStatus::Menu) {
+        fan.last_session = None;
+    }
+    fan.last_status = Some(update.clone());
+    fan.broadcast(&StreamMsg::Status(update));
+}
+
 /// Connect to a source, push the session, then stream frames at ~60 Hz until
 /// the task is aborted. Automatically retries while waiting for a sim to launch
 /// and reconnects if the sim closes and restarts later.
@@ -179,15 +217,19 @@ async fn run_loop(
     sessions_dir: PathBuf,
     recording_enabled: Arc<AtomicBool>,
 ) {
+    let mut current_status = SimStatus::Offline;
+
     loop {
         let mut src: Box<dyn TelemetrySource> = match connect(source).await {
             Ok(src) => src,
             Err(super::Error::Unsupported(reason)) => {
                 log::warn!("telemetry: {source:?} unsupported on this platform: {reason}");
+                publish_status(&fanout, source, &mut current_status, SimStatus::Offline);
                 return;
             }
             Err(err) => {
                 log::debug!("telemetry: waiting for {source:?} ({err})");
+                publish_status(&fanout, source, &mut current_status, SimStatus::Offline);
                 tokio::time::sleep(RECONNECT_DELAY).await;
                 continue;
             }
@@ -196,7 +238,7 @@ async fn run_loop(
         let mut recorder =
             SessionRecorder::with_async_writer(sessions_dir.clone(), Arc::clone(&recording_enabled));
 
-        // Push the session once up front, remembering it for late subscribers.
+        // Push the session once up front if already loaded, remembering it for late subscribers.
         if let Some(session) = src.session().await {
             recorder.on_session(&session);
             let mut fan = fanout.lock().unwrap();
@@ -209,19 +251,31 @@ async fn run_loop(
 
         loop {
             ticker.tick().await;
-            match src.next_frame().await {
-                Ok(frame) => {
+            match src.next_event().await {
+                Ok(SourceEvent::Menu) => {
+                    publish_status(&fanout, source, &mut current_status, SimStatus::Menu);
+                }
+                Ok(SourceEvent::Frame { frame, in_realtime }) => {
                     if let Some(session) = src.poll_session_change().await {
                         recorder.on_session(&session);
                         let mut fan = fanout.lock().unwrap();
                         fan.last_session = Some(session.clone());
                         fan.broadcast(&StreamMsg::Session(session));
                     }
-                    recorder.on_frame(&frame);
+                    let next_status = if in_realtime {
+                        SimStatus::Driving
+                    } else {
+                        SimStatus::Garage
+                    };
+                    publish_status(&fanout, source, &mut current_status, next_status);
+                    if in_realtime {
+                        recorder.on_frame(&frame);
+                    }
                     fanout.lock().unwrap().broadcast(&StreamMsg::Frame(frame));
                 }
                 Err(err) => {
                     log::info!("telemetry: stream ended ({source:?}): {err}; reconnecting…");
+                    publish_status(&fanout, source, &mut current_status, SimStatus::Offline);
                     break;
                 }
             }
@@ -290,8 +344,15 @@ pub async fn stop_telemetry(
 #[tauri::command]
 pub async fn list_sessions(
     engine: State<'_, Arc<TelemetryEngine>>,
+    since: Option<u64>,
 ) -> Result<Vec<RecordedSessionSummary>, String> {
-    recorder::list_sessions(&engine.sessions_dir)
+    let dir = engine.sessions_dir.clone();
+    tokio::task::spawn_blocking(move || match since {
+        Some(ms) => recorder::list_sessions_since(&dir, ms),
+        None => recorder::list_sessions(&dir),
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// Load a full recorded session (including all lap samples) by `id`.

@@ -1,13 +1,12 @@
+import { Link } from 'react-router-dom';
 import { Widget } from '@pitwall/ui';
 
 /**
- * Placeholder for persisted session history (stints, lap logs, comparisons).
- *
- * Intentionally empty until a backend exists to store and serve past sessions.
+ * Shortcut card pointing from the live HUD demo to the client-side Lap Analysis view.
  */
 export function SessionHistoryCard() {
   return (
-    <Widget title="Session History" className="h-full">
+    <Widget title="Session Analysis" className="h-full">
       <div className="flex h-full min-h-40 flex-col items-center justify-center gap-2 text-center">
         <div className="rounded-full border border-dashed border-white/15 p-3 text-zinc-500">
           <svg
@@ -27,10 +26,13 @@ export function SessionHistoryCard() {
             <path d="M12 7v5l4 2" />
           </svg>
         </div>
-        <p className="text-sm font-medium text-zinc-300">No saved sessions yet</p>
+        <p className="text-sm font-medium text-zinc-300">Local JSON Lap Analyzer</p>
         <p className="max-w-xs text-xs text-zinc-500">
-          Past stints, lap logs and comparisons will appear here. Connect backend
-          later to persist and replay your telemetry.
+          Drop any exported PITWALL session JSON on the{' '}
+          <Link to="/analyze" className="text-cyan-400 underline">
+            Lap Analysis
+          </Link>{' '}
+          view to compare traces and 2D Ghost Replay right in your browser.
         </p>
       </div>
     </Widget>

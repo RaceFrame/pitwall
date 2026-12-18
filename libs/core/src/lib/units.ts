@@ -2,7 +2,7 @@
  * Pure unit-conversion and value-formatting helpers for telemetry values.
  *
  * Everything here is side-effect free and safe to share between the Tauri
- * desktop overlay and the future web dashboard.
+ * desktop overlay and web analysis views.
  */
 
 import { KPH_TO_MPH, MS_TO_KPH } from './constants';

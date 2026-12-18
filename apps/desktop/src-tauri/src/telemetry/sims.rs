@@ -28,7 +28,7 @@ mod imp {
     use crate::telemetry::model::{
         Frame, Lap, Session, SessionType, Source, Tyres,
     };
-    use crate::telemetry::{Error, Result, TelemetrySource};
+    use crate::telemetry::{Error, Result, SourceEvent, TelemetrySource};
 
     /// Retry cadence while waiting for the sim to come online.
     const RETRY_DELAY: Duration = Duration::from_millis(250);
@@ -130,11 +130,25 @@ mod imp {
                 total_laps: None,
                 track_temp_c,
                 air_temp_c,
+                fuel_capacity_l: None,
             })
+        }
+
+        async fn next_event(&mut self) -> Result<SourceEvent> {
+            let state = self.client.next_sim_state().await.ok_or(Error::Ended)?;
+            let in_realtime = state.read_name::<bool>("IsOnTrackCar").unwrap_or(true);
+            let frame = self.build_frame(&state);
+            Ok(SourceEvent::Frame { frame, in_realtime })
         }
 
         async fn next_frame(&mut self) -> Result<Frame> {
             let state = self.client.next_sim_state().await.ok_or(Error::Ended)?;
+            Ok(self.build_frame(&state))
+        }
+    }
+
+    impl IracingSource {
+        fn build_frame(&mut self, state: &simetry::iracing::SimState) -> Frame {
 
             let speed_ms = state.read_name::<f32>("Speed").unwrap_or(0.0) as f64;
             let rpm = state.read_name::<f32>("RPM").unwrap_or(0.0) as f64;
@@ -199,7 +213,7 @@ mod imp {
                 ..Default::default()
             };
 
-            Ok(Frame {
+            Frame {
                 source: Source::Iracing,
                 timestamp: epoch_ms(),
                 speed_ms,
@@ -227,7 +241,7 @@ mod imp {
                 radar: None,
                 field: None,
                 weather: None,
-            })
+            }
         }
     }
 
@@ -271,6 +285,8 @@ mod imp {
                 // ACC ambient temps live on the Physics page (°C).
                 track_temp_c: state.physics.road_temperature as f64,
                 air_temp_c: state.physics.air_temperature as f64,
+                fuel_capacity_l: (state.static_data.max_fuel > 5.0)
+                    .then_some(state.static_data.max_fuel as f64),
             })
         }
 

@@ -23,8 +23,14 @@ pub fn run() {
 
             #[cfg(desktop)]
             {
-                app.handle()
-                    .plugin(tauri_plugin_updater::Builder::new().build())?;
+                if updater::embedded_pubkey().is_some() {
+                    if let Err(err) = app
+                        .handle()
+                        .plugin(tauri_plugin_updater::Builder::new().build())
+                    {
+                        log::warn!("failed to initialize updater plugin: {err}");
+                    }
+                }
             }
 
             // F8 toggles the overlay on/off, system-wide (works while the game

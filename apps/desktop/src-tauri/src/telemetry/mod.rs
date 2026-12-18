@@ -42,6 +42,15 @@ pub enum Error {
     Ended,
 }
 
+/// One step yielded by a [`TelemetrySource`].
+pub enum SourceEvent {
+    /// Simulator is open, currently in main menus / lobby with no car loaded.
+    Menu,
+    /// Car is loaded in a session: `in_realtime == false` means Pit Garage / Setup
+    /// monitor; `in_realtime == true` means sitting in the cockpit driving.
+    Frame { frame: Frame, in_realtime: bool },
+}
+
 /// A source of telemetry frames.
 ///
 /// Implementations poll an underlying transport (shared memory, the iRacing
@@ -57,6 +66,16 @@ pub trait TelemetrySource: Send {
     ///
     /// Returns [`Error::Ended`] when the underlying stream has closed.
     async fn next_frame(&mut self) -> Result<Frame>;
+
+    /// Await the next lifecycle/telemetry event. Defaults to wrapping
+    /// [`next_frame`](TelemetrySource::next_frame) as an on-track driving frame.
+    async fn next_event(&mut self) -> Result<SourceEvent> {
+        let frame = self.next_frame().await?;
+        Ok(SourceEvent::Frame {
+            frame,
+            in_realtime: true,
+        })
+    }
 
     /// Return updated [`Session`] metadata when the player switches car, track,
     /// or session without dropping the shared-memory connection (e.g. LMU).

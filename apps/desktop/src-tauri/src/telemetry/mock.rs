@@ -74,6 +74,7 @@ impl TelemetrySource for MockSource {
             total_laps: None,
             track_temp_c: 31.0,
             air_temp_c: 22.0,
+            fuel_capacity_l: Some(FUEL_CAPACITY),
         })
     }
 

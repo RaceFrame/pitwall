@@ -8,6 +8,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen, emit } from '@tauri-apps/api/event';
 import { Icon, WIDGET_CATALOG, type IconName } from '@pitwall/ui';
 import { Dashboard, Library, Settings, SIMS } from './screens';
+import { useCommunity } from './CommunitySettings';
 import { Analysis } from './analysis';
 import { LayoutEditor, Profiles, LiveOverlay, DEFAULT_LAYOUT, type Layout } from './editor';
 import { useTelemetryStore } from '../store/telemetry';
@@ -67,14 +68,18 @@ export function App() {
   const setSource = useTelemetryStore((s) => s.setSource);
   const sim = SIMS.find((s) => s.id === source) || SIMS[0];
 
-  // Real connection state, straight from the telemetry store: `connected`
-  // flips true once frames actually arrive, and `activeSource` is the source
-  // the Rust engine is really streaming. A sim is "live" only if it is the
-  // source we're actually receiving — so the badges never claim a sim is
-  // connected when nothing is running.
-  const connected = useTelemetryStore((s) => s.connected);
-  const activeSource = useTelemetryStore((s) => s.session?.source ?? null);
-  const isSimLive = (id: string) => connected && activeSource === id;
+  // Real connection & lifecycle state straight from the Rust telemetry engine.
+  const simStatus = useTelemetryStore((s) => s.status);
+  const community = useCommunity(simStatus !== 'driving');
+  const statusSource = useTelemetryStore((s) => s.statusSource);
+  const activeSource = useTelemetryStore((s) => s.session?.source ?? s.statusSource);
+  const isSimOpen = (id: string) => simStatus !== 'offline' && (statusSource ?? activeSource) === id;
+  const simStatusLabel = (id: string) => {
+    if (!isSimOpen(id)) return 'offline';
+    if (simStatus === 'menu') return 'in menu';
+    if (simStatus === 'garage') return 'in garage';
+    return 'on track';
+  };
 
   useEffect(() => {
     document.documentElement.style.setProperty('--accent', ACCENT);
@@ -154,8 +159,17 @@ export function App() {
     emit('overlay:layout', { layout, active }).catch(() => undefined);
   }, [layout, active, armed]);
 
+  const dashboardSub =
+    simStatus === 'driving'
+      ? `On track · ${sim.name}`
+      : simStatus === 'garage'
+        ? `In Pit Garage · ${sim.name}`
+        : simStatus === 'menu'
+          ? `${sim.name} open · in menu`
+          : `${sim.name} · offline`;
+
   const titles: Record<ScreenId, [string, string]> = {
-    dashboard: ['Dashboard', connected ? `Reading ${sim.name}` : `${sim.name} · waiting`],
+    dashboard: ['Dashboard', dashboardSub],
     analysis: ['Session Analysis', 'Compare recorded laps by track distance & telemetry traces'],
     library: ['Widget Library', 'Drop telemetry widgets onto your overlay'],
     editor: ['Layout Editor', 'Position widgets exactly where you want them'],
@@ -176,16 +190,39 @@ export function App() {
         </div>
         <div className="tb-sep" />
         <div className="tb-conn">
-          <span className={`dot ${connected ? 'live' : 'off'}`} />
-          {connected ? (
+          <span
+            className={`dot ${simStatus === 'driving' || simStatus === 'garage' ? 'live' : 'off'}`}
+            style={
+              simStatus === 'menu'
+                ? { background: '#f5b700', boxShadow: '0 0 8px rgba(245,183,0,0.6)' }
+                : simStatus === 'garage'
+                  ? { background: 'var(--accent)', boxShadow: '0 0 8px var(--accent)' }
+                  : undefined
+            }
+          />
+          {simStatus === 'driving' ? (
             <>
-              Reading{' '}
+              On track{' '}
               <b style={{ color: 'var(--tx-0)', fontWeight: 600 }}>
                 &nbsp;{activeSource ? SOURCE_LABEL[activeSource] ?? activeSource : 'telemetry'}
               </b>
             </>
+          ) : simStatus === 'garage' ? (
+            <>
+              In garage{' '}
+              <b style={{ color: 'var(--tx-0)', fontWeight: 600 }}>
+                &nbsp;{activeSource ? SOURCE_LABEL[activeSource] ?? activeSource : sim.name}
+              </b>
+            </>
+          ) : simStatus === 'menu' ? (
+            <>
+              <b style={{ color: 'var(--tx-0)', fontWeight: 600 }}>
+                {activeSource ? SOURCE_LABEL[activeSource] ?? activeSource : sim.name}
+              </b>
+              &nbsp;· in menu
+            </>
           ) : (
-            'No sim detected'
+            'Sim offline'
           )}
         </div>
         <div className="tb-spacer" />
@@ -226,9 +263,21 @@ export function App() {
               <div className="sim-meta">
                 <div className="nm">{sim.name}</div>
                 <div className="st">
-                  {isSimLive(sim.id) ? (
+                  {isSimOpen(sim.id) ? (
                     <>
-                      <span style={{ color: 'var(--good)' }}>●</span> connected
+                      <span
+                        style={{
+                          color:
+                            simStatus === 'driving'
+                              ? 'var(--good)'
+                              : simStatus === 'garage'
+                                ? 'var(--accent)'
+                                : '#f5b700',
+                        }}
+                      >
+                        ●
+                      </span>{' '}
+                      {simStatusLabel(sim.id)}
                     </>
                   ) : (
                     '○ offline'
@@ -256,7 +305,7 @@ export function App() {
                   <div className="sim-badge" style={{ background: s.bg, color: s.color }}>{s.short}</div>
                   <div className="sim-meta" style={{ flex: 1 }}>
                     <div className="nm">{s.name}</div>
-                    <div className="st">{isSimLive(s.id) ? 'connected' : 'offline'}</div>
+                    <div className="st">{simStatusLabel(s.id)}</div>
                   </div>
                   {s.id === source && <Icon name="check" size={16} style={{ color: 'var(--accent)' }} />}
                 </div>
@@ -310,7 +359,7 @@ export function App() {
               onEditor={() => setScreen('editor')}
             />
           )}
-          {screen === 'settings' && <Settings />}
+          {screen === 'settings' && <Settings community={community} />}
         </div>
       </div>
 

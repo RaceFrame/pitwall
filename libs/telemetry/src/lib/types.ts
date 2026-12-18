@@ -1,6 +1,6 @@
 /**
- * Canonical telemetry contract shared between the Rust core (via Tauri events),
- * the desktop overlay frontend, and the future web dashboard.
+ * Canonical telemetry contract shared between the Rust core (via Tauri IPC),
+ * the desktop overlay frontend, and web analysis views.
  *
  * This module is the single source of truth for the TypeScript shape of telemetry
  * data. The Rust side serialises matching structs with serde `camelCase`, so the
@@ -9,6 +9,15 @@
 
 /** Identifies where a frame originated. `"mock"` is synthetic data for UI dev. */
 export type SimSource = 'iracing' | 'acc' | 'lmu' | 'mock';
+
+/** Live lifecycle state of the connected simulator. */
+export type SimStatus = 'offline' | 'menu' | 'garage' | 'driving';
+
+/** Lifecycle status notification pushed down the telemetry channel. */
+export interface SimStatusFrame {
+  source: SimSource;
+  status: SimStatus;
+}
 
 /** The kind of on-track session currently running. */
 export type SessionType = 'practice' | 'qualifying' | 'race' | 'unknown';
@@ -250,6 +259,8 @@ export interface SessionFrame {
   trackTempC: number;
   /** Ambient air temperature in degrees Celsius. */
   airTempC: number;
+  /** Car's maximum fuel tank capacity in litres, when reported by the sim. */
+  fuelCapacityL?: number;
 }
 
 /**

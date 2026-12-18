@@ -1,5 +1,6 @@
 import { useMemo, type MouseEvent } from 'react';
 import {
+  buildSmoothSvgPath,
   findNearestTrackPoint,
   interpolateTrackPoint,
   type TrackDeltaMap,
@@ -56,9 +57,13 @@ export function TrackMapCard({
 
   const outlinePath = useMemo(() => {
     if (!hasMap) return '';
-    return activePoints
-      .map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${p.y.toFixed(1)}`)
-      .join(' ');
+    const first = activePoints[0];
+    const last = activePoints[activePoints.length - 1];
+    const isClosed =
+      first.d <= 0.14 &&
+      last.d >= 0.86 &&
+      Math.hypot(last.x - first.x, last.y - first.y) < 40;
+    return buildSmoothSvgPath(activePoints, isClosed);
   }, [activePoints, hasMap]);
 
   const sfTick = useMemo(() => {

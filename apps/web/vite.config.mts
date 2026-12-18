@@ -7,6 +7,7 @@ import { nxCopyAssetsPlugin } from '@nx/vite/plugins/nx-copy-assets.plugin';
 
 export default defineConfig(() => ({
   root: import.meta.dirname,
+  envDir: process.env.VITEST ? import.meta.dirname : '../../',
   cacheDir: '../../node_modules/.vite/apps/web',
   server: {
     port: 4201,

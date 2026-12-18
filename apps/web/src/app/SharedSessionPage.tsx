@@ -85,13 +85,12 @@ export function SharedSessionPage() {
               CLOUD SHARING NOT CONFIGURED
             </div>
             <h1 style={{ fontSize: 20, fontWeight: 700, marginBottom: 8 }}>
-              Shared link <span className="mono">/s/{id}</span> requires Supabase env vars
+              Shared link <span className="mono">/s/{id}</span> is unavailable in offline mode
             </h1>
             <p style={{ fontSize: 13.5, color: 'var(--tx-1)', lineHeight: 1.6, marginBottom: 18 }}>
-              Set <code className="mono">VITE_SUPABASE_URL</code> and{' '}
-              <code className="mono">VITE_SUPABASE_ANON_KEY</code> in your deployment environment
-              (and apply <code className="mono">supabase/migrations/0001_shared_sessions.sql</code>)
-              to resolve persistent <code className="mono">/s/:id</code> links.
+              This local web build does not have a session sharing endpoint configured. You can
+              still inspect any exported <code className="mono">.json</code> or{' '}
+              <code className="mono">.json.gz</code> stint file directly in your browser.
             </p>
             <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
               <Link to="/analyze" className="btn primary" style={{ textDecoration: 'none' }}>

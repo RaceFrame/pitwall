@@ -116,7 +116,7 @@ export function AnalyzePage() {
     if (!shareConfig) {
       setNotice({
         tone: 'info',
-        text: 'Cloud sharing is not configured yet — add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY (see docs/web-sharing-setup.md) to enable /s/:id links.',
+        text: 'Link sharing is not configured in this build — use Export JSON to save and share your session file.',
       });
       return;
     }
@@ -124,7 +124,7 @@ export function AnalyzePage() {
     setSharing(true);
     setNotice(null);
     try {
-      const receipt = await uploadSharedSession(activeSession, shareConfig);
+      const receipt = await uploadSharedSession(activeSession, { ...shareConfig, indexLaps: true });
       let copied = false;
       if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
         try {

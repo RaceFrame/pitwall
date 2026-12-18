@@ -14,6 +14,7 @@ import type { RecordedSession, RecordedSessionSummary } from '@pitwall/analysis'
 import {
   calculateFuelStrategy,
   deriveBaselineFromSession,
+  findMatchingSessionSummary,
   loadFuelConfig,
   saveFuelConfig,
   type FuelStrategyConfig,
@@ -33,37 +34,61 @@ export function PreRaceCard() {
   const [autoMatched, setAutoMatched] = useState<string | null>(null);
   const activeSession = useTelemetryStore((s) => s.session);
 
-  // Try to auto-seed lap time, fuel/lap & VE/lap from the best matching local
-  // recorded session (same car+track if known, otherwise most recent stint).
+  // Auto-seed lap time, fuel/lap, VE/lap & tank capacity from the best matching
+  // local recorded stint (never mislabeling a newly picked car with an old one).
   useEffect(() => {
     if (!isTauri()) return;
     let cancelled = false;
     (async () => {
       try {
         const list = await invoke<RecordedSessionSummary[]>('list_sessions');
-        if (cancelled || !list.length) return;
-        const match =
-          (activeSession &&
-            list.find(
-              (s) =>
-                s.carName === activeSession.carName &&
-                s.trackName === activeSession.trackName,
-            )) ||
-          list[0];
-        const full = await invoke<RecordedSession>('load_session', { id: match.id });
+        if (cancelled) return;
+        const match = findMatchingSessionSummary(list, activeSession);
+        if (!match) {
+          setAutoMatched(
+            activeSession
+              ? `No recorded stint yet for ${activeSession.carName} · ${activeSession.trackName} (using manual estimate)`
+              : null,
+          );
+          if (activeSession) {
+            setCfg((prev) => ({
+              ...prev,
+              tankCapacityL: activeSession.fuelCapacityL
+                ? Math.round(activeSession.fuelCapacityL)
+                : prev.tankCapacityL,
+              baselineLabel: `${activeSession.carName} · ${activeSession.trackName}`,
+            }));
+          }
+          return;
+        }
+
+        const full = await invoke<RecordedSession>('load_session', { id: match.summary.id });
         if (cancelled) return;
         const base = deriveBaselineFromSession(full);
         if (!base) return;
-        setAutoMatched(base.label);
+
+        const targetLabel = activeSession
+          ? `${activeSession.carName} · ${activeSession.trackName}`
+          : base.label;
+
+        setAutoMatched(
+          match.kind === 'track' && activeSession
+            ? `Estimated from ${match.summary.carName} on this track — drive 1 lap in ${activeSession.carName} to calibrate`
+            : `Auto-filled from recorded stint: ${base.label}`,
+        );
+
         setCfg((prev) => {
-          // Only overwrite numbers automatically if we haven't already matched this car+track.
-          if (prev.baselineLabel === base.label) return prev;
+          const nextTank = activeSession?.fuelCapacityL
+            ? Math.round(activeSession.fuelCapacityL)
+            : prev.tankCapacityL;
+          if (prev.baselineLabel === targetLabel && prev.tankCapacityL === nextTank) return prev;
           return {
             ...prev,
             lapTimeSec: base.lapTimeSec,
             fuelPerLapL: base.fuelPerLapL,
             vePerLapPct: base.vePerLapPct,
-            baselineLabel: base.label,
+            tankCapacityL: nextTank,
+            baselineLabel: targetLabel,
           };
         });
       } catch {
@@ -73,7 +98,7 @@ export function PreRaceCard() {
     return () => {
       cancelled = true;
     };
-  }, [activeSession]);
+  }, [activeSession?.carName, activeSession?.trackName, activeSession?.fuelCapacityL]);
 
   const result = useMemo(() => calculateFuelStrategy(cfg), [cfg]);
 
@@ -116,9 +141,8 @@ export function PreRaceCard() {
         <div>
           <div style={{ fontSize: 15, fontWeight: 700 }}>Pre-Race Fuel &amp; Stint Calculator</div>
           <div style={{ fontSize: 12, color: 'var(--tx-2)', marginTop: 2 }}>
-            {autoMatched
-              ? `Auto-filled from recorded stint: ${autoMatched}`
-              : 'Shown automatically on your armed overlay while in the sim menu/garage'}
+            {autoMatched ??
+              'Shown automatically on your armed overlay while in the sim Pit Garage / Car Setup'}
           </div>
         </div>
         <div style={{ marginLeft: 'auto', display: 'flex', gap: 6, flexWrap: 'wrap' }}>

@@ -1,27 +1,29 @@
 # Privacy Policy — PITWALL
 
-**Effective date:** 2026-12-16
+**Updated 2026-12-18**
 
-PITWALL is an open-source desktop telemetry overlay for sim racing (iRacing, Assetto Corsa Competizione, and Le Mans Ultimate), developed by **RaceFrame**.
+PITWALL is a desktop telemetry overlay developed by RaceFrame for Le Mans Ultimate, iRacing and Assetto Corsa Competizione. You can use the overlay and review laps without an account.
 
-> **Summary:** This program does not collect, store on external servers, sell, or transfer any personal data, usage analytics, or sim telemetry to other networked systems unless specifically requested by the user.
+## On your PC
 
-## 1. Local-Only Data Processing
-- **Sim telemetry:** PITWALL reads telemetry locally from Windows shared memory exposed by your running simulator (`iRacing`, `ACC`, `LMU_Data`). This data stays strictly in memory on your computer.
-- **Preferences & profiles:** Your selected simulator, widget layout, active widgets, and saved profiles are stored locally on your machine (WebView `localStorage`). They are never uploaded.
+PITWALL reads your simulator's shared memory. When recording is enabled, completed laps and driving samples are saved to local session files. Delete recordings from Analysis. Preferences, layouts and profiles are stored locally. Turning off automatic contribution does not disable local recording.
 
-## 2. Network Requests
-PITWALL performs only the following read-only network requests:
-1. **Update checks (GitHub Releases):** On startup, signed desktop builds may query `https://github.com/RaceFrame/pitwall/releases/latest/download/latest.json` on GitHub to check whether a newer release is available. If you click **Update**, PITWALL downloads and verifies the signed installer from GitHub Releases. GitHub receives standard HTTP request metadata (such as IP address and User-Agent) per the [GitHub Privacy Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement). No user or telemetry payload is sent.
-2. **UI fonts (Google Fonts):** The interface stylesheet references `Saira` and `JetBrains Mono` from `fonts.googleapis.com`, subject to [Google's Privacy Policy](https://policies.google.com/privacy).
+## Optional sharing
 
-## 3. Data Collection & Third Parties
-- No accounts, sign-in, or tracking identifiers.
-- No crash reporting, error telemetry, or advertising SDKs.
-- No data is shared with or sold to third parties.
+Exporting JSON saves a local file. In builds with link sharing enabled, creating a link uploads the selected session to the configured sharing service. The recording includes session metadata, timing, driving inputs and vehicle telemetry. Anyone who obtains the link can view or copy the recording. Treat links as public. Deleting your local copy does not remove shared copies.
 
-## 4. Source Code & Auditability
-PITWALL is open source under the [MIT License](LICENSE). You can inspect the complete source code at https://github.com/RaceFrame/pitwall.
+## Optional LMU community contributions
 
-## 5. Contact
-For privacy questions or requests, open an issue at https://github.com/RaceFrame/pitwall/issues.
+In supported desktop builds this setting starts off. Enable it in Settings to help develop pace benchmarks and driving analysis. This is separate from sharing a link. While off track the app checks laps started after you enabled contribution within the last seven days, including in the current session. Older recordings without lap timestamps only qualify if the session itself started after you enabled contribution and within the same seven days. The app sends the best qualifying valid lap per session to the PITWALL API for storage in Supabase. A faster lap can replace it. The seven days limit retries on your computer, not server storage.
+
+The payload includes the simulator, circuit, vehicle, session type, temperatures, lap time, distance, elapsed time, speed, RPM, gear, steering, pedal inputs, fuel, tyre temperatures and available energy and position samples. It uses a random session key and a random installation credential. The server stores a hash of the credential. These records are pseudonymous. No public link is created. Network services receive connection metadata such as IP addresses.
+
+Stop contributing in Settings to prevent future uploads. Use Delete contributions on the same installation to remove the contributed laps from the active database. The server retains a revoked credential hash to block delayed uploads. Keep the installation data until deletion succeeds. Resetting local storage loses the deletion credential. Removing contributions does not delete separately shared links.
+
+## Other network requests
+
+Signed builds may check GitHub Releases for updates and download a verified installer when requested. The interface may request Saira and JetBrains Mono from Google Fonts. These services receive normal network request metadata. Neither request includes lap recordings.
+
+## Contact
+
+For general questions use the [project issues page](https://github.com/RaceFrame/pitwall/issues). Never post credentials, session links or personal data in a public issue.

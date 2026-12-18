@@ -1,11 +1,46 @@
-import { generateDemoSession, sanitizeLapSamples } from './analysisUtils';
 import {
+  buildSmoothSvgPath,
+  generateDemoSession,
+  sanitizeLapSamples,
+  type LapSample,
+} from './analysisUtils';
+import {
+  buildTrackSpline,
   carDistanceMetres,
   detectCornerSegments,
+  evaluateSplineSegment,
   hasTrackCoordinates,
   interpolateSampleByTime,
   sampleCarPose,
+  sampleCarPoseOnSpline,
 } from './ghostReplayUtils';
+
+function makeCircleLap(count: number, radiusM = 120, includeEndpoint = false): LapSample[] {
+  const total = includeEndpoint ? count + 1 : count;
+  const out: LapSample[] = [];
+  for (let i = 0; i < total; i++) {
+    const frac = includeEndpoint ? i / count : i / count;
+    const angle = frac * Math.PI * 2;
+    out.push({
+      d: frac * 0.99,
+      t: frac * 60,
+      spd: 140,
+      rpm: 6500,
+      g: 3,
+      thr: 0.9,
+      brk: 0,
+      steer: 25,
+      fuel: 40,
+      tFl: 85,
+      tFr: 85,
+      tRl: 85,
+      tRr: 85,
+      x: Math.cos(angle) * radiusM,
+      z: Math.sin(angle) * radiusM,
+    });
+  }
+  return out;
+}
 
 describe('ghostReplayUtils', () => {
   it('interpolates telemetry cleanly by elapsed lap time', () => {
@@ -48,5 +83,50 @@ describe('ghostReplayUtils', () => {
       expect(c.deltaS).not.toBeNull();
       expect(c.refMinSpeedKmh).toBeGreaterThan(0);
     }
+  });
+
+  it('builds a closed Centripetal Catmull-Rom spline with C1-continuous car heading across vertices', () => {
+    // Coarse 16-sample circle (22.5 deg per segment) to verify rounded curve interpolation
+    const samples = makeCircleLap(16, 120, false);
+    const spline = buildTrackSpline(samples);
+    expect(spline).not.toBeNull();
+    if (!spline) return;
+    expect(spline.isClosed).toBe(true);
+    expect(spline.telemetrySegCount).toBe(15);
+    // Includes 1 synthetic S/F loop-closing visual Bezier segment
+    expect(spline.segments.length).toBe(16);
+    expect(spline.segments[15].isClosing).toBe(true);
+
+    // Midpoint of a curved segment should lie near the true circle radius (120m), NOT on the chord (~117.7m)
+    const midPt = evaluateSplineSegment(spline.segments[2], 0.5);
+    const midRadius = Math.hypot(midPt.x, midPt.z);
+    expect(midRadius).toBeGreaterThan(119.5);
+    expect(midRadius).toBeLessThan(120.5);
+
+    // Heading must stay C1-continuous across a sample vertex boundary
+    const boundaryT = samples[4].t;
+    const before = sampleCarPoseOnSpline(spline, samples, 'time', boundaryT - 0.001);
+    const after = sampleCarPoseOnSpline(spline, samples, 'time', boundaryT + 0.001);
+    expect(before).not.toBeNull();
+    expect(after).not.toBeNull();
+    if (!before || !after) return;
+    const angleDiff = Math.abs(
+      Math.atan2(
+        Math.sin(after.headingRad - before.headingRad),
+        Math.cos(after.headingRad - before.headingRad),
+      ),
+    );
+    expect(angleDiff).toBeLessThan(0.01);
+  });
+
+  it('builds smooth SVG cubic Bezier paths for track outlines', () => {
+    const pts = Array.from({ length: 12 }, (_, i) => {
+      const a = (i / 12) * Math.PI * 2;
+      return { x: 50 + Math.cos(a) * 30, y: 50 + Math.sin(a) * 30 };
+    });
+    const path = buildSmoothSvgPath(pts, true);
+    expect(path.startsWith('M')).toBe(true);
+    expect(path).toContain(' C');
+    expect(path.endsWith('Z')).toBe(true);
   });
 });

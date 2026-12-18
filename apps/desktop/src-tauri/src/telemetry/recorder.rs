@@ -71,6 +71,9 @@ pub struct LapSample {
 #[serde(rename_all = "camelCase")]
 pub struct RecordedLap {
     pub lap_number: u32,
+    /// Local time of lap start. Older recordings only have a session timestamp.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_at_ms: Option<u64>,
     pub lap_time_ms: f64,
     pub valid: bool,
     pub fuel_used_l: f64,
@@ -150,6 +153,7 @@ pub struct SessionRecorder {
     save_tx: Option<mpsc::UnboundedSender<RecordedSession>>,
     session: Option<RecordedSession>,
     active_lap: Option<u32>,
+    lap_started_at_ms: Option<u64>,
     lap_start_fuel: Option<f64>,
     lap_invalidated: bool,
     lap_max_speed_kmh: f64,
@@ -167,6 +171,7 @@ impl SessionRecorder {
             save_tx: None,
             session: None,
             active_lap: None,
+            lap_started_at_ms: None,
             lap_start_fuel: None,
             lap_invalidated: false,
             lap_max_speed_kmh: 0.0,
@@ -207,6 +212,7 @@ impl SessionRecorder {
             save_tx: Some(tx),
             session: None,
             active_lap: None,
+            lap_started_at_ms: None,
             lap_start_fuel: None,
             lap_invalidated: false,
             lap_max_speed_kmh: 0.0,
@@ -249,6 +255,7 @@ impl SessionRecorder {
                 total_laps: None,
                 track_temp_c: 0.0,
                 air_temp_c: 0.0,
+                fuel_capacity_l: None,
             });
         }
 
@@ -299,6 +306,15 @@ impl SessionRecorder {
                 && dist >= self.last_sample_dist + SAMPLE_DIST_STEP);
 
         if should_sample {
+            if self.samples.is_empty() {
+                // Joining a running lap must not make it look like a new lap.
+                let elapsed = frame.lap.current_ms;
+                self.lap_started_at_ms = Some(if elapsed.is_finite() && elapsed >= 0.0 {
+                    now_epoch_ms().saturating_sub(elapsed.ceil() as u64)
+                } else {
+                    0
+                });
+            }
             self.last_sample_dist = dist;
             let (ve, soc) = match frame.endurance.as_ref() {
                 Some(e) => (Some(e.virtual_energy_pct as f32), Some(e.soc_pct as f32)),
@@ -366,6 +382,7 @@ impl SessionRecorder {
         let samples = std::mem::take(&mut self.samples);
         let lap = RecordedLap {
             lap_number,
+            started_at_ms: self.lap_started_at_ms,
             lap_time_ms,
             valid: !self.lap_invalidated && full_lap_span,
             fuel_used_l,
@@ -385,6 +402,7 @@ impl SessionRecorder {
 
     fn reset_lap_buffer(&mut self, next_lap: Option<u32>) {
         self.active_lap = next_lap;
+        self.lap_started_at_ms = None;
         self.lap_start_fuel = None;
         self.lap_invalidated = false;
         self.lap_max_speed_kmh = 0.0;
@@ -455,6 +473,13 @@ pub fn save_session(dir: &Path, session: &RecordedSession) -> Result<(), String>
 
 /// List all saved sessions in `dir`, newest first.
 pub fn list_sessions(dir: &Path) -> Result<Vec<RecordedSessionSummary>, String> {
+    list_sessions_since(dir, 0)
+}
+
+pub fn list_sessions_since(
+    dir: &Path,
+    since: u64,
+) -> Result<Vec<RecordedSessionSummary>, String> {
     if !dir.exists() {
         return Ok(Vec::new());
     }
@@ -465,9 +490,17 @@ pub fn list_sessions(dir: &Path) -> Result<Vec<RecordedSessionSummary>, String> 
         if path.extension().and_then(|e| e.to_str()) != Some("json") {
             continue;
         }
+        // An older session can acquire new laps. File time is only a cheap
+        // prefilter; consent depends on recorded timestamps, never file time.
+        if since > 0 && entry.metadata().and_then(|m| m.modified()).ok()
+            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .is_some_and(|age| age.as_millis() < since as u128) {
+            continue;
+        }
         if let Ok(raw) = fs::read(&path) {
             if let Ok(session) = serde_json::from_slice::<RecordedSession>(&raw) {
-                if !session.laps.is_empty() {
+                if !session.laps.is_empty() && (since == 0 || session.laps.iter()
+                    .any(|lap| lap.started_at_ms.unwrap_or(session.started_at_ms) >= since)) {
                     summaries.push(session.summary());
                 }
             }
@@ -559,6 +592,7 @@ mod tests {
             total_laps: None,
             track_temp_c: 32.0,
             air_temp_c: 23.0,
+            fuel_capacity_l: None,
         });
 
         // Simulate lap 1 across 40 distance steps (~120s lap, burning 3.4 L).
@@ -572,6 +606,17 @@ mod tests {
 
         let list = list_sessions(&dir).expect("list sessions");
         assert_eq!(list.len(), 1);
+        let start = list[0].started_at_ms;
+        let mut ongoing = load_session(&dir, &list[0].id).unwrap();
+        let lap_start = ongoing.laps[0].started_at_ms.unwrap();
+        assert!(lap_start >= start);
+        ongoing.started_at_ms = start - 10000;
+        save_session(&dir, &ongoing).unwrap();
+        assert_eq!(list_sessions_since(&dir, lap_start).unwrap().len(), 1);
+        assert!(list_sessions_since(&dir, lap_start + 1).unwrap().is_empty());
+        ongoing.laps[0].started_at_ms = None;
+        save_session(&dir, &ongoing).unwrap();
+        assert!(list_sessions_since(&dir, lap_start).unwrap().is_empty());
         assert_eq!(list[0].track_name, "Circuit de la Sarthe");
         assert_eq!(list[0].lap_count, 1);
         assert_eq!(list[0].best_lap_ms, Some(119_850.0));
@@ -609,6 +654,7 @@ mod tests {
             total_laps: None,
             track_temp_c: 28.0,
             air_temp_c: 20.0,
+            fuel_capacity_l: None,
         });
 
         // Disabled: no laps should be persisted.
@@ -653,6 +699,7 @@ mod tests {
                 total_laps: None,
                 track_temp_c: 35.0,
                 air_temp_c: 26.0,
+                fuel_capacity_l: None,
             });
             for step in 0..30 {
                 let d = step as f64 / 30.0;
@@ -687,6 +734,7 @@ mod tests {
             total_laps: None,
             track_temp_c: 24.0,
             air_temp_c: 18.0,
+            fuel_capacity_l: None,
         });
 
         // Pit exit near end of previous lap (0.90 -> 0.98), then wraps to 0.01..0.99.

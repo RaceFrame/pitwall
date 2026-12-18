@@ -2,8 +2,9 @@ import {
   calculateFuelStrategy,
   DEFAULT_FUEL_CONFIG,
   deriveBaselineFromSession,
+  findMatchingSessionSummary,
 } from './fuelStrategy';
-import { generateDemoSession } from '@pitwall/analysis';
+import { generateDemoSession, type RecordedSessionSummary } from '@pitwall/analysis';
 
 describe('fuelStrategy', () => {
   it('computes sprint race fuel with zero pit stops', () => {
@@ -51,5 +52,50 @@ describe('fuelStrategy', () => {
     expect(base!.fuelPerLapL).toBeCloseTo(4.1, 1);
     expect(base!.vePerLapPct).toBeGreaterThan(5);
     expect(base!.lapTimeSec).toBeGreaterThan(100);
+  });
+
+  it('matches exact car+track first, falls back to same-track estimate, and avoids stale car mismatch', () => {
+    const summaries: RecordedSessionSummary[] = [
+      {
+        id: '1',
+        source: 'lmu',
+        trackName: 'Autódromo José Carlos Pace',
+        carName: 'Porsche 911 GT3 R LMGT3',
+        sessionType: 'practice',
+        startedAtMs: 2000,
+        lapCount: 5,
+        bestLapMs: 97_383,
+      },
+      {
+        id: '2',
+        source: 'lmu',
+        trackName: 'Spa-Francorchamps',
+        carName: 'BMW M4 LMGT3',
+        sessionType: 'race',
+        startedAtMs: 1000,
+        lapCount: 8,
+        bestLapMs: 138_200,
+      },
+    ];
+
+    const exact = findMatchingSessionSummary(summaries, {
+      carName: 'Porsche 911 GT3 R LMGT3',
+      trackName: 'Autódromo José Carlos Pace',
+    });
+    expect(exact?.kind).toBe('exact');
+    expect(exact?.summary.id).toBe('1');
+
+    const trackFallback = findMatchingSessionSummary(summaries, {
+      carName: 'BMW M4 LMGT3',
+      trackName: 'Autódromo José Carlos Pace',
+    });
+    expect(trackFallback?.kind).toBe('track');
+    expect(trackFallback?.summary.id).toBe('1');
+
+    const none = findMatchingSessionSummary(summaries, {
+      carName: 'Ferrari 296 LMGT3',
+      trackName: 'Monza',
+    });
+    expect(none).toBeNull();
   });
 });

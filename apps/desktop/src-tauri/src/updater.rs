@@ -26,7 +26,7 @@ pub struct UpdateInfo {
 
 /// Compile-time Ed25519 public key (Minisign format) embedded by CI releases.
 #[cfg(desktop)]
-fn embedded_pubkey() -> Option<&'static str> {
+pub fn embedded_pubkey() -> Option<&'static str> {
     option_env!("PITWALL_UPDATER_PUBKEY")
         .map(str::trim)
         .filter(|s| !s.is_empty())
