@@ -251,3 +251,45 @@ export function deriveRaceLengthFromSession(
 
   return null;
 }
+
+/**
+ * Format the live simulator's reported session length (e.g. `"30m race"`,
+ * `"6h practice"`, `"25 laps"`), or `null` when the sim did not report one.
+ * Never invents a fallback duration.
+ */
+export function formatLiveSessionLength(
+  session: Pick<SessionFrame, 'sessionType' | 'totalLaps' | 'sessionDurationSec'> | null,
+): string | null {
+  if (!session) return null;
+
+  if (
+    typeof session.totalLaps === 'number' &&
+    Number.isFinite(session.totalLaps) &&
+    session.totalLaps > 0
+  ) {
+    return `${Math.round(session.totalLaps)} laps`;
+  }
+
+  if (
+    typeof session.sessionDurationSec === 'number' &&
+    Number.isFinite(session.sessionDurationSec) &&
+    session.sessionDurationSec >= 60
+  ) {
+    const mins = Math.max(1, Math.round(session.sessionDurationSec / 60));
+    const dur =
+      mins >= 120
+        ? `${(mins / 60).toFixed(mins % 60 === 0 ? 0 : 1)}h`
+        : `${mins}m`;
+    const suffix =
+      session.sessionType === 'race'
+        ? 'race'
+        : session.sessionType === 'qualifying'
+          ? 'qualifying'
+          : session.sessionType === 'practice'
+            ? 'practice'
+            : 'session';
+    return `${dur} ${suffix}`;
+  }
+
+  return null;
+}

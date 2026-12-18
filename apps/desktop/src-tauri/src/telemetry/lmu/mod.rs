@@ -681,11 +681,32 @@ mod imp {
             let key = session_key(&session);
             let length_key = session_length_key(&session);
             if self.last_session_key.as_ref() != Some(&key) {
+                log::info!(
+                    "lmu: session {:?} ({} · {}) phase={} end_et={:.1} rem={:.1} max_laps={} -> dur={:?}s laps={:?}",
+                    session.session_type,
+                    session.car_name,
+                    session.track_name,
+                    snap.scoring_info.m_game_phase,
+                    { snap.scoring_info.m_end_et },
+                    { snap.scoring_info.m_session_time_remaining },
+                    { snap.scoring_info.m_max_laps },
+                    session.session_duration_sec,
+                    session.total_laps,
+                );
                 self.last_session_key = Some(key);
                 self.last_session_length = Some(length_key);
                 self.fuel_tracker = FuelTracker::default();
                 self.pending_session = Some(session);
             } else if !in_realtime && self.last_session_length != Some(length_key) {
+                log::info!(
+                    "lmu: garage session length update phase={} end_et={:.1} rem={:.1} max_laps={} -> dur={:?}s laps={:?}",
+                    snap.scoring_info.m_game_phase,
+                    { snap.scoring_info.m_end_et },
+                    { snap.scoring_info.m_session_time_remaining },
+                    { snap.scoring_info.m_max_laps },
+                    session.session_duration_sec,
+                    session.total_laps,
+                );
                 // While parked in the Pit Garage, propagate race length updates (e.g.
                 // switching from a 40m to a 30m race on the same car/track, or late
                 // m_end_et population) without ever splitting on-track recordings.
@@ -708,6 +729,18 @@ mod imp {
                 .cloned()
                 .or_else(|| self.read_current_snapshot())?;
             let session = extract_session(&snap);
+            log::info!(
+                "lmu: initial session {:?} ({} · {}) phase={} end_et={:.1} rem={:.1} max_laps={} -> dur={:?}s laps={:?}",
+                session.session_type,
+                session.car_name,
+                session.track_name,
+                snap.scoring_info.m_game_phase,
+                { snap.scoring_info.m_end_et },
+                { snap.scoring_info.m_session_time_remaining },
+                { snap.scoring_info.m_max_laps },
+                session.session_duration_sec,
+                session.total_laps,
+            );
             self.last_session_key = Some(session_key(&session));
             self.last_session_length = Some(session_length_key(&session));
             self.pending_session = None;

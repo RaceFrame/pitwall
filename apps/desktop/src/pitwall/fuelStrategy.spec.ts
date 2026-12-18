@@ -4,6 +4,7 @@ import {
   deriveBaselineFromSession,
   deriveRaceLengthFromSession,
   findMatchingSessionSummary,
+  formatLiveSessionLength,
 } from './fuelStrategy';
 import { generateDemoSession, type RecordedSessionSummary } from '@pitwall/analysis';
 
@@ -130,6 +131,48 @@ describe('fuelStrategy', () => {
         sessionType: 'practice',
         totalLaps: null,
         sessionDurationSec: 900,
+      }),
+    ).toBeNull();
+  });
+
+  it('formats live session length for any session type without inventing defaults', () => {
+    expect(
+      formatLiveSessionLength({
+        sessionType: 'practice',
+        totalLaps: null,
+        sessionDurationSec: 21_605,
+      }),
+    ).toBe('6h practice');
+
+    expect(
+      formatLiveSessionLength({
+        sessionType: 'race',
+        totalLaps: null,
+        sessionDurationSec: 1_800,
+      }),
+    ).toBe('30m race');
+
+    expect(
+      formatLiveSessionLength({
+        sessionType: 'qualifying',
+        totalLaps: null,
+        sessionDurationSec: 900,
+      }),
+    ).toBe('15m qualifying');
+
+    expect(
+      formatLiveSessionLength({
+        sessionType: 'race',
+        totalLaps: 25,
+        sessionDurationSec: undefined,
+      }),
+    ).toBe('25 laps');
+
+    expect(
+      formatLiveSessionLength({
+        sessionType: 'practice',
+        totalLaps: null,
+        sessionDurationSec: undefined,
       }),
     ).toBeNull();
   });

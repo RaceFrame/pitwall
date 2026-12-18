@@ -371,13 +371,14 @@ export function App() {
         <div
           style={{
             position: 'absolute',
-            top: 16,
+            bottom: 18,
             left: '50%',
             transform: 'translateX(-50%)',
             zIndex: 80,
             display: 'flex',
             alignItems: 'center',
             gap: 14,
+            whiteSpace: 'nowrap',
             background: 'rgba(5,8,12,0.92)',
             border: '1px solid var(--line-2)',
             borderRadius: 30,
