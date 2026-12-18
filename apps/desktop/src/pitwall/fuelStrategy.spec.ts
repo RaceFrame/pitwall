@@ -2,6 +2,7 @@ import {
   calculateFuelStrategy,
   DEFAULT_FUEL_CONFIG,
   deriveBaselineFromSession,
+  deriveRaceLengthFromSession,
   findMatchingSessionSummary,
 } from './fuelStrategy';
 import { generateDemoSession, type RecordedSessionSummary } from '@pitwall/analysis';
@@ -97,5 +98,39 @@ describe('fuelStrategy', () => {
       trackName: 'Monza',
     });
     expect(none).toBeNull();
+  });
+
+  it('auto-derives timed or lap race length only from active Race sessions', () => {
+    expect(
+      deriveRaceLengthFromSession({
+        sessionType: 'race',
+        totalLaps: null,
+        sessionDurationSec: 1_800,
+      }),
+    ).toEqual({ mode: 'timed', raceMinutes: 30 });
+
+    expect(
+      deriveRaceLengthFromSession({
+        sessionType: 'race',
+        totalLaps: 25,
+        sessionDurationSec: undefined,
+      }),
+    ).toEqual({ mode: 'laps', raceLaps: 25 });
+
+    // Practice/Qualifying clocks must never clobber the configured race duration.
+    expect(
+      deriveRaceLengthFromSession({
+        sessionType: 'qualifying',
+        totalLaps: null,
+        sessionDurationSec: 600,
+      }),
+    ).toBeNull();
+    expect(
+      deriveRaceLengthFromSession({
+        sessionType: 'practice',
+        totalLaps: null,
+        sessionDurationSec: 900,
+      }),
+    ).toBeNull();
   });
 });

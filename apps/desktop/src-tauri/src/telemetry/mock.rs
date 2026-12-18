@@ -72,6 +72,7 @@ impl TelemetrySource for MockSource {
             car_name: "Mock GT3".to_string(),
             session_type: SessionType::Practice,
             total_laps: None,
+            session_duration_sec: None,
             track_temp_c: 31.0,
             air_temp_c: 22.0,
             fuel_capacity_l: Some(FUEL_CAPACITY),
