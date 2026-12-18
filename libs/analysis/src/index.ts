@@ -10,6 +10,7 @@ export {
   findNearestTrackPoint,
   formatRelativeTime,
   generateDemoSession,
+  hasVirtualEnergyData,
   interpolateSample,
   interpolateTrackPoint,
   isCompleteLap,

@@ -10,7 +10,7 @@ import { Icon, WIDGET_CATALOG, type IconName } from '@pitwall/ui';
 import { Dashboard, Library, Settings, SIMS } from './screens';
 import { useCommunity } from './CommunitySettings';
 import { Analysis } from './analysis';
-import { LayoutEditor, Profiles, LiveOverlay, DEFAULT_LAYOUT, type Layout } from './editor';
+import { LayoutEditor, Profiles, LiveOverlay, DEFAULT_LAYOUT, type Layout, type LayoutPreset } from './editor';
 import { useTelemetryStore } from '../store/telemetry';
 import { loadOverlayPrefs, saveOverlayPrefs } from '../store/overlayPrefs';
 
@@ -55,6 +55,8 @@ export function App() {
     const known = new Set(WIDGET_CATALOG.map((w) => w.id));
     return (loadOverlayPrefs().active ?? []).filter((id) => known.has(id));
   });
+  // Optional target display id for multi-monitor / triple-screen rigs (`null` = auto).
+  const [monitorId, setMonitorId] = useState<string | null>(() => loadOverlayPrefs().monitorId ?? null);
   // The transparent overlay window is open (Tauri only).
   const [armed, setArmed] = useState(false);
   // Signed update available via `tauri-plugin-updater` (Tauri desktop only).
@@ -121,11 +123,15 @@ export function App() {
   }, []);
 
   const toggle = (id: string) => setActive((a) => (a.includes(id) ? a.filter((x) => x !== id) : [...a, id]));
+  const applyPreset = useCallback((preset: LayoutPreset) => {
+    setLayout(preset.layout);
+    setActive(preset.active);
+  }, []);
 
   // Persist the overlay setup so a restart restores it as-is.
   useEffect(() => {
-    saveOverlayPrefs({ layout, active });
-  }, [layout, active]);
+    saveOverlayPrefs({ layout, active, monitorId });
+  }, [layout, active, monitorId]);
 
   /**
    * "Go Live": in the Tauri app, open the real transparent overlay window
@@ -138,13 +144,13 @@ export function App() {
         layout: JSON.stringify(layout),
         active: active.join(','),
       });
-      invoke('open_overlay', { url: `index.html?${params.toString()}` })
+      invoke('open_overlay', { url: `index.html?${params.toString()}`, monitorId })
         .then(() => setArmed(true))
         .catch((err) => console.error('open_overlay failed', err));
     } else {
       setLive(true);
     }
-  }, [layout, active]);
+  }, [layout, active, monitorId]);
 
   const exitOverlay = useCallback(() => {
     invoke('close_overlay').catch(() => undefined);
@@ -158,6 +164,12 @@ export function App() {
     if (!isTauri() || !armed) return;
     emit('overlay:layout', { layout, active }).catch(() => undefined);
   }, [layout, active, armed]);
+
+  // If the user switches target display while the overlay is armed, move it live.
+  useEffect(() => {
+    if (!isTauri() || !armed) return;
+    invoke('move_overlay_monitor', { monitorId }).catch(() => undefined);
+  }, [monitorId, armed]);
 
   const dashboardSub =
     simStatus === 'driving'
@@ -343,10 +355,19 @@ export function App() {
             </div>
           </div>
 
-          {screen === 'dashboard' && <Dashboard sim={sim} active={active} onGoLive={goLive} onEditor={() => setScreen('editor')} />}
+          {screen === 'dashboard' && <Dashboard sim={sim} active={active} onToggle={toggle} onGoLive={goLive} onEditor={() => setScreen('editor')} />}
           {screen === 'analysis' && <Analysis />}
           {screen === 'library' && <Library active={active} onToggle={toggle} onEditor={() => setScreen('editor')} />}
-          {screen === 'editor' && <LayoutEditor layout={layout} setLayout={setLayout} active={active} onToggle={toggle} onGoLive={goLive} />}
+          {screen === 'editor' && (
+            <LayoutEditor
+              layout={layout}
+              setLayout={setLayout}
+              active={active}
+              onToggle={toggle}
+              onApplyPreset={applyPreset}
+              onGoLive={goLive}
+            />
+          )}
           {screen === 'profiles' && (
             <Profiles
               layout={layout}
@@ -356,10 +377,17 @@ export function App() {
                 setActive(p.active);
                 setSource(p.source);
               }}
+              onApplyPreset={applyPreset}
               onEditor={() => setScreen('editor')}
             />
           )}
-          {screen === 'settings' && <Settings community={community} />}
+          {screen === 'settings' && (
+            <Settings
+              community={community}
+              monitorId={monitorId}
+              onMonitorChange={setMonitorId}
+            />
+          )}
         </div>
       </div>
 

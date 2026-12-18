@@ -420,6 +420,15 @@ export function isCompleteLap(lap: RecordedLap): boolean {
 }
 
 /**
+ * Return `true` when at least one sample carries meaningful Virtual Energy
+ * (`> 0.1%`). Cars without Virtual Energy (e.g. LMU GTE/LMP2, iRacing, ACC)
+ * often record `ve: 0` on every sample and should display Avg Tyre Temp instead.
+ */
+export function hasVirtualEnergyData(samples: readonly LapSample[]): boolean {
+  return samples.some((s) => s.ve != null && Number.isFinite(s.ve) && s.ve > 0.1);
+}
+
+/**
  * Index of the fastest **complete** valid lap (falling back to fastest complete
  * lap, then fastest valid lap, then fastest overall). This prevents aborted
  * 36-second pit-entry fragments from beating real full laps.

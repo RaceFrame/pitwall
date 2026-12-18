@@ -3,10 +3,18 @@
    ============================================================ */
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { HudStyleProvider, Icon, WIDGET_CATALOG, type WidgetCatalogEntry } from '@pitwall/ui';
-import { SIMS, StatTile, Toggle } from './screens';
+import { SIMS, StatTile, Toggle, PreviewTelemetry } from './screens';
 import { ImageSlot } from './ImageSlot';
+import {
+  DEFAULT_LAYOUT,
+  LAYOUT_PRESETS,
+  matchPresetId,
+  type LayoutPreset,
+} from './presets';
 import { useProfilesStore, formatRelative, type Profile } from '../store/profiles';
 import { useTelemetryStore } from '../store/telemetry';
+
+export { DEFAULT_LAYOUT, LAYOUT_PRESETS, type LayoutPreset } from './presets';
 
 /** Widget placement: position as percentages of the 16:9 canvas, plus
  *  optional per-widget scale, background opacity, and frameless Pro HUD mode. */
@@ -19,21 +27,6 @@ const CATALOG_BY_ID: Record<string, WidgetCatalogEntry> = Object.fromEntries(
   WIDGET_CATALOG.map((w) => [w.id, w]),
 );
 
-export const DEFAULT_LAYOUT: Layout = {
-  delta: { x: 42, y: 2.5, frameless: true, opacity: 0.84 },
-  brake: { x: 41.5, y: 15, frameless: true, opacity: 0.84 },
-  radar: { x: 44.5, y: 54, frameless: true, opacity: 0.78 },
-  inputs: { x: 39, y: 78, frameless: true, opacity: 0.84 },
-  standings: { x: 2, y: 4, frameless: true, opacity: 0.82 },
-  relative: { x: 2, y: 66, frameless: true, opacity: 0.82 },
-  map: { x: 84, y: 30, frameless: true, opacity: 0.8 },
-  tires: { x: 82, y: 4, frameless: true, opacity: 0.82 },
-  weather: { x: 64, y: 4, frameless: true, opacity: 0.82 },
-  lmu_hud: { x: 64, y: 74, frameless: true, opacity: 0.84 },
-  fuel: { x: 22, y: 76, frameless: true, opacity: 0.82 },
-  energy: { x: 84, y: 62, frameless: true, opacity: 0.82 },
-  electronics: { x: 2, y: 40, frameless: true, opacity: 0.82 },
-};
 const REF_W = 1920; // design width for overlay scale
 
 /** Real display resolution — the overlay window fills this monitor. */
@@ -123,14 +116,23 @@ interface LayoutEditorProps {
   setLayout: React.Dispatch<React.SetStateAction<Layout>>;
   active: string[];
   onToggle: (id: string) => void;
+  onApplyPreset: (preset: LayoutPreset) => void;
   onGoLive: () => void;
 }
 
-export function LayoutEditor({ layout, setLayout, active, onToggle, onGoLive }: LayoutEditorProps) {
+export function LayoutEditor({
+  layout,
+  setLayout,
+  active,
+  onToggle,
+  onApplyPreset,
+  onGoLive,
+}: LayoutEditorProps) {
   const canvasRef = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(0.5);
   const [selected, setSelected] = useState<string | null>('inputs');
   const [snap, setSnap] = useState(true);
+  const activePresetId = matchPresetId(active);
   const res = `${screenRes().w} × ${screenRes().h}`;
   const drag = useRef<{ id: string; startX: number; startY: number; ox: number; oy: number; rect: DOMRect } | null>(null);
 
@@ -178,7 +180,7 @@ export function LayoutEditor({ layout, setLayout, active, onToggle, onGoLive }: 
     <div className="page-anim" style={{ flex: 1, display: 'flex', minHeight: 0 }}>
       {/* canvas area */}
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0, padding: 24, gap: 14 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           <span className="chip">
             <Icon name="layout" size={14} />
             {res}
@@ -189,9 +191,34 @@ export function LayoutEditor({ layout, setLayout, active, onToggle, onGoLive }: 
             style={{ cursor: 'pointer', color: snap ? 'var(--accent)' : 'var(--tx-1)', borderColor: snap ? 'var(--accent-dim)' : 'var(--line)' }}
           >
             <span className={`dot ${snap ? 'live' : 'off'}`} />
-            Snap to grid
+            Snap
           </button>
-          <span style={{ fontSize: 12, color: 'var(--tx-2)', marginLeft: 6 }}>Drag widgets to reposition</span>
+          <span style={{ width: 1, height: 18, background: 'var(--line)', margin: '0 2px' }} />
+          <span style={{ fontSize: 10.5, letterSpacing: '0.12em', color: 'var(--tx-2)', fontWeight: 700 }}>PRESETS</span>
+          {LAYOUT_PRESETS.map((preset) => {
+            const isCurrent = activePresetId === preset.id;
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                className="chip"
+                title={preset.tagline}
+                onClick={() => {
+                  onApplyPreset(preset);
+                  setSelected(preset.active[0] ?? null);
+                }}
+                style={{
+                  cursor: 'pointer',
+                  background: isCurrent ? 'var(--accent)' : 'var(--bg-3)',
+                  color: isCurrent ? '#04141a' : 'var(--tx-1)',
+                  borderColor: isCurrent ? 'transparent' : 'var(--line)',
+                  fontWeight: isCurrent ? 700 : 500,
+                }}
+              >
+                {preset.name}
+              </button>
+            );
+          })}
           <button className="btn primary" style={{ marginLeft: 'auto' }} onClick={onGoLive}>
             <Icon name="play" size={16} fill />
             Arm overlay
@@ -220,7 +247,9 @@ export function LayoutEditor({ layout, setLayout, active, onToggle, onGoLive }: 
             }}
           >
             <SceneBackdrop />
-            <OverlayScene layout={layout} active={active} scale={scale} editable selected={selected} onPick={setSelected} onDragStart={onDragStart} />
+            <PreviewTelemetry>
+              <OverlayScene layout={layout} active={active} scale={scale} editable selected={selected} onPick={setSelected} onDragStart={onDragStart} />
+            </PreviewTelemetry>
           </div>
         </div>
       </div>
@@ -356,10 +385,12 @@ interface ProfilesProps {
   active: string[];
   /** Load a saved profile back into the live overlay/editor state. */
   onApply: (p: Profile) => void;
+  /** Load one of the built-in starter presets in 1 click. */
+  onApplyPreset: (preset: LayoutPreset) => void;
   onEditor: () => void;
 }
 
-export function Profiles({ layout, active, onApply, onEditor }: ProfilesProps) {
+export function Profiles({ layout, active, onApply, onApplyPreset, onEditor }: ProfilesProps) {
   const profiles = useProfilesStore((s) => s.profiles);
   const save = useProfilesStore((s) => s.save);
   const remove = useProfilesStore((s) => s.remove);
@@ -367,11 +398,16 @@ export function Profiles({ layout, active, onApply, onEditor }: ProfilesProps) {
   const session = useTelemetryStore((s) => s.session);
 
   const [selId, setSelId] = useState<string | null>(null);
-  const sel = profiles.find((p) => p.id === selId) ?? profiles[0] ?? null;
+  const selProfile = profiles.find((p) => p.id === selId) ?? (!selId ? profiles[0] ?? null : null);
+  const selPreset = selProfile
+    ? null
+    : LAYOUT_PRESETS.find((p) => `preset:${p.id}` === selId) ??
+      (profiles.length === 0 ? LAYOUT_PRESETS[0] : null);
   const [scale, setScale] = useState(0.4);
   const prevRef = useRef<HTMLDivElement>(null);
-  const sim = sel ? SIMS.find((s) => s.id === sel.source) ?? SIMS[0] : SIMS[0];
+  const sim = selProfile ? SIMS.find((s) => s.id === selProfile.source) ?? SIMS[0] : SIMS[0];
   const { w: screenW, h: screenH } = screenRes();
+  const activeKey = selProfile?.id ?? (selPreset ? `preset:${selPreset.id}` : null);
 
   useEffect(() => {
     const measure = () => {
@@ -381,7 +417,7 @@ export function Profiles({ layout, active, onApply, onEditor }: ProfilesProps) {
     const ro = new ResizeObserver(measure);
     if (prevRef.current) ro.observe(prevRef.current);
     return () => ro.disconnect();
-  }, [sel?.id]);
+  }, [activeKey]);
 
   /** Snapshot the current layout / widgets / sim as a new saved profile. */
   const handleNew = () => {
@@ -396,19 +432,22 @@ export function Profiles({ layout, active, onApply, onEditor }: ProfilesProps) {
       <div style={{ width: 360, flex: '0 0 360px', borderRight: '1px solid var(--line)', overflowY: 'auto', padding: 22 }}>
         <button className="btn primary" style={{ width: '100%', justifyContent: 'center', marginBottom: 16 }} onClick={handleNew}>
           <Icon name="plus" size={16} />
-          New profile
+          Save current layout
         </button>
+
+        <div style={{ fontSize: 11, letterSpacing: '0.14em', color: 'var(--tx-2)', fontWeight: 700, marginBottom: 10 }}>
+          SAVED PROFILES
+        </div>
         {profiles.length === 0 ? (
-          <div style={{ fontSize: 13, color: 'var(--tx-2)', lineHeight: 1.6, padding: '8px 4px' }}>
-            No saved profiles yet. Arrange your widgets in the Layout Editor, then hit
-            <b style={{ color: 'var(--tx-1)' }}> New profile</b> to snapshot the current
-            layout, active widgets and sim.
+          <div style={{ fontSize: 12.5, color: 'var(--tx-2)', lineHeight: 1.55, padding: '2px 2px 16px' }}>
+            No custom profiles yet. Pick a starter preset below or arrange your own layout, then hit
+            <b style={{ color: 'var(--tx-1)' }}> Save current layout</b>.
           </div>
         ) : (
-          <div className="stagger">
+          <div className="stagger" style={{ marginBottom: 18 }}>
             {profiles.map((p, i) => {
               const ps = SIMS.find((s) => s.id === p.source) ?? SIMS[0];
-              const on = sel?.id === p.id;
+              const on = selProfile?.id === p.id;
               return (
                 <div
                   key={p.id}
@@ -447,38 +486,120 @@ export function Profiles({ layout, active, onApply, onEditor }: ProfilesProps) {
             })}
           </div>
         )}
+
+        <div style={{ fontSize: 11, letterSpacing: '0.14em', color: 'var(--tx-2)', fontWeight: 700, marginBottom: 10, marginTop: 6 }}>
+          STARTER PRESETS
+        </div>
+        <div>
+          {LAYOUT_PRESETS.map((preset) => {
+            const key = `preset:${preset.id}`;
+            const on = selPreset?.id === preset.id;
+            return (
+              <div
+                key={preset.id}
+                onClick={() => setSelId(key)}
+                className="card inter"
+                style={{
+                  padding: 13,
+                  marginBottom: 10,
+                  cursor: 'pointer',
+                  borderColor: on ? 'var(--accent-dim)' : 'var(--line)',
+                  background: on ? 'var(--bg-3)' : 'var(--bg-2)',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <div className="sim-badge" style={{ background: 'rgba(245,183,0,0.16)', color: '#f5b700', width: 32, height: 32, flex: '0 0 32px', fontSize: 10.5 }}>
+                    LMU
+                  </div>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div style={{ fontSize: 14, fontWeight: 700 }}>{preset.name}</div>
+                    <div style={{ fontSize: 11.5, color: 'var(--tx-2)' }}>{preset.active.length} widgets · built-in</div>
+                  </div>
+                  <button
+                    type="button"
+                    className="chip"
+                    style={{ cursor: 'pointer', color: 'var(--accent)', borderColor: 'var(--accent-dim)' }}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onApplyPreset(preset);
+                    }}
+                  >
+                    Apply
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
       </div>
       <div style={{ flex: 1, minWidth: 0, padding: 28, overflowY: 'auto' }}>
-        {sel ? (
+        {selProfile ? (
           <>
             <div style={{ display: 'flex', alignItems: 'center', marginBottom: 6 }}>
               <div>
-                <div style={{ fontSize: 24, fontWeight: 700 }}>{sel.name}</div>
+                <div style={{ fontSize: 24, fontWeight: 700 }}>{selProfile.name}</div>
                 <div style={{ fontSize: 14, color: 'var(--tx-1)', marginTop: 3 }}>
-                  {sel.active.length} widgets · <span style={{ color: sim.color }}>{sim.name}</span> · saved {formatRelative(sel.savedAt)}
+                  {selProfile.active.length} widgets · <span style={{ color: sim.color }}>{sim.name}</span> · saved {formatRelative(selProfile.savedAt)}
                 </div>
               </div>
-              <button className="btn" style={{ marginLeft: 'auto' }} onClick={() => { onApply(sel); onEditor(); }}>
+              <button className="btn" style={{ marginLeft: 'auto' }} onClick={() => { onApply(selProfile); onEditor(); }}>
                 <Icon name="layout" size={16} />
                 Open in editor
               </button>
             </div>
             <div ref={prevRef} style={{ marginTop: 20, width: '100%', aspectRatio: '16/9', position: 'relative', borderRadius: 12, overflow: 'hidden', border: '1px solid var(--line-2)', boxShadow: 'var(--shadow-2)' }}>
               <SceneBackdrop />
-              <OverlayScene layout={sel.layout} active={sel.active} scale={scale} editable={false} />
+              <PreviewTelemetry>
+                <OverlayScene layout={selProfile.layout} active={selProfile.active} scale={scale} editable={false} />
+              </PreviewTelemetry>
               <button
                 className="chip"
                 style={{ position: 'absolute', left: 14, bottom: 14, cursor: 'pointer', background: 'rgba(0,0,0,0.6)' }}
-                onClick={() => onApply(sel)}
+                onClick={() => onApply(selProfile)}
               >
                 <Icon name="check" size={13} />
                 Apply to overlay
               </button>
             </div>
             <div className="grid" style={{ gridTemplateColumns: 'repeat(3,1fr)', marginTop: 20 }}>
-              <StatTile label="Widgets" value={sel.active.length} sub="On this layout" />
+              <StatTile label="Widgets" value={selProfile.active.length} sub="On this layout" />
               <StatTile label="Resolution" value={screenW} unit={`× ${screenH}`} sub="This display" />
-              <StatTile label="Saved" value={formatRelative(sel.savedAt)} />
+              <StatTile label="Saved" value={formatRelative(selProfile.savedAt)} />
+            </div>
+          </>
+        ) : selPreset ? (
+          <>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 6 }}>
+              <div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <span style={{ fontSize: 24, fontWeight: 700 }}>{selPreset.name}</span>
+                  <span className="chip" style={{ color: 'var(--accent)', borderColor: 'var(--accent-dim)' }}>Starter preset</span>
+                </div>
+                <div style={{ fontSize: 13.5, color: 'var(--tx-1)', marginTop: 4 }}>{selPreset.tagline}</div>
+              </div>
+              <button className="btn primary" style={{ marginLeft: 'auto', flexShrink: 0 }} onClick={() => { onApplyPreset(selPreset); onEditor(); }}>
+                <Icon name="layout" size={16} />
+                Load in editor
+              </button>
+            </div>
+            <div ref={prevRef} style={{ marginTop: 20, width: '100%', aspectRatio: '16/9', position: 'relative', borderRadius: 12, overflow: 'hidden', border: '1px solid var(--line-2)', boxShadow: 'var(--shadow-2)' }}>
+              <SceneBackdrop />
+              <PreviewTelemetry>
+                <OverlayScene layout={selPreset.layout} active={selPreset.active} scale={scale} editable={false} />
+              </PreviewTelemetry>
+              <button
+                className="chip"
+                style={{ position: 'absolute', left: 14, bottom: 14, cursor: 'pointer', background: 'rgba(0,0,0,0.68)', color: 'var(--accent)', borderColor: 'var(--accent-dim)' }}
+                onClick={() => onApplyPreset(selPreset)}
+              >
+                <Icon name="check" size={13} />
+                Apply preset now
+              </button>
+            </div>
+            <div className="grid" style={{ gridTemplateColumns: 'repeat(3,1fr)', marginTop: 20 }}>
+              <StatTile label="Widgets" value={selPreset.active.length} sub="Pre-arranged Pro HUD" />
+              <StatTile label="Resolution" value={screenW} unit={`× ${screenH}`} sub="Auto-scaled" />
+              <StatTile label="Mode" value="Frameless" sub="Editable per widget" />
             </div>
           </>
         ) : (

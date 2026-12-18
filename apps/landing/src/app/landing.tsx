@@ -53,7 +53,7 @@ const SUPPORTED_SIMS = [
   {
     short: 'LMU',
     name: 'Le Mans Ultimate',
-    tag: 'NEW IN v1.1',
+    tag: 'PRIMARY',
     color: '#f5b700',
     bg: 'rgba(245,183,0,0.16)',
     note: (
@@ -102,11 +102,11 @@ const FEATURES: { icon: string; title: string; body: ReactNode }[] = [
   },
   {
     icon: 'inputs',
-    title: 'Post-session lap analysis',
+    title: '2D Ghost Replay & lap analysis',
     body: (
       <>
-        Every completed lap is recorded locally in the background (non-blocking). Compare any
-        two laps side by side with synchronized delta, speed, pedal and energy traces.
+        Every completed lap is recorded locally in the background. Compare any two laps with
+        synchronized traces, a circuit delta heatmap, and a top-down <b>2D Ghost Replay</b>.
       </>
     ),
   },
@@ -115,18 +115,20 @@ const FEATURES: { icon: string; title: string; body: ReactNode }[] = [
     title: 'Built for endurance & LMU',
     body: (
       <>
-        Dedicated <b>Energy &amp; Hybrid</b> and <b>Electronics</b> widgets read LMU Virtual
-        Energy, battery SoC/regen kW, TC/ABS maps, brake bias and tyre wear natively.
+        Dedicated <b>Energy &amp; Hybrid</b>, <b>Track Limits &amp; LiCo</b>, and{' '}
+        <b>Pre-Race Fuel</b> widgets read LMU Virtual Energy, battery SoC/regen kW, TC/ABS
+        maps, and tyre wear natively.
       </>
     ),
   },
   {
     icon: 'layout',
-    title: 'Layout editor & F8 hotkey',
+    title: '1-click presets & multi-monitor',
     body: (
       <>
-        Drag, scale and save per-discipline profiles in the Layout Editor. Global{' '}
-        <code>F8</code> toggles the overlay instantly, even while the sim has focus.
+        Start instantly with <b>LMU Sprint</b>, <b>Endurance</b>, or <b>Hotlap</b> presets,
+        pick your target display on multi-monitor rigs, and toggle anytime with{' '}
+        <code>F8</code>.
       </>
     ),
   },
@@ -590,9 +592,9 @@ export function Landing() {
             <span className="stroke">On your screen.</span>
           </h1>
           <p className="lp-sub">
-            Track fuel, tyres and gaps in <b>Le Mans Ultimate</b>, iRacing and ACC.
-            After your stint, replay two laps side by side and see where you gained time
-            on the brakes or lost it on corner exit.
+            Built for <b>Le Mans Ultimate</b> — with native support for iRacing and ACC.
+            Track fuel, Virtual Energy, tyres and gaps live on screen, then replay two laps
+            side by side in 2D to find your next tenths.
           </p>
           <div className="lp-hero-cta">
             <a className="btn primary lg" href={RELEASES_URL} target="_blank" rel="noreferrer">
@@ -642,7 +644,7 @@ export function Landing() {
       <section className="lp-section" style={{ paddingTop: 64 }}>
         <div className="lp-kicker">NATIVE CONNECTORS</div>
         <h2 className="lp-h2">
-          Three sims. <b>One overlay.</b>
+          Built for LMU. <b>Ready for iRacing &amp; ACC.</b>
         </h2>
         <div className="lp-sims">
           {SUPPORTED_SIMS.map((s) => (
@@ -757,10 +759,11 @@ export function Landing() {
             </p>
           </div>
           <div className="card lp-step">
-            <h3>Arrange your HUD</h3>
+            <h3>Pick a preset or customize</h3>
             <p>
-              Enable only the widgets you want in the Layout Editor, position and scale them on
-              your screen, and save setups as per-car or per-discipline profiles.
+              Start in one click with <b>LMU Sprint</b>, <b>LMU Endurance</b> or{' '}
+              <b>Quali / Hotlap</b> presets, drag and scale widgets in the Layout Editor, and
+              choose your target display in Settings.
             </p>
           </div>
           <div className="card lp-step">

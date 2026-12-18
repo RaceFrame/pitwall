@@ -506,8 +506,8 @@ export function TrackMapWidget() {
 
   return (
     <WidgetFrame
-      title="Track"
-      accentWord="MAP"
+      title="Map"
+      accentWord="TRACK"
       tag={isMapping ? 'MAPPING L1…' : `L${tel.lap} · ${field.length || 1}C`}
     >
       <svg viewBox={`0 0 ${MAP_W} ${MAP_H}`} width="100%" style={{ display: 'block', aspectRatio: `${MAP_W} / ${MAP_H}` }}>

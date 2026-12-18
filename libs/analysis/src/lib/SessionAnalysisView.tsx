@@ -6,6 +6,7 @@ import {
   findBestLapIndex,
   findSecondBestLapIndex,
   formatRelativeTime,
+  hasVirtualEnergyData,
   interpolateSample,
   isCompleteLap,
   projectTrackPoints,
@@ -152,8 +153,8 @@ export function SessionAnalysisView({
   }, [deltaCurve]);
 
   const hasVe = useMemo(
-    () => Boolean(refSamples.some((s) => s.ve != null) || cmpSamples.some((s) => s.ve != null)),
-    [refSamples, cmpSamples],
+    () => hasVirtualEnergyData(refSamples) || (comparing && hasVirtualEnergyData(cmpSamples)),
+    [refSamples, cmpSamples, comparing],
   );
 
   const hasSoc = useMemo(
@@ -611,7 +612,7 @@ export function SessionAnalysisView({
                     </>
                   )}
                 </span>
-                {hoverRef.ve != null && (
+                {hasVe && hoverRef.ve != null && (
                   <span>
                     VE <b style={{ color: '#f5b700' }}>{hoverRef.ve.toFixed(1)}%</b>
                     {comparing && hoverCmp?.ve != null && ` / ${hoverCmp.ve.toFixed(1)}%`}
