@@ -1,5 +1,7 @@
 export {
   buildExportFilename,
+  buildSmoothSvgPath,
+  catmullRomBezierControls,
   computeDeltaCurve,
   computeTrackDeltaSegments,
   downloadSessionJson,
@@ -50,17 +52,23 @@ export {
 } from './lib/GhostReplayView';
 
 export {
+  buildTrackSpline,
   carDistanceMetres,
   detectCornerSegments,
+  evaluateSplineSegment,
   hasTrackCoordinates,
   interpolateSampleByTime,
   sampleCarPose,
+  sampleCarPoseOnSpline,
   type CarPose,
   type CornerSegment,
   type ReplaySyncMode,
+  type SplineSegment,
+  type TrackSpline,
 } from './lib/ghostReplayUtils';
 
 export {
+  buildSharedSessionLapRows,
   decodeSessionBytes,
   DEFAULT_SHARE_BASE_URL,
   encodeSessionPayload,
@@ -71,6 +79,7 @@ export {
   TELEMETRY_BUCKET,
   uploadSharedSession,
   type ShareConfig,
+  type SharedSessionLapRow,
   type SharedSessionMetadata,
   type SharedSessionReceipt,
   type SharedSessionRecord,

@@ -8,20 +8,25 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { fmtTime } from '@pitwall/ui';
 import {
+  buildSmoothSvgPath,
   interpolateSample,
   interpolateTrackPoint,
   projectTrackPoints,
   type LapSample,
   type RecordedLap,
+  type TrackPoint,
 } from './analysisUtils';
 import {
+  buildTrackSpline,
   carDistanceMetres,
   detectCornerSegments,
   hasTrackCoordinates,
-  sampleCarPose,
+  sampleCarPoseOnSpline,
   type CarPose,
   type CornerSegment,
   type ReplaySyncMode,
+  type SplineSegment,
+  type TrackSpline,
 } from './ghostReplayUtils';
 import { REF_COLOR } from './TrackMapCard';
 
@@ -33,6 +38,118 @@ const CAR_B_GLOW = '#2ee6a0';
 const MINI_W = 176;
 const MINI_H = 148;
 const MINI_PAD = 16;
+
+/** Throttle React HUD telemetry pill updates during playback (~15 Hz) while canvas runs at native 60/120/144fps. */
+const HUD_SYNC_INTERVAL_MS = 66;
+/** Exponential smoothing time constant (seconds) for Heading-Up camera rotation. */
+const CAM_ROT_SMOOTH_TAU_S = 0.085;
+/** Maximum backing-store pixel budget for 2x supersampled anti-aliasing. */
+const MAX_CANVAS_BACKING_PIXELS = 2560 * 1440;
+
+const INPUT_ZONE_COLORS: readonly [string, string, string] = [
+  'rgba(245, 183, 0, 0.78)', // 0 = coast
+  '#2ee6a0', // 1 = throttle
+  '#ff3b46', // 2 = brake
+];
+
+function wrapAngleDelta(deltaRad: number): number {
+  return Math.atan2(Math.sin(deltaRad), Math.cos(deltaRad));
+}
+
+/**
+ * Mark which spline segments intersect the viewport circle (plus 1-segment
+ * neighbor padding on both sides so curves enter/exit smoothly offscreen).
+ */
+function markVisibleSegments(
+  spline: TrackSpline,
+  camX: number,
+  camZ: number,
+  viewRadiusM: number,
+  mask: Uint8Array,
+): boolean {
+  const segs = spline.segments;
+  const n = segs.length;
+  mask.fill(0);
+  let anyVisible = false;
+
+  for (let i = 0; i < n; i++) {
+    const s = segs[i];
+    const dx = s.midX - camX;
+    const dz = s.midZ - camZ;
+    const maxR = viewRadiusM + s.boundR;
+    if (dx * dx + dz * dz <= maxR * maxR) {
+      mask[i] = 1;
+      anyVisible = true;
+    }
+  }
+
+  if (!anyVisible) return false;
+
+  // Pad each visible run by 1 neighboring segment (use bit 2 so padding doesn't cascade).
+  for (let i = 0; i < n; i++) {
+    if (mask[i] !== 1) continue;
+    if (i > 0) {
+      if (mask[i - 1] === 0) mask[i - 1] = 2;
+    } else if (spline.isClosed) {
+      if (mask[n - 1] === 0) mask[n - 1] = 2;
+    }
+    if (i + 1 < n) {
+      if (mask[i + 1] === 0) mask[i + 1] = 2;
+    } else if (spline.isClosed) {
+      if (mask[0] === 0) mask[0] = 2;
+    }
+  }
+
+  return true;
+}
+
+/** Trace all visible contiguous cubic Bezier runs into the current Canvas2D path. */
+function traceVisibleBezierSpline(
+  ctx: CanvasRenderingContext2D,
+  segs: readonly SplineSegment[],
+  mask: Uint8Array,
+  camX: number,
+  camZ: number,
+  cosR: number,
+  sinR: number,
+  pxPerMetre: number,
+  centerX: number,
+  centerY: number,
+): void {
+  const n = segs.length;
+  let penDown = false;
+
+  for (let i = 0; i < n; i++) {
+    if (mask[i] === 0) {
+      penDown = false;
+      continue;
+    }
+    const s = segs[i];
+    if (!penDown) {
+      const dx1 = s.p1x - camX;
+      const dz1 = s.p1z - camZ;
+      const sx1 = centerX + (dx1 * cosR + dz1 * sinR) * pxPerMetre;
+      const sy1 = centerY - (-dx1 * sinR + dz1 * cosR) * pxPerMetre;
+      ctx.moveTo(sx1, sy1);
+      penDown = true;
+    }
+    const dc1x = s.c1x - camX;
+    const dc1z = s.c1z - camZ;
+    const dc2x = s.c2x - camX;
+    const dc2z = s.c2z - camZ;
+    const dx2 = s.p2x - camX;
+    const dz2 = s.p2z - camZ;
+
+    ctx.bezierCurveTo(
+      centerX + (dc1x * cosR + dc1z * sinR) * pxPerMetre,
+      centerY - (-dc1x * sinR + dc1z * cosR) * pxPerMetre,
+      centerX + (dc2x * cosR + dc2z * sinR) * pxPerMetre,
+      centerY - (-dc2x * sinR + dc2z * cosR) * pxPerMetre,
+      centerX + (dx2 * cosR + dz2 * sinR) * pxPerMetre,
+      centerY - (-dx2 * sinR + dz2 * cosR) * pxPerMetre,
+    );
+  }
+}
 
 function fmtSigned(sec: number): string {
   const sign = sec < 0 ? '−' : '+';
@@ -156,12 +273,11 @@ function TelemetryPill({
   return (
     <div
       style={{
-        background: 'rgba(9, 12, 18, 0.86)',
+        background: 'rgba(9, 12, 18, 0.92)',
         border: `1px solid ${accent}44`,
         borderRadius: 10,
         padding: '7px 10px',
         minWidth: 0,
-        backdropFilter: 'blur(8px)',
         boxShadow: '0 6px 20px rgba(0,0,0,0.45)',
       }}
     >
@@ -242,6 +358,29 @@ export interface GhostReplayViewProps {
   cmpSamples: readonly LapSample[];
 }
 
+interface HudSnapshot {
+  poseA: CarPose | null;
+  poseB: CarPose | null;
+  deltaS: number;
+  gapMetres: number;
+  progress: number;
+}
+
+interface ReplayLiveConfig {
+  playing: boolean;
+  speedMul: number;
+  syncMode: ReplaySyncMode;
+  headingUp: boolean;
+  viewSpanM: number;
+  comparing: boolean;
+  maxTimeS: number;
+  refSamples: readonly LapSample[];
+  cmpSamples: readonly LapSample[];
+  refSpline: TrackSpline | null;
+  cmpSpline: TrackSpline | null;
+  miniPoints: readonly TrackPoint[];
+}
+
 export function GhostReplayView({
   refLap,
   cmpLap,
@@ -250,6 +389,16 @@ export function GhostReplayView({
   cmpSamples,
 }: GhostReplayViewProps) {
   const canRender = useMemo(() => hasTrackCoordinates(refSamples), [refSamples]);
+
+  const refSpline = useMemo<TrackSpline | null>(
+    () => (canRender ? buildTrackSpline(refSamples) : null),
+    [canRender, refSamples],
+  );
+
+  const cmpSpline = useMemo<TrackSpline | null>(
+    () => (canRender && comparing ? buildTrackSpline(cmpSamples) : null),
+    [canRender, comparing, cmpSamples],
+  );
 
   const maxTimeS = useMemo(() => {
     const a = refSamples.length ? refSamples[refSamples.length - 1].t : refLap.lapTimeMs / 1000;
@@ -269,11 +418,8 @@ export function GhostReplayView({
   );
 
   const miniPath = useMemo(
-    () =>
-      miniPoints
-        .map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${p.y.toFixed(1)}`)
-        .join(' '),
-    [miniPoints],
+    () => buildSmoothSvgPath(miniPoints, refSpline?.isClosed ?? false),
+    [miniPoints, refSpline],
   );
 
   const [playing, setPlaying] = useState<boolean>(true);
@@ -282,110 +428,146 @@ export function GhostReplayView({
   const [headingUp, setHeadingUp] = useState<boolean>(true);
   /** Visible vertical world span in metres (smaller = zoomed in closer on the cars). */
   const [viewSpanM, setViewSpanM] = useState<number>(95);
-  /** Normalized scrubber progress `0..1` (maps to `0..maxTimeS` in time mode, `0..1` in dist mode). */
-  const [progress, setProgress] = useState<number>(0.03);
 
+  const initialProg = corners[0]?.jumpD ?? 0.02;
+
+  const viewportRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const progressRef = useRef<number>(progress);
-  progressRef.current = progress;
+  const scrubberRef = useRef<HTMLInputElement | null>(null);
+  const miniDotRef = useRef<SVGCircleElement | null>(null);
 
-  // Reset playback cleanly when the compared laps change.
-  useEffect(() => {
-    setProgress(corners[0]?.jumpD ?? 0.02);
-  }, [refLap.lapNumber, cmpLap?.lapNumber, corners]);
+  const progressRef = useRef<number>(initialProg);
+  const camRotRef = useRef<number>(0);
+  const camRotInitRef = useRef<boolean>(false);
+  const isScrubbingRef = useRef<boolean>(false);
+  const canvasSizeRef = useRef<{ cssW: number; cssH: number; scale: number }>({
+    cssW: 780,
+    cssH: 480,
+    scale: 2,
+  });
+  const refVisMaskRef = useRef<Uint8Array>(new Uint8Array(0));
+  const cmpVisMaskRef = useRef<Uint8Array>(new Uint8Array(0));
 
-  // Smooth 60fps playback animation loop.
-  useEffect(() => {
-    if (!playing || !canRender) return;
-    let rafId = 0;
-    let lastTs = performance.now();
+  const configRef = useRef<ReplayLiveConfig>({
+    playing,
+    speedMul,
+    syncMode,
+    headingUp,
+    viewSpanM,
+    comparing,
+    maxTimeS,
+    refSamples,
+    cmpSamples,
+    refSpline,
+    cmpSpline,
+    miniPoints,
+  });
+  configRef.current = {
+    playing,
+    speedMul,
+    syncMode,
+    headingUp,
+    viewSpanM,
+    comparing,
+    maxTimeS,
+    refSamples,
+    cmpSamples,
+    refSpline,
+    cmpSpline,
+    miniPoints,
+  };
 
-    const step = (now: number) => {
-      const dt = Math.min(0.05, (now - lastTs) / 1000);
-      lastTs = now;
-      const deltaProg = (dt * speedMul) / maxTimeS;
-      const next = (progressRef.current + deltaProg) % 1;
-      progressRef.current = next;
-      setProgress(next);
-      rafId = requestAnimationFrame(step);
-    };
+  const evaluateFrameState = useCallback((prog: number): HudSnapshot => {
+    const cfg = configRef.current;
+    if (!cfg.refSpline) {
+      return { poseA: null, poseB: null, deltaS: 0, gapMetres: 0, progress: prog };
+    }
+    const cursorValue = cfg.syncMode === 'time' ? prog * cfg.maxTimeS : prog;
+    const poseA = sampleCarPoseOnSpline(cfg.refSpline, cfg.refSamples, cfg.syncMode, cursorValue);
+    const poseB =
+      cfg.comparing && cfg.cmpSpline
+        ? sampleCarPoseOnSpline(cfg.cmpSpline, cfg.cmpSamples, cfg.syncMode, cursorValue)
+        : null;
 
-    rafId = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(rafId);
-  }, [playing, speedMul, maxTimeS, canRender]);
+    let deltaS = 0;
+    let gapMetres = 0;
+    if (poseA && poseB && cfg.comparing) {
+      const cmpAtRefD = interpolateSample(cfg.cmpSamples, poseA.sample.d);
+      deltaS = cmpAtRefD ? cmpAtRefD.t - poseA.sample.t : poseB.sample.t - poseA.sample.t;
+      gapMetres = carDistanceMetres(poseA, poseB);
+    }
 
-  const cursorValue = syncMode === 'time' ? progress * maxTimeS : progress;
+    return { poseA, poseB, deltaS, gapMetres, progress: prog };
+  }, []);
 
-  const poseA: CarPose | null = useMemo(
-    () => (canRender ? sampleCarPose(refSamples, syncMode, cursorValue) : null),
-    [canRender, refSamples, syncMode, cursorValue],
-  );
+  const [hud, setHud] = useState<HudSnapshot>(() => evaluateFrameState(initialProg));
 
-  const poseB: CarPose | null = useMemo(
-    () => (canRender && comparing ? sampleCarPose(cmpSamples, syncMode, cursorValue) : null),
-    [canRender, comparing, cmpSamples, syncMode, cursorValue],
-  );
+  const updateDomCursors = useCallback((prog: number, poseA: CarPose | null) => {
+    const scrubber = scrubberRef.current;
+    if (scrubber && !isScrubbingRef.current) {
+      scrubber.value = String(Math.round(prog * 1000));
+    }
+    const dot = miniDotRef.current;
+    if (dot && poseA) {
+      const pt = interpolateTrackPoint(configRef.current.miniPoints, poseA.sample.d);
+      if (pt) {
+        dot.setAttribute('cx', pt.x.toFixed(1));
+        dot.setAttribute('cy', pt.y.toFixed(1));
+      }
+    }
+  }, []);
 
-  // Instantaneous time delta (B - A) at Car A's current distance, plus physical separation in metres.
-  const { deltaS, gapMetres } = useMemo(() => {
-    if (!poseA || !poseB || !comparing) return { deltaS: 0, gapMetres: 0 };
-    const cmpAtRefD = interpolateSample(cmpSamples, poseA.sample.d);
-    const ds = cmpAtRefD ? cmpAtRefD.t - poseA.sample.t : poseB.sample.t - poseA.sample.t;
-    return { deltaS: ds, gapMetres: carDistanceMetres(poseA, poseB) };
-  }, [poseA, poseB, comparing, cmpSamples]);
+  const drawFrame = useCallback((dt: number, snapOverride?: HudSnapshot): HudSnapshot => {
+    const cfg = configRef.current;
+    const snap = snapOverride ?? evaluateFrameState(progressRef.current);
+    const { poseA, poseB, deltaS } = snap;
 
-  const activeCorner = useMemo(() => {
-    const d = poseA?.sample.d ?? progress;
-    return corners.find((c) => d >= c.jumpD && d <= c.endD) ?? null;
-  }, [corners, poseA, progress]);
+    updateDomCursors(snap.progress, poseA);
 
-  const jumpToCorner = useCallback(
-    (c: CornerSegment) => {
-      const nextProg =
-        syncMode === 'time' ? Math.max(0, Math.min(0.99, c.jumpTimeS / maxTimeS)) : c.jumpD;
-      progressRef.current = nextProg;
-      setProgress(nextProg);
-    },
-    [syncMode, maxTimeS],
-  );
-
-  // Paint the top-down 2D Ghost Replay canvas.
-  useEffect(() => {
     const canvas = canvasRef.current;
     if (
       !canvas ||
       !poseA ||
+      !cfg.refSpline ||
       (typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent))
     ) {
-      return;
+      return snap;
     }
     const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+    if (!ctx) return snap;
 
-    const dpr = typeof window !== 'undefined' ? Math.min(2, window.devicePixelRatio || 1) : 1;
-    const cssW = canvas.clientWidth || 780;
-    const cssH = canvas.clientHeight || 500;
-    if (canvas.width !== Math.round(cssW * dpr) || canvas.height !== Math.round(cssH * dpr)) {
-      canvas.width = Math.round(cssW * dpr);
-      canvas.height = Math.round(cssH * dpr);
+    const { cssW, cssH, scale } = canvasSizeRef.current;
+    const targetW = Math.max(1, Math.round(cssW * scale));
+    const targetH = Math.max(1, Math.round(cssH * scale));
+    if (canvas.width !== targetW || canvas.height !== targetH) {
+      canvas.width = targetW;
+      canvas.height = targetH;
     }
 
     ctx.save();
-    ctx.scale(dpr, dpr);
+    ctx.scale(scale, scale);
 
     // Pitch-black motorsport telemetry backdrop
     ctx.fillStyle = '#05070b';
     ctx.fillRect(0, 0, cssW, cssH);
 
-    // Camera center: midpoint between Car A and Car B (shifted slightly down so you see more ahead!)
+    // Camera center: midpoint between Car A and Car B
     const camX = poseB ? (poseA.x + poseB.x) * 0.5 : poseA.x;
     const camZ = poseB ? (poseA.z + poseB.z) * 0.5 : poseA.z;
-    const pxPerMetre = cssH / Math.max(24, viewSpanM);
+    const pxPerMetre = cssH / Math.max(24, cfg.viewSpanM);
 
-    // World -> Screen transform:
-    // In DirectX/LMU world coords (+X = East, +Z = North), standard screen North-Up maps
-    // (wx - camX, -(wz - camZ)). For Heading-Up, rotate so poseA.headingRad points straight UP (-Y).
-    const rot = headingUp ? poseA.headingRad - Math.PI * 0.5 : 0;
+    // Heading-Up rotation with smooth exponential damping to absorb micro curvature jitter
+    const targetRot = cfg.headingUp ? poseA.headingRad - Math.PI * 0.5 : 0;
+    if (!camRotInitRef.current || dt <= 0 || !cfg.headingUp) {
+      camRotRef.current = targetRot;
+      camRotInitRef.current = true;
+    } else {
+      const diff = wrapAngleDelta(targetRot - camRotRef.current);
+      const alpha = 1 - Math.exp(-dt / CAM_ROT_SMOOTH_TAU_S);
+      camRotRef.current += diff * alpha;
+    }
+
+    const rot = camRotRef.current;
     const cosR = Math.cos(rot);
     const sinR = Math.sin(rot);
     const centerScreenX = cssW * 0.44; // leave breathing room on right for floating mini-map
@@ -394,13 +576,13 @@ export function GhostReplayView({
     const toScreen = (wx: number, wz: number): [number, number] => {
       const dx = wx - camX;
       const dz = wz - camZ;
-      const rx = dx * cosR + dz * sinR;
-      const ry = -dx * sinR + dz * cosR;
-      return [centerScreenX + rx * pxPerMetre, centerScreenY - ry * pxPerMetre];
+      return [
+        centerScreenX + (dx * cosR + dz * sinR) * pxPerMetre,
+        centerScreenY - (-dx * sinR + dz * cosR) * pxPerMetre,
+      ];
     };
 
     const headingToScreenAngle = (hRad: number): number => {
-      // Tangent vector in world: (cos(h), sin(h)) -> screen vector
       const tx = Math.cos(hRad);
       const tz = Math.sin(hRad);
       const rx = tx * cosR + tz * sinR;
@@ -412,83 +594,141 @@ export function GhostReplayView({
     const gridPx = Math.max(24, 20 * pxPerMetre);
     ctx.strokeStyle = 'rgba(255,255,255,0.025)';
     ctx.lineWidth = 1;
+    ctx.beginPath();
     for (let gx = centerScreenX % gridPx; gx < cssW; gx += gridPx) {
-      ctx.beginPath();
       ctx.moveTo(gx, 0);
       ctx.lineTo(gx, cssH);
-      ctx.stroke();
     }
     for (let gy = centerScreenY % gridPx; gy < cssH; gy += gridPx) {
-      ctx.beginPath();
       ctx.moveTo(0, gy);
       ctx.lineTo(cssW, gy);
-      ctx.stroke();
     }
+    ctx.stroke();
 
-    // 1. Wide Asphalt Track Ribbon built from Ref Lap (14.5m visual track width)
-    const ribbonPts: [number, number][] = [];
-    for (const s of refSamples) {
-      if (s.x == null || s.z == null) continue;
-      ribbonPts.push(toScreen(s.x, s.z));
+    // Conservative world-space viewport culling radius in metres
+    const maxCornerPx = Math.hypot(
+      Math.max(centerScreenX, cssW - centerScreenX),
+      Math.max(centerScreenY, cssH - centerScreenY),
+    );
+    const viewRadiusM = maxCornerPx / pxPerMetre + 32;
+
+    // 1. Wide Asphalt Track Ribbon built from Ref Lap Centripetal Catmull-Rom Bezier spline
+    const refSegs = cfg.refSpline.segments;
+    if (refVisMaskRef.current.length !== refSegs.length) {
+      refVisMaskRef.current = new Uint8Array(refSegs.length);
     }
+    const refMask = refVisMaskRef.current;
+    const hasVisibleRef = markVisibleSegments(cfg.refSpline, camX, camZ, viewRadiusM, refMask);
 
-    if (ribbonPts.length > 2) {
+    if (hasVisibleRef) {
       const trackWidthPx = Math.max(18, 14.5 * pxPerMetre);
 
-      // Subtle white edge casing
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
-      ctx.strokeStyle = 'rgba(255,255,255,0.11)';
-      ctx.lineWidth = trackWidthPx + 2.5;
       ctx.beginPath();
-      ribbonPts.forEach(([sx, sy], i) => (i === 0 ? ctx.moveTo(sx, sy) : ctx.lineTo(sx, sy)));
+      traceVisibleBezierSpline(
+        ctx,
+        refSegs,
+        refMask,
+        camX,
+        camZ,
+        cosR,
+        sinR,
+        pxPerMetre,
+        centerScreenX,
+        centerScreenY,
+      );
+
+      // Soft outer anti-aliased curb shoulder halo
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.045)';
+      ctx.lineWidth = trackWidthPx + 6;
+      ctx.stroke();
+
+      // Crisp smooth track-limit edge casing
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+      ctx.lineWidth = trackWidthPx + 2.4;
       ctx.stroke();
 
       // Dark asphalt surface
       ctx.strokeStyle = '#151922';
       ctx.lineWidth = trackWidthPx;
-      ctx.beginPath();
-      ribbonPts.forEach(([sx, sy], i) => (i === 0 ? ctx.moveTo(sx, sy) : ctx.lineTo(sx, sy)));
       ctx.stroke();
-    }
 
-    // 2. Reference Lap (A) dashed white racing line
-    if (ribbonPts.length > 2) {
+      // Subtle inner asphalt crown highlight
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.018)';
+      ctx.lineWidth = trackWidthPx * 0.68;
+      ctx.stroke();
+
+      // 2. Reference Lap (A) dashed white racing line (arc-length anchored so dashes never swim)
       ctx.save();
-      ctx.setLineDash([4, 4]);
+      const dashPx = Math.max(4, pxPerMetre * 0.85);
+      const dashPeriod = dashPx * 2;
+      ctx.setLineDash([dashPx, dashPx]);
       ctx.strokeStyle = 'rgba(226, 248, 255, 0.55)';
       ctx.lineWidth = Math.max(1.5, pxPerMetre * 0.16);
-      ctx.beginPath();
-      ribbonPts.forEach(([sx, sy], i) => (i === 0 ? ctx.moveTo(sx, sy) : ctx.lineTo(sx, sy)));
-      ctx.stroke();
+      ctx.lineCap = 'butt';
+
+      let idx = 0;
+      while (idx < refSegs.length) {
+        if (refMask[idx] === 0) {
+          idx++;
+          continue;
+        }
+        const runStart = idx;
+        ctx.lineDashOffset = -((refSegs[runStart].cumLenM * pxPerMetre) % dashPeriod);
+        ctx.beginPath();
+        const first = refSegs[runStart];
+        const [sx0, sy0] = toScreen(first.p1x, first.p1z);
+        ctx.moveTo(sx0, sy0);
+
+        while (idx < refSegs.length && refMask[idx] !== 0) {
+          const s = refSegs[idx];
+          const [sc1x, sc1y] = toScreen(s.c1x, s.c1z);
+          const [sc2x, sc2y] = toScreen(s.c2x, s.c2z);
+          const [sp2x, sp2y] = toScreen(s.p2x, s.p2z);
+          ctx.bezierCurveTo(sc1x, sc1y, sc2x, sc2y, sp2x, sp2y);
+          idx++;
+        }
+        ctx.stroke();
+      }
       ctx.restore();
     }
 
-    // 3. Compare Lap (B) input-colored racing line (green = throttle, red = brake, gold = coast)
-    if (comparing && cmpSamples.length > 2) {
-      ctx.lineCap = 'round';
-      ctx.lineWidth = Math.max(2.2, pxPerMetre * 0.24);
-      for (let i = 1; i < cmpSamples.length; i++) {
-        const p0 = cmpSamples[i - 1];
-        const p1 = cmpSamples[i];
-        if (p0.x == null || p0.z == null || p1.x == null || p1.z == null) continue;
-        const [x0, y0] = toScreen(p0.x, p0.z);
-        const [x1, y1] = toScreen(p1.x, p1.z);
-        // Cull segments far outside viewport for silky 60fps
-        if (
-          Math.max(x0, x1) < -60 ||
-          Math.min(x0, x1) > cssW + 60 ||
-          Math.max(y0, y1) < -60 ||
-          Math.min(y0, y1) > cssH + 60
-        ) {
-          continue;
+    // 3. Compare Lap (B) smooth input-colored racing line (batched by color zone)
+    if (cfg.comparing && cfg.cmpSpline) {
+      const cmpSegs = cfg.cmpSpline.segments;
+      if (cmpVisMaskRef.current.length !== cmpSegs.length) {
+        cmpVisMaskRef.current = new Uint8Array(cmpSegs.length);
+      }
+      const cmpMask = cmpVisMaskRef.current;
+      if (markVisibleSegments(cfg.cmpSpline, camX, camZ, viewRadiusM, cmpMask)) {
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.lineWidth = Math.max(2.2, pxPerMetre * 0.24);
+
+        let idx = 0;
+        while (idx < cmpSegs.length) {
+          if (cmpMask[idx] === 0) {
+            idx++;
+            continue;
+          }
+          const zone = cmpSegs[idx].inputZone;
+          ctx.strokeStyle = INPUT_ZONE_COLORS[zone];
+          ctx.beginPath();
+          const first = cmpSegs[idx];
+          const [sx0, sy0] = toScreen(first.p1x, first.p1z);
+          ctx.moveTo(sx0, sy0);
+
+          while (idx < cmpSegs.length && cmpMask[idx] !== 0 && cmpSegs[idx].inputZone === zone) {
+            const s = cmpSegs[idx];
+            const [sc1x, sc1y] = toScreen(s.c1x, s.c1z);
+            const [sc2x, sc2y] = toScreen(s.c2x, s.c2z);
+            const [sp2x, sp2y] = toScreen(s.p2x, s.p2z);
+            ctx.bezierCurveTo(sc1x, sc1y, sc2x, sc2y, sp2x, sp2y);
+            idx++;
+          }
+          ctx.stroke();
         }
-        ctx.strokeStyle =
-          p1.brk > 0.12 ? '#ff3b46' : p1.thr > 0.45 ? '#2ee6a0' : 'rgba(245, 183, 0, 0.75)';
-        ctx.beginPath();
-        ctx.moveTo(x0, y0);
-        ctx.lineTo(x1, y1);
-        ctx.stroke();
       }
     }
 
@@ -540,7 +780,118 @@ export function GhostReplayView({
     }
 
     ctx.restore();
-  }, [poseA, poseB, refSamples, cmpSamples, comparing, viewSpanM, headingUp, deltaS]);
+    return snap;
+  }, [evaluateFrameState, updateDomCursors]);
+
+  // Measure viewport once and track container resizes without forcing layout reflow inside RAF.
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!el || !canRender) return;
+
+    const updateSize = () => {
+      const cssW = el.clientWidth || 780;
+      const cssH = el.clientHeight || 480;
+      const nativeDpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
+      let scale = Math.min(2, Math.max(2, nativeDpr));
+      if (cssW * cssH * scale * scale > MAX_CANVAS_BACKING_PIXELS) {
+        scale = Math.max(1, Math.sqrt(MAX_CANVAS_BACKING_PIXELS / Math.max(1, cssW * cssH)));
+      }
+      canvasSizeRef.current = { cssW, cssH, scale };
+      drawFrame(0);
+    };
+
+    updateSize();
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(updateSize);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
+    return undefined;
+  }, [canRender, drawFrame]);
+
+  // Reset playback cleanly when the compared laps change.
+  useEffect(() => {
+    const startProg = corners[0]?.jumpD ?? 0.02;
+    progressRef.current = startProg;
+    camRotInitRef.current = false;
+    const snap = drawFrame(0);
+    setHud(snap);
+  }, [refLap.lapNumber, cmpLap?.lapNumber, corners, drawFrame]);
+
+  // Repaint immediately when camera mode or sync mode changes (snap camera heading cleanly).
+  useEffect(() => {
+    if (!canRender) return;
+    camRotInitRef.current = false;
+    const snap = drawFrame(0);
+    setHud(snap);
+  }, [canRender, headingUp, syncMode, comparing, drawFrame]);
+
+  // Repaint immediately on zoom change (even while paused) without resetting camera smoothing.
+  useEffect(() => {
+    if (!canRender) return;
+    drawFrame(0);
+  }, [canRender, viewSpanM, drawFrame]);
+
+  // Native refresh-rate (60/120/144fps) canvas playback loop decoupled from React re-renders.
+  useEffect(() => {
+    if (!playing || !canRender) {
+      if (canRender) {
+        setHud(drawFrame(0));
+      }
+      return;
+    }
+
+    let rafId = 0;
+    let lastTs = performance.now();
+    let lastHudSyncTs = lastTs;
+
+    const step = (now: number) => {
+      const dt = Math.min(0.05, Math.max(0, (now - lastTs) / 1000));
+      lastTs = now;
+
+      const cfg = configRef.current;
+      if (!isScrubbingRef.current && dt > 0) {
+        const prev = progressRef.current;
+        const deltaProg = (dt * cfg.speedMul) / cfg.maxTimeS;
+        const next = (prev + deltaProg) % 1;
+        if (next < prev - 0.5 && !cfg.refSpline?.isClosed) {
+          camRotInitRef.current = false;
+        }
+        progressRef.current = next;
+      }
+
+      const snap = drawFrame(dt);
+
+      if (now - lastHudSyncTs >= HUD_SYNC_INTERVAL_MS) {
+        lastHudSyncTs = now;
+        setHud(snap);
+      }
+
+      rafId = requestAnimationFrame(step);
+    };
+
+    rafId = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(rafId);
+  }, [playing, canRender, drawFrame]);
+
+  const { poseA, poseB, deltaS, gapMetres } = hud;
+
+  const activeCorner = useMemo(() => {
+    const d = poseA?.sample.d ?? hud.progress;
+    return corners.find((c) => d >= c.jumpD && d <= c.endD) ?? null;
+  }, [corners, poseA, hud.progress]);
+
+  const jumpToCorner = useCallback(
+    (c: CornerSegment) => {
+      const nextProg =
+        syncMode === 'time' ? Math.max(0, Math.min(0.99, c.jumpTimeS / maxTimeS)) : c.jumpD;
+      progressRef.current = nextProg;
+      camRotInitRef.current = false;
+      const snap = drawFrame(0);
+      setHud(snap);
+    },
+    [syncMode, maxTimeS, drawFrame],
+  );
 
   if (!canRender) {
     return (
@@ -571,7 +922,10 @@ export function GhostReplayView({
       }}
     >
       {/* ================= MAIN 2D TOP-DOWN VIEWPORT ================= */}
-      <div style={{ position: 'relative', height: 480, width: '100%', overflow: 'hidden' }}>
+      <div
+        ref={viewportRef}
+        style={{ position: 'relative', height: 480, width: '100%', overflow: 'hidden' }}
+      >
         <canvas
           ref={canvasRef}
           style={{ display: 'block', width: '100%', height: '100%' }}
@@ -615,11 +969,10 @@ export function GhostReplayView({
             top: 12,
             right: 12,
             width: 158,
-            background: 'rgba(9, 12, 18, 0.90)',
+            background: 'rgba(9, 12, 18, 0.94)',
             border: '1px solid var(--line-2)',
             borderRadius: 10,
             padding: '8px 8px 6px',
-            backdropFilter: 'blur(8px)',
             boxShadow: '0 8px 24px rgba(0,0,0,0.5)',
           }}
         >
@@ -673,9 +1026,10 @@ export function GhostReplayView({
                 </g>
               );
             })}
-            {/* Live car dot */}
+            {/* Live car dot (updated directly in RAF for 60/120fps smoothness) */}
             {miniCursor && (
               <circle
+                ref={miniDotRef}
                 cx={miniCursor.x}
                 cy={miniCursor.y}
                 r={4}
@@ -753,9 +1107,8 @@ export function GhostReplayView({
             gap: 8,
             padding: '5px 12px',
             borderRadius: 99,
-            background: 'rgba(9, 12, 18, 0.86)',
+            background: 'rgba(9, 12, 18, 0.92)',
             border: '1px solid var(--line-2)',
-            backdropFilter: 'blur(8px)',
           }}
         >
           <span className="mono" style={{ fontSize: 11, color: 'var(--tx-2)' }}>
@@ -896,14 +1249,26 @@ export function GhostReplayView({
             );
           })}
           <input
+            ref={scrubberRef}
             type="range"
             min={0}
             max={1000}
-            value={Math.round(progress * 1000)}
+            defaultValue={Math.round(initialProg * 1000)}
+            onPointerDown={() => {
+              isScrubbingRef.current = true;
+            }}
+            onPointerUp={() => {
+              isScrubbingRef.current = false;
+            }}
+            onPointerCancel={() => {
+              isScrubbingRef.current = false;
+            }}
             onChange={(e) => {
               const p = +e.target.value / 1000;
               progressRef.current = p;
-              setProgress(p);
+              camRotInitRef.current = false;
+              const snap = drawFrame(0);
+              setHud(snap);
             }}
             style={{ width: '100%', accentColor: '#ff3b46' }}
           />

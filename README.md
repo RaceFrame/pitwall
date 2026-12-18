@@ -135,10 +135,10 @@ See [`docs/releasing.md`](docs/releasing.md) for signing details.
 ## Further reading
 
 - [`docs/architecture.md`](docs/architecture.md) — data flow, the telemetry contract, the
-  overlay window strategy, and the roadmap.
+  overlay window strategy.
 - [`docs/releasing.md`](docs/releasing.md) — signed auto-updates, SHA-256 checksums, build
   provenance, and Windows SmartScreen code signing.
-- [`PRIVACY.md`](PRIVACY.md) — privacy policy (local-only telemetry, no user tracking).
+- [`PRIVACY.md`](PRIVACY.md) — privacy policy (local recording and optional sharing).
 - [`CLAUDE.md`](CLAUDE.md) — quick reference for AI-assisted development sessions.
 
 ## License

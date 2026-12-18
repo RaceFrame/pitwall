@@ -280,6 +280,29 @@ pub struct Frame {
     pub weather: Option<Weather>,
 }
 
+/// Live lifecycle state of the connected simulator.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SimStatus {
+    /// Simulator process is not running / shared memory unavailable.
+    #[default]
+    Offline,
+    /// Simulator is running in menus / lobby with no car loaded on track.
+    Menu,
+    /// Session and car are loaded, driver is in Pit Garage / Car Setup / Monitor.
+    Garage,
+    /// Driver is in the cockpit in real-time physics on track / pit lane.
+    Driving,
+}
+
+/// Lifecycle status notification pushed over the telemetry channel.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StatusUpdate {
+    pub source: Source,
+    pub status: SimStatus,
+}
+
 /// Session metadata. Mirrors the `SessionFrame` TS contract.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -294,6 +317,9 @@ pub struct Session {
     pub track_temp_c: f64,
     /// Ambient air temperature, °C.
     pub air_temp_c: f64,
+    /// Car's maximum fuel tank capacity in litres, when reported by the sim.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fuel_capacity_l: Option<f64>,
 }
 
 /// Session category.

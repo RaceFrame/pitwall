@@ -2,9 +2,9 @@
    PITWALL — Live Reference Lap Engine (Ghost Look-Ahead &
    Brake Point Indicator).
 
-   Powers real-time driving coaching overlays against a
-   reference lap (your personal best recorded lap, an imported
-   pro lap, or the built-in synthetic lap for UI previews).
+   Powers real-time driving cues against a reference lap
+   (your personal best recorded lap, an imported reference
+   lap, or the built-in synthetic lap for UI previews).
    ============================================================ */
 import { createContext, useContext } from 'react';
 

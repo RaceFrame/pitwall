@@ -134,6 +134,13 @@ pub fn extract_session(snap: &LmuSnapshot) -> Session {
         None
     };
 
+    let fuel_cap = telem.m_fuel_capacity;
+    let fuel_capacity_l = if fuel_cap.is_finite() && fuel_cap > 5.0 {
+        Some(fuel_cap)
+    } else {
+        None
+    };
+
     Session {
         source: Source::Lmu,
         track_name,
@@ -142,6 +149,7 @@ pub fn extract_session(snap: &LmuSnapshot) -> Session {
         total_laps,
         track_temp_c: scoring.m_track_temp,
         air_temp_c: scoring.m_ambient_temp,
+        fuel_capacity_l,
     }
 }
 
@@ -543,21 +551,28 @@ fn extract_multicar(
 
 #[cfg(windows)]
 mod imp {
-    use std::time::{Duration, SystemTime, UNIX_EPOCH};
+    use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
     use async_trait::async_trait;
 
     use super::{extract_frame, extract_session, FuelTracker};
     use crate::telemetry::lmu::reader::{LmuSharedMemory, LmuSnapshot};
     use crate::telemetry::model::{Frame, Session, SessionType};
-    use crate::telemetry::{Result, TelemetrySource};
+    use crate::telemetry::{Error, Result, SourceEvent, TelemetrySource};
 
-    /// Retry cadence while waiting for LMU to start or for the player to enter a car.
+    /// Retry cadence while waiting for LMU to launch.
     const RETRY_DELAY: Duration = Duration::from_millis(250);
-    /// Poll delay while waiting between sessions / in the garage.
-    const MENU_WAIT_DELAY: Duration = Duration::from_millis(100);
-    /// How often (in frames, ~1 s at 60 Hz) to re-check car/track/session changes.
-    const SESSION_POLL_STRIDE: u32 = 60;
+    /// Poll cadence while LMU is open in menus / lobby (no car loaded).
+    const MENU_POLL_DELAY: Duration = Duration::from_millis(150);
+    /// Poll cadence while parked in Pit Garage / Car Setup screen (~12 Hz).
+    const GARAGE_POLL_DELAY: Duration = Duration::from_millis(80);
+    /// How often to verify `LMU_Data` is still owned by a running LMU process when
+    /// no simulation clock is advancing (close + reopen probe).
+    const LIVENESS_PROBE_INTERVAL: Duration = Duration::from_secs(1);
+    /// Consider simulation clocks frozen after this duration before probing liveness.
+    const CLOCK_STALL_THRESHOLD: Duration = Duration::from_millis(1_500);
+    /// How often (in frames, ~0.5 s at 60 Hz) to re-check car/track/session changes on track.
+    const SESSION_POLL_STRIDE: u32 = 30;
 
     fn session_key(s: &Session) -> (String, String, SessionType) {
         (s.track_name.clone(), s.car_name.clone(), s.session_type)
@@ -572,17 +587,21 @@ mod imp {
 
     /// Live Le Mans Ultimate telemetry source backed by the `LMU_Data` shared mapping.
     pub struct LmuSource {
-        shm: LmuSharedMemory,
+        shm: Option<LmuSharedMemory>,
         initial: Option<LmuSnapshot>,
         fuel_tracker: FuelTracker,
         last_session_key: Option<(String, String, SessionType)>,
         pending_session: Option<Session>,
         frame_count: u32,
+        was_in_menu: bool,
+        last_clocks: Option<(u64, u64)>,
+        last_clock_move: Instant,
+        last_probe: Instant,
     }
 
     impl LmuSource {
-        /// Wait until LMU's `LMU_Data` mapping is open and the player is in a car.
-        /// Cancellable via Tokio task abort if the user switches sims.
+        /// Wait until LMU's `LMU_Data` mapping exists (even if LMU is still in
+        /// its Main Menu with no car loaded yet). Cancellable via Tokio abort.
         pub async fn connect() -> Result<Self> {
             let shm = loop {
                 match LmuSharedMemory::open() {
@@ -591,21 +610,36 @@ mod imp {
                 }
             };
 
-            let initial = loop {
-                if let Some(snap) = shm.read_snapshot() {
-                    break snap;
-                }
-                tokio::time::sleep(RETRY_DELAY).await;
-            };
+            let initial = shm.read_snapshot();
+            let now = Instant::now();
 
             Ok(Self {
-                shm,
-                initial: Some(initial),
+                shm: Some(shm),
+                initial,
                 fuel_tracker: FuelTracker::default(),
                 last_session_key: None,
                 pending_session: None,
                 frame_count: 0,
+                was_in_menu: false,
+                last_clocks: None,
+                last_clock_move: now,
+                last_probe: now,
             })
+        }
+
+        /// Drop our handle to `LMU_Data` and immediately reopen it.
+        /// Because Windows destroys a named file mapping the instant the last
+        /// handle closes, this returns `false` the moment LMU exits or crashes.
+        fn probe_alive(&mut self) -> bool {
+            self.last_probe = Instant::now();
+            self.shm = None;
+            match LmuSharedMemory::open() {
+                Ok(shm) => {
+                    self.shm = Some(shm);
+                    true
+                }
+                Err(_) => false,
+            }
         }
 
         fn detect_session_change(&mut self, snap: &LmuSnapshot) {
@@ -617,12 +651,20 @@ mod imp {
                 self.pending_session = Some(session);
             }
         }
+
+        fn read_current_snapshot(&self) -> Option<LmuSnapshot> {
+            self.shm.as_ref().and_then(|s| s.read_snapshot())
+        }
     }
 
     #[async_trait]
     impl TelemetrySource for LmuSource {
         async fn session(&mut self) -> Option<Session> {
-            let snap = self.initial.as_ref().cloned().or_else(|| self.shm.read_snapshot())?;
+            let snap = self
+                .initial
+                .as_ref()
+                .cloned()
+                .or_else(|| self.read_current_snapshot())?;
             let session = extract_session(&snap);
             self.last_session_key = Some(session_key(&session));
             self.pending_session = None;
@@ -634,25 +676,69 @@ mod imp {
         }
 
         async fn next_frame(&mut self) -> Result<Frame> {
-            let mut returned_from_menu = false;
-            let snap = if let Some(first) = self.initial.take() {
-                first
-            } else {
-                loop {
-                    if let Some(s) = self.shm.read_snapshot() {
-                        break s;
-                    }
-                    returned_from_menu = true;
-                    tokio::time::sleep(MENU_WAIT_DELAY).await;
+            loop {
+                match self.next_event().await? {
+                    SourceEvent::Frame { frame, .. } => return Ok(frame),
+                    SourceEvent::Menu => continue,
                 }
+            }
+        }
+
+        async fn next_event(&mut self) -> Result<SourceEvent> {
+            let snap = if let Some(first) = self.initial.take() {
+                Some(first)
+            } else {
+                self.read_current_snapshot()
             };
 
+            let Some(snap) = snap else {
+                // Player is in LMU main menu / lobby / loading (no vehicle active).
+                self.was_in_menu = true;
+                self.last_session_key = None;
+                self.last_clocks = None;
+                if self.last_probe.elapsed() >= LIVENESS_PROBE_INTERVAL && !self.probe_alive() {
+                    return Err(Error::Ended);
+                }
+                tokio::time::sleep(MENU_POLL_DELAY).await;
+                return Ok(SourceEvent::Menu);
+            };
+
+            // Verify LMU hasn't exited/frozen while leaving stale snapshot bytes behind.
+            let clocks = (
+                snap.scoring_info.m_current_et.to_bits(),
+                snap.player_telemetry.m_elapsed_time.to_bits(),
+            );
+            if self.last_clocks != Some(clocks) {
+                self.last_clocks = Some(clocks);
+                self.last_clock_move = Instant::now();
+            } else if self.last_clock_move.elapsed() >= CLOCK_STALL_THRESHOLD
+                && self.last_probe.elapsed() >= LIVENESS_PROBE_INTERVAL
+            {
+                if !self.probe_alive() {
+                    return Err(Error::Ended);
+                }
+                // Re-read after confirming LMU is still alive; if it dropped to menu, report Menu.
+                if self.read_current_snapshot().is_none() {
+                    self.was_in_menu = true;
+                    self.last_session_key = None;
+                    return Ok(SourceEvent::Menu);
+                }
+            }
+
+            let in_realtime = snap.scoring_info.m_in_realtime != 0;
             self.frame_count = self.frame_count.wrapping_add(1);
-            if returned_from_menu || self.frame_count % SESSION_POLL_STRIDE == 0 {
+            if self.was_in_menu || !in_realtime || self.frame_count % SESSION_POLL_STRIDE == 0 {
+                self.was_in_menu = false;
                 self.detect_session_change(&snap);
             }
 
-            Ok(extract_frame(&snap, &mut self.fuel_tracker, epoch_ms()))
+            if !in_realtime {
+                // In Pit Garage / Car Setup: gentle poll cadence while keeping live fuel slider fresh.
+                tokio::time::sleep(GARAGE_POLL_DELAY).await;
+            }
+
+            let frame = extract_frame(&snap, &mut self.fuel_tracker, epoch_ms());
+            Ok(SourceEvent::Frame { frame, in_realtime })
         }
     }
 }

@@ -42,6 +42,7 @@ export interface LapSample {
 
 export interface RecordedLap {
   lapNumber: number;
+  startedAtMs?: number;
   lapTimeMs: number;
   valid: boolean;
   fuelUsedL: number;
@@ -534,6 +535,129 @@ export function projectTrackPoints(
     });
   }
   return out;
+}
+
+/**
+ * Compute cubic Bezier control points `(c1, c2)` for the Centripetal
+ * Catmull-Rom spline (`alpha = 0.5`) spanning `p1 -> p2` with neighbors
+ * `p0` and `p3`. Centripetal parameterization guarantees smooth C1 curves
+ * with zero cusps or self-intersections even when sample spacing varies.
+ */
+export function catmullRomBezierControls(
+  p0x: number,
+  p0y: number,
+  p1x: number,
+  p1y: number,
+  p2x: number,
+  p2y: number,
+  p3x: number,
+  p3y: number,
+): [number, number, number, number] {
+  const d1 = Math.hypot(p1x - p0x, p1y - p0y);
+  const d2 = Math.hypot(p2x - p1x, p2y - p1y);
+  const d3 = Math.hypot(p3x - p2x, p3y - p2y);
+
+  if (d2 < 1e-6) {
+    return [p1x, p1y, p2x, p2y];
+  }
+
+  const d1a = Math.sqrt(Math.max(d1, 1e-6));
+  const d2a = Math.sqrt(d2);
+  const d3a = Math.sqrt(Math.max(d3, 1e-6));
+
+  const d1a2 = d1a * d1a;
+  const d2a2 = d2a * d2a;
+  const d3a2 = d3a * d3a;
+
+  const denom1 = 3 * d1a * (d1a + d2a);
+  const denom2 = 3 * d3a * (d3a + d2a);
+
+  const c1x =
+    d1 > 1e-5 && denom1 > 1e-9
+      ? (d1a2 * p2x - d2a2 * p0x + (2 * d1a2 + 3 * d1a * d2a + d2a2) * p1x) / denom1
+      : p1x + (p2x - p1x) / 3;
+  const c1y =
+    d1 > 1e-5 && denom1 > 1e-9
+      ? (d1a2 * p2y - d2a2 * p0y + (2 * d1a2 + 3 * d1a * d2a + d2a2) * p1y) / denom1
+      : p1y + (p2y - p1y) / 3;
+
+  const c2x =
+    d3 > 1e-5 && denom2 > 1e-9
+      ? (d3a2 * p1x - d2a2 * p3x + (2 * d3a2 + 3 * d3a * d2a + d2a2) * p2x) / denom2
+      : p2x - (p2x - p1x) / 3;
+  const c2y =
+    d3 > 1e-5 && denom2 > 1e-9
+      ? (d3a2 * p1y - d2a2 * p3y + (2 * d3a2 + 3 * d3a * d2a + d2a2) * p2y) / denom2
+      : p2y - (p2y - p1y) / 3;
+
+  return [c1x, c1y, c2x, c2y];
+}
+
+/**
+ * Convert a polyline of 2D points into a smooth SVG cubic Bezier path (`M ... C ...`)
+ * using Centripetal Catmull-Rom interpolation.
+ */
+export function buildSmoothSvgPath(
+  points: readonly { x: number; y: number }[],
+  closed = false,
+): string {
+  if (points.length === 0) return '';
+  if (points.length === 1) return `M${points[0].x.toFixed(1)},${points[0].y.toFixed(1)}`;
+  if (points.length === 2) {
+    return `M${points[0].x.toFixed(1)},${points[0].y.toFixed(1)} L${points[1].x.toFixed(1)},${points[1].y.toFixed(1)}`;
+  }
+
+  // Deduplicate exact-overlap endpoints when closed so tangents wrap cleanly.
+  const pts: { x: number; y: number }[] = [points[0]];
+  for (let i = 1; i < points.length; i++) {
+    const prev = pts[pts.length - 1];
+    if (Math.hypot(points[i].x - prev.x, points[i].y - prev.y) > 1e-3) {
+      pts.push(points[i]);
+    }
+  }
+  const hasDuplicateEnd =
+    closed &&
+    pts.length > 2 &&
+    Math.hypot(pts[pts.length - 1].x - pts[0].x, pts[pts.length - 1].y - pts[0].y) < 1e-2;
+  const n = hasDuplicateEnd ? pts.length - 1 : pts.length;
+  if (n < 3) {
+    return pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+  }
+
+  const segCount = closed ? n : n - 1;
+  const parts: string[] = [`M${pts[0].x.toFixed(1)},${pts[0].y.toFixed(1)}`];
+
+  for (let i = 0; i < segCount; i++) {
+    const p1 = pts[i];
+    const p2 = pts[(i + 1) % n];
+    const p0 = closed
+      ? pts[(i - 1 + n) % n]
+      : i > 0
+        ? pts[i - 1]
+        : { x: 2 * p1.x - p2.x, y: 2 * p1.y - p2.y };
+    const p3 = closed
+      ? pts[(i + 2) % n]
+      : i + 2 < n
+        ? pts[i + 2]
+        : { x: 2 * p2.x - p1.x, y: 2 * p2.y - p1.y };
+
+    const [c1x, c1y, c2x, c2y] = catmullRomBezierControls(
+      p0.x,
+      p0.y,
+      p1.x,
+      p1.y,
+      p2.x,
+      p2.y,
+      p3.x,
+      p3.y,
+    );
+    parts.push(
+      `C${c1x.toFixed(1)},${c1y.toFixed(1)} ${c2x.toFixed(1)},${c2y.toFixed(1)} ${p2.x.toFixed(1)},${p2.y.toFixed(1)}`,
+    );
+  }
+
+  if (closed) parts.push('Z');
+  return parts.join(' ');
 }
 
 /**

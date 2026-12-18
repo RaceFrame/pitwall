@@ -4,12 +4,13 @@
    <TelemetryProvider> mounted they run on the built-in
    simulator, so the page doubles as a live demo.
    ============================================================ */
-import { useMemo, useState, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type MouseEvent, type ReactNode } from 'react';
 import { DeltaWidget, EnergyWidget, Icon, InputsWidget, WIDGET_CATALOG } from '@pitwall/ui';
 
 /* Icons the shared set doesn't have (it's a cockpit set, not a marketing set). */
 const EXTRA_ICONS: Record<string, { d: string; fill?: boolean }> = {
   download: { d: 'M12 3v12m0 0l-5-5m5 5l5-5M4 21h16' },
+  expand: { d: 'M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7' },
   shield: { d: 'M12 2l7 3v6c0 5-3.4 9.4-7 11-3.6-1.6-7-6-7-11V5l7-3zm-2.5 10.5l2 2 4-4.5' },
   github: {
     fill: true,
@@ -135,22 +136,219 @@ const FEATURES: { icon: string; title: string; body: ReactNode }[] = [
     body: (
       <>
         Rust backend + Tauri 2 shell. Telemetry streams over a dedicated 60 Hz IPC channel
-        with auto-reconnect and zero impact on your sim frame times.
+        with automatic reconnection when your sim restarts.
       </>
     ),
   },
   {
     icon: 'shield',
-    title: '100% offline & zero account',
+    title: 'Local recording by default',
     body: (
       <>
-        <b>No login, no sign-up, no email</b>, and zero telemetry sent to any server. MIT open
-        source with verifiable SHA-256 CI builds — future cloud sharing &amp; leaderboards will
-        always remain strictly <b>opt-in</b>.
+        <b>Compare laps offline.</b> Keep your recordings on your PC, export a JSON file or choose a session to share.
       </>
     ),
   },
 ];
+
+interface AppScreenItem {
+  id: string;
+  tag: string;
+  label: string;
+  title: string;
+  caption: string;
+  src: string;
+  width: number;
+  height: number;
+  highlights: string[];
+}
+
+const APP_SCREENS: AppScreenItem[] = [
+  {
+    id: 'replay',
+    tag: '2D GHOST REPLAY',
+    label: '2D Ghost Replay',
+    title: 'Top-Down 2D Ghost Replay & Corner Breakdown',
+    caption:
+      'Porsche 911 RSR-19 at Autódromo José Carlos Pace (LMU) — compare Reference (A) vs Compare (B) cars side by side with Heading-Up camera, live throttle/brake/RPM pills, and automatic corner-by-corner deltas.',
+    src: '/screens/ghost-replay-2d.png',
+    width: 1911,
+    height: 1099,
+    highlights: ['Time & Distance sync', 'Auto corner zones (T1–T6)', '0.25× – 2× scrubbable timeline'],
+  },
+  {
+    id: 'analysis',
+    tag: 'LAP TELEMETRY',
+    label: 'Session Analysis',
+    title: 'Track Delta Heatmap & Synchronized Traces',
+    caption:
+      'Completed laps are saved locally in the background. Inspect the green/red circuit delta heatmap alongside synchronized cumulative time delta, speed, pedal traces, steering angle and Virtual Energy.',
+    src: '/screens/session-analysis.png',
+    width: 2176,
+    height: 1108,
+    highlights: ['Circuit delta heatmap', 'Synced multi-channel hover', '1-click local JSON export'],
+  },
+  {
+    id: 'library',
+    tag: 'DESKTOP CONTROL',
+    label: 'Widget Library',
+    title: `${WIDGET_CATALOG.length} customizable HUD widgets`,
+    caption:
+      'Pick only the overlays you want on track: Inputs & Ghost look-ahead, Brake Coach, 360° Proximity Radar, Multiclass Relative & Standings, Live Track Map, Weather & Flags, LMU Track Limits & LiCo, Hybrid Energy and Electronics.',
+    src: '/screens/widget-library.png',
+    width: 2174,
+    height: 1381,
+    highlights: ['Frameless HUD mode', 'Global F8 toggle in-sim', 'Per-discipline saved profiles'],
+  },
+];
+
+function AppScreenshotsShowcase() {
+  const [activeIdx, setActiveIdx] = useState(0);
+  const [zoomOpen, setZoomOpen] = useState(false);
+  const current = APP_SCREENS[activeIdx] ?? APP_SCREENS[0];
+
+  useEffect(() => {
+    if (!zoomOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setZoomOpen(false);
+      else if (e.key === 'ArrowRight') setActiveIdx((i) => (i + 1) % APP_SCREENS.length);
+      else if (e.key === 'ArrowLeft') setActiveIdx((i) => (i - 1 + APP_SCREENS.length) % APP_SCREENS.length);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [zoomOpen]);
+
+  return (
+    <div className="lp-showcase">
+      <div className="lp-showcase-tabs" role="tablist" aria-label="PITWALL desktop screenshots">
+        {APP_SCREENS.map((item, idx) => {
+          const active = idx === activeIdx;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              className={`lp-showcase-tab${active ? ' active' : ''}`}
+              onClick={() => setActiveIdx(idx)}
+            >
+              <img
+                src={item.src}
+                alt={item.title}
+                width={item.width}
+                height={item.height}
+                loading="lazy"
+                className="lp-showcase-thumb"
+              />
+              <div className="lp-showcase-tab-meta">
+                <span className="lp-showcase-tab-tag">0{idx + 1} · {item.tag}</span>
+                <b>{item.label}</b>
+              </div>
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="lp-showcase-stage">
+        <div
+          className="lp-showcase-frame"
+          onClick={() => setZoomOpen(true)}
+          role="button"
+          tabIndex={0}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              setZoomOpen(true);
+            }
+          }}
+          aria-label={`Zoom screenshot: ${current.title}`}
+        >
+          <div className="lp-showcase-bar">
+            <span className="lp-win-dots" aria-hidden="true">
+              <i />
+              <i />
+              <i />
+            </span>
+            <span className="mono lp-showcase-win-title">PITWALL DESKTOP — {current.tag}</span>
+            <span className="lp-showcase-zoom-hint">
+              <LIcon name="expand" size={13} />
+              Click to zoom
+            </span>
+          </div>
+          <img
+            key={current.id}
+            src={current.src}
+            alt={current.title}
+            width={current.width}
+            height={current.height}
+            className="lp-showcase-img"
+          />
+        </div>
+
+        <div className="lp-showcase-caption">
+          <div>
+            <h3>{current.title}</h3>
+            <p>{current.caption}</p>
+          </div>
+          <div className="lp-showcase-chips">
+            {current.highlights.map((h) => (
+              <span key={h} className="chip">
+                {h}
+              </span>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {zoomOpen && (
+        <div
+          className="lp-lightbox"
+          role="dialog"
+          aria-modal="true"
+          aria-label={current.title}
+          onClick={() => setZoomOpen(false)}
+        >
+          <div className="lp-lightbox-inner" onClick={(e) => e.stopPropagation()}>
+            <div className="lp-lightbox-head">
+              <div>
+                <span className="chip" style={{ color: 'var(--accent)', marginRight: 10 }}>
+                  {current.tag}
+                </span>
+                <b>{current.title}</b>
+              </div>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button
+                  type="button"
+                  className="btn ghost"
+                  onClick={() => setActiveIdx((i) => (i - 1 + APP_SCREENS.length) % APP_SCREENS.length)}
+                >
+                  ← Prev
+                </button>
+                <button
+                  type="button"
+                  className="btn ghost"
+                  onClick={() => setActiveIdx((i) => (i + 1) % APP_SCREENS.length)}
+                >
+                  Next →
+                </button>
+                <button type="button" className="btn primary" onClick={() => setZoomOpen(false)}>
+                  Close (Esc)
+                </button>
+              </div>
+            </div>
+            <img
+              src={current.src}
+              alt={current.title}
+              width={current.width}
+              height={current.height}
+              className="lp-lightbox-img"
+            />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
 
 /* Synthetic Le Mans telemetry pair for the interactive landing analysis preview. */
 interface PreviewPoint {
@@ -362,6 +560,7 @@ export function Landing() {
           PIT<b>WALL</b>
         </div>
         <div className="lp-nav-links">
+          <a href="#app">Inside the App</a>
           <a href="#widgets">Widgets</a>
           <a href="#analysis">Analysis</a>
           <a href="#features">Features</a>
@@ -384,21 +583,21 @@ export function Landing() {
         <div className="page-anim">
           <span className="lp-eyebrow">
             <span className="dot live" />
-            FREE · 100% OFFLINE · NO ACCOUNT · LMU · IRACING · ACC
+            FREE · WINDOWS 10/11 · NO ACCOUNT REQUIRED
           </span>
           <h1 className="lp-title">
             Your pit wall.
             <span className="stroke">On your screen.</span>
           </h1>
           <p className="lp-sub">
-            PITWALL floats <b>pro esports overlays</b> over your sim and records every lap
-            locally for <b>2D Ghost Replay &amp; analysis</b> — <b>no account, no login, no email
-            required</b>. Everything stays offline on your PC.
+            Track fuel, tyres and gaps in <b>Le Mans Ultimate</b>, iRacing and ACC.
+            After your stint, replay two laps side by side and see where you gained time
+            on the brakes or lost it on corner exit.
           </p>
           <div className="lp-hero-cta">
             <a className="btn primary lg" href={RELEASES_URL} target="_blank" rel="noreferrer">
               <LIcon name="download" />
-              Download on GitHub Releases
+              Download for Windows
             </a>
             <a className="btn lg" href={REPO_URL} target="_blank" rel="noreferrer">
               <LIcon name="github" />
@@ -406,8 +605,7 @@ export function Landing() {
             </a>
           </div>
           <div className="lp-meta">
-            No sign-up · No email · Zero tracking ·{' '}
-            <span className="k">F8</span> toggles overlay · Windows code signing in review (SignPath)
+            Opens GitHub Releases · Press <span className="k">F8</span> to toggle your overlay
           </div>
         </div>
 
@@ -444,7 +642,7 @@ export function Landing() {
       <section className="lp-section" style={{ paddingTop: 64 }}>
         <div className="lp-kicker">NATIVE CONNECTORS</div>
         <h2 className="lp-h2">
-          Three sims. <b>Zero plugins.</b>
+          Three sims. <b>One overlay.</b>
         </h2>
         <div className="lp-sims">
           {SUPPORTED_SIMS.map((s) => (
@@ -466,6 +664,19 @@ export function Landing() {
             </div>
           ))}
         </div>
+      </section>
+
+      {/* ---------------- inside the desktop app (real screenshots) ---------------- */}
+      <section id="app" className="lp-section">
+        <div className="lp-kicker">INSIDE THE DESKTOP APP</div>
+        <h2 className="lp-h2">
+          Real stints. <b>Real rig captures.</b>
+        </h2>
+        <p className="lp-lead">
+          From the HUD editor to automatic local lap recording, Track Delta
+          Heatmaps, and top-down <b>2D Ghost Replay</b> — captured straight from PITWALL on Windows.
+        </p>
+        <AppScreenshotsShowcase />
       </section>
 
       {/* ---------------- widgets ---------------- */}
@@ -591,13 +802,10 @@ export function Landing() {
           </div>
           <div style={{ flex: 1, minWidth: 260 }}>
             <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--tx-0)' }}>
-              Privacy-first &amp; offline by default — no account, no email, no login.
+              You decide what leaves your PC.
             </div>
             <div style={{ fontSize: 13.5, color: 'var(--tx-1)', marginTop: 4, lineHeight: 1.55 }}>
-              Launch PITWALL and hit the track immediately: no sign-up wall, no account creation, no
-              email required, and zero telemetry leaving your machine. Upcoming online features like
-              shared stint links, leaderboards, and community lap comparisons will always remain{' '}
-              <b style={{ color: 'var(--tx-0)' }}>strictly optional (opt-in)</b>.
+              Recording and analysis work offline. Exporting a file saves it locally. If you share a link, anyone with the link can view that session. Optional data contributions are off by default.
             </div>
           </div>
           <a
@@ -607,7 +815,7 @@ export function Landing() {
             rel="noreferrer"
             style={{ fontSize: 12.5 }}
           >
-            Read PRIVACY.md →
+            Privacy policy →
           </a>
         </div>
 
@@ -615,15 +823,15 @@ export function Landing() {
           <div className="lp-trust-item">
             <LIcon name="shield" size={18} />
             <div>
-              <b>Zero account · Offline-first</b>
-              <span>No login, no email, no tracking — future cloud features stay opt-in.</span>
+              <b>No account needed</b>
+              <span>Start driving without signing up.</span>
             </div>
           </div>
           <div className="lp-trust-item">
             <LIcon name="github" size={18} />
             <div>
               <b>MIT Open Source</b>
-              <span>100% public source code — audit every line before running.</span>
+              <span>Inspect the desktop app on GitHub.</span>
             </div>
           </div>
           <div className="lp-trust-item">
@@ -660,7 +868,7 @@ export function Landing() {
               Browse source code
             </a>
           </div>
-          <div className="lp-meta">Windows 10/11 · MIT · code signing in review (SignPath Foundation) · SHA-256 included</div>
+          <div className="lp-meta">Windows 10/11 · MIT · GitHub Releases</div>
         </div>
       </section>
 

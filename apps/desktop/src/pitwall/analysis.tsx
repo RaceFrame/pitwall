@@ -109,7 +109,7 @@ export function Analysis() {
     if (!shareConfig) {
       setNotice({
         tone: 'info',
-        text: 'Cloud link sharing requires VITE_SUPABASE_URL & VITE_SUPABASE_ANON_KEY. Use Export JSON to open on app.pitwalloverlay.com/analyze.',
+        text: 'Link sharing is not configured in this build. Use Export JSON to open your session on app.pitwalloverlay.com/analyze.',
       });
       return;
     }
@@ -117,7 +117,7 @@ export function Analysis() {
     setSharing(true);
     setNotice(null);
     try {
-      const receipt = await uploadSharedSession(session, shareConfig);
+      const receipt = await uploadSharedSession(session, { ...shareConfig, indexLaps: true });
       let copied = false;
       if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
         try {

@@ -2,7 +2,8 @@
  * Pre-race fuel & LMU Virtual Energy stint strategy calculator + localStorage
  * persistence shared between the Dashboard and the Pre-Race Overlay HUD.
  */
-import type { RecordedSession } from '@pitwall/analysis';
+import type { RecordedSession, RecordedSessionSummary } from '@pitwall/analysis';
+import type { SessionFrame } from '@pitwall/telemetry';
 
 export type RaceLengthMode = 'timed' | 'laps';
 
@@ -172,4 +173,43 @@ export function deriveBaselineFromSession(session: RecordedSession): SessionBase
     vePerLapPct: Math.round(vePerLapPct * 10) / 10,
     label: `${session.carName} · ${session.trackName}`,
   };
+}
+
+export interface SessionBaselineMatch {
+  summary: RecordedSessionSummary;
+  /**
+   * `'exact'` = same car & track as the active session;
+   * `'track'` = same track with another car (approximate reference);
+   * `'recent'` = no active session loaded, most recent saved stint.
+   */
+  kind: 'exact' | 'track' | 'recent';
+}
+
+const normName = (v: string) => v.trim().toLowerCase();
+
+/**
+ * Pick the best local recorded stint to seed the fuel strategy for the active
+ * sim session without ever mislabeling a new car as an old one.
+ */
+export function findMatchingSessionSummary(
+  summaries: readonly RecordedSessionSummary[],
+  activeSession: Pick<SessionFrame, 'carName' | 'trackName'> | null,
+): SessionBaselineMatch | null {
+  if (!summaries.length) return null;
+  if (!activeSession) {
+    return { summary: summaries[0], kind: 'recent' };
+  }
+
+  const targetCar = normName(activeSession.carName);
+  const targetTrack = normName(activeSession.trackName);
+
+  const exact = summaries.find(
+    (s) => normName(s.carName) === targetCar && normName(s.trackName) === targetTrack,
+  );
+  if (exact) return { summary: exact, kind: 'exact' };
+
+  const sameTrack = summaries.find((s) => normName(s.trackName) === targetTrack);
+  if (sameTrack) return { summary: sameTrack, kind: 'track' };
+
+  return null;
 }

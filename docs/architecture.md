@@ -2,7 +2,7 @@
 
 This document describes how telemetry flows from a sim (or the mock source) to the
 on-screen widgets, the wire contract shared between Rust and TypeScript, the overlay
-window strategy, where the UI library plugs in, and the roadmap.
+window strategy and where the UI library plugs in.
 
 ## Data flow
 
@@ -44,9 +44,10 @@ and starts a new one. Each source connects, emits its `session` once, then loops
 
 ### Web dashboard
 
-The web app has no Rust backend. It synthesises frames directly in the browser and pushes
-them into the dashboard. The data seam (`useMockTelemetry`) is intentionally the single
-place a real backend would later plug in.
+The web app has no Rust backend. On `/dashboard`, it synthesises frames directly in the
+browser via `useMockTelemetry` to preview HUD components without a running simulator. On
+`/analyze`, it parses and compares exported `.json` / `.json.gz` telemetry files 100%
+client-side using `@pitwall/analysis`.
 
 ```mermaid
 flowchart LR
@@ -142,17 +143,3 @@ composition is reused by the desktop `HudOverlay` and the web dashboard cards
 (`HudCard`, `TyreCard`, `LapTimesCard`, `SessionHistoryCard`). New Claude-designed widgets
 belong here: build them prop-driven against the `@pitwall/telemetry` types and styled
 with the existing Tailwind v4 conventions, then compose them in an app.
-
-## Roadmap
-
-- **Real sim connectors** — broaden coverage beyond iRacing and ACC (e.g. rFactor 2, AC,
-  Le Mans Ultimate) behind the same `TelemetrySource` trait; populate `totalLaps` and
-  richer session metadata.
-- **`apps/api` (NestJS backend)** — persist sessions, stints and lap logs. The web
-  dashboard's `useMockTelemetry` seam and the `SessionHistoryCard` placeholder are already
-  shaped for this: swap the synthetic feed for a WebSocket / REST source without touching
-  the consuming components.
-- **More widgets** — relative/standings, fuel calculator, delta bar, inputs trace, tyre
-  wear and damage — added to `@pitwall/ui` and composed into both apps.
-- **Multi-overlay layout & persistence** — a configurable set of independently positioned
-  overlay windows via `open_overlay` / `set_click_through`, with saved layouts.

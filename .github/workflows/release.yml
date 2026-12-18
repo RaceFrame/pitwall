@@ -1,6 +1,5 @@
 # Builds the Windows installer and attaches it to a draft GitHub Release.
-# Trigger: push a tag like `v1.1.0` (the tag should match the version in
-# apps/desktop/src-tauri/tauri.conf.json — bump it before tagging).
+# Trigger: push a version tag. The build takes its version from that tag.
 name: Release
 
 on:
@@ -73,6 +72,8 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           PITWALL_UPDATER_PUBKEY: ${{ secrets.PITWALL_UPDATER_PUBKEY }}
+          # This only exposes the opt-in control. Drivers still opt in individually.
+          VITE_COMMUNITY_ENABLED: ${{ vars.VITE_COMMUNITY_ENABLED == 'true' && 'true' || 'false' }}
         with:
           projectPath: apps/desktop
           tagName: ${{ github.ref_name }}

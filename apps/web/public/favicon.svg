@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#161a23"/>
+      <stop offset="1" stop-color="#07080b"/>
+    </linearGradient>
+    <linearGradient id="cy" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#7df3ff"/>
+      <stop offset="1" stop-color="#00e5ff"/>
+    </linearGradient>
+  </defs>
+
+  <!-- background -->
+  <rect width="1024" height="1024" rx="224" fill="url(#bg)"/>
+  <rect x="14" y="14" width="996" height="996" rx="210" fill="none" stroke="#00e5ff" stroke-opacity="0.22" stroke-width="6"/>
+
+  <!-- HUD corner brackets -->
+  <path d="M160 256 v-56 a40 40 0 0 1 40 -40 h56" fill="none" stroke="#00e5ff" stroke-width="26" stroke-linecap="round"/>
+  <path d="M864 768 v56 a40 40 0 0 1 -40 40 h-56" fill="none" stroke="#00e5ff" stroke-width="26" stroke-linecap="round"/>
+
+  <!-- PW monogram -->
+  <text x="512" y="600" text-anchor="middle"
+        font-family="Helvetica Neue, Helvetica, Arial, sans-serif"
+        font-size="400" font-weight="900" font-style="italic"
+        letter-spacing="-14" fill="url(#cy)">PW</text>
+
+  <!-- speed underline -->
+  <rect x="296" y="676" width="340" height="22" rx="11" fill="#00e5ff"/>
+  <rect x="668" y="676" width="60" height="22" rx="11" fill="#00e5ff" fill-opacity="0.55"/>
+  <rect x="760" y="676" width="26" height="22" rx="11" fill="#00e5ff" fill-opacity="0.3"/>
+</svg>

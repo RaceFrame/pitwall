@@ -144,11 +144,43 @@ export function MiniScene() {
 /* =================== DASHBOARD =================== */
 export function Dashboard({ sim, active, onGoLive, onEditor }: { sim: Sim; active: string[]; onGoLive: () => void; onEditor: () => void }) {
   const tel = useTelemetry(3);
-  // Live session + connection state, straight from the store.
-  const connected = useTelemetryStore((s) => s.connected);
+  // Live session + lifecycle state, straight from the store.
+  const simStatus = useTelemetryStore((s) => s.status);
+  const connected = simStatus === 'garage' || simStatus === 'driving';
   const session = useTelemetryStore((s) => s.session);
   const position = useTelemetryStore((s) => s.frame.position);
   const totalLaps = session?.totalLaps ?? null;
+
+  const statusMeta =
+    simStatus === 'driving'
+      ? { label: 'ON TRACK · LIVE', color: 'var(--good)', dotClass: 'live', dotStyle: undefined }
+      : simStatus === 'garage'
+        ? {
+            label: 'IN PIT GARAGE',
+            color: 'var(--accent)',
+            dotClass: 'live',
+            dotStyle: { background: 'var(--accent)', boxShadow: '0 0 8px var(--accent)' },
+          }
+        : simStatus === 'menu'
+          ? {
+              label: `${sim.short} OPEN · IN MENU`,
+              color: '#f5b700',
+              dotClass: 'off',
+              dotStyle: { background: '#f5b700', boxShadow: '0 0 8px rgba(245,183,0,0.55)' },
+            }
+          : { label: 'SIM OFFLINE', color: 'var(--tx-2)', dotClass: 'off', dotStyle: undefined };
+
+  const heroTitle = session?.carName
+    ? session.carName
+    : simStatus === 'menu'
+      ? 'In Game Menu'
+      : 'No Active Session';
+  const heroTrack = session?.trackName
+    ? session.trackName
+    : simStatus === 'menu'
+      ? 'Select a car & circuit to load garage briefing'
+      : 'Game closed — launch sim to connect';
+
   return (
     <div className="scroll page-anim">
       {/* session hero */}
@@ -156,17 +188,17 @@ export function Dashboard({ sim, active, onGoLive, onEditor }: { sim: Sim; activ
         <div style={{ display: 'flex', alignItems: 'stretch', minHeight: 168 }}>
           <div style={{ flex: 1, padding: 26, display: 'flex', flexDirection: 'column' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
-              <span className={`dot ${connected ? 'live' : 'off'}`} />
-              <span style={{ fontSize: 12, letterSpacing: '0.16em', color: connected ? 'var(--good)' : 'var(--tx-2)', fontWeight: 700 }}>
-                {connected ? 'SESSION CONNECTED' : 'NO SIGNAL'}
+              <span className={`dot ${statusMeta.dotClass}`} style={statusMeta.dotStyle} />
+              <span style={{ fontSize: 12, letterSpacing: '0.16em', color: statusMeta.color, fontWeight: 700 }}>
+                {statusMeta.label}
               </span>
               {session && <span className="chip" style={{ marginLeft: 4 }}>{SESSION_TYPE_LABEL[session.sessionType]}</span>}
             </div>
-            <div style={{ fontSize: 30, fontWeight: 700, letterSpacing: '-0.01em' }}>{session?.carName ?? 'No car'}</div>
+            <div style={{ fontSize: 30, fontWeight: 700, letterSpacing: '-0.01em' }}>{heroTitle}</div>
             <div style={{ fontSize: 16, color: 'var(--tx-1)', marginTop: 4 }}>
-              {session?.trackName ?? 'Waiting for telemetry'} · <span style={{ color: 'var(--tx-2)' }}>{sim.name}</span>
+              {heroTrack} · <span style={{ color: 'var(--tx-2)' }}>{sim.name}</span>
             </div>
-            {!connected && (
+            {simStatus === 'offline' && (
               <div style={{ fontSize: 12.5, color: 'var(--tx-2)', marginTop: 8 }}>
                 {sim.setupHint}
               </div>
@@ -349,7 +381,7 @@ export function Library({ active, onToggle }: { active: string[]; onToggle: (id:
 }
 
 /* =================== SETTINGS =================== */
-export function Settings() {
+export function Settings({community}: {community?: React.ReactNode}) {
   const [opts, setOpts] = useState<Record<string, boolean>>({ launch: true, hotkeys: true, hardware: false, autohide: true, savetel: true });
 
   useEffect(() => {
@@ -400,6 +432,7 @@ export function Settings() {
           ))}
         </div>
       </div>
+      {community}
       <div className="card" style={{ padding: 0 }}>
         <SectionHead title="Preferences" />
         <div style={{ padding: '0 16px 18px' }}>

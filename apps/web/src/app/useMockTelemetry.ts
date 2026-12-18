@@ -7,7 +7,7 @@ import {
   type TelemetryFrame,
 } from '@pitwall/telemetry';
 
-/** Static session metadata for the synthetic feed (stands in for a backend). */
+/** Static session metadata for the in-browser synthetic HUD demo. */
 const MOCK_SESSION: SessionFrame = {
   source: 'mock',
   trackName: 'Spa-Francorchamps',
@@ -28,10 +28,7 @@ export interface MockTelemetry {
 /**
  * Drives a synthetic live telemetry feed at roughly {@link DEFAULT_TELEMETRY_HZ}.
  *
- * Uses `requestAnimationFrame` for smooth, throttle-friendly updates and falls
- * back to a fixed cadence when the tab is backgrounded. This is the seam where a
- * real backend (Tauri events / WebSocket) will plug in later — only the source
- * of `frame` changes, not the consuming components.
+ * Uses `requestAnimationFrame` for smooth, throttle-friendly updates in the browser.
  */
 export function useMockTelemetry(hz: number = DEFAULT_TELEMETRY_HZ): MockTelemetry {
   const [frame, setFrame] = useState<TelemetryFrame>(() => emptyFrame('mock'));

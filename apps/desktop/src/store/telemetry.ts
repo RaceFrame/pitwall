@@ -12,6 +12,7 @@ import {
   emptyFrame,
   type SessionFrame,
   type SimSource,
+  type SimStatus,
   type TelemetryFrame,
 } from '@pitwall/telemetry';
 
@@ -35,17 +36,22 @@ function loadSource(): SimSource {
 export interface TelemetryState {
   /** Which source the engine should stream (drives {@link useTelemetryBridge}). */
   source: SimSource;
+  /** Live simulator lifecycle state (`offline` | `menu` | `garage` | `driving`). */
+  status: SimStatus;
+  /** Source reported by the latest status/session message from the Rust engine. */
+  statusSource: SimSource | null;
   /** Latest telemetry frame (never `null`; starts as a zeroed frame). */
   frame: TelemetryFrame;
-  /** Latest session metadata, or `null` until the first session frame. */
+  /** Latest session metadata, or `null` when offline or in game menus. */
   session: SessionFrame | null;
-  /** Whether at least one real frame has been received. */
+  /** Whether a session is actively loaded (`garage` or `driving`). */
   connected: boolean;
   /** Local wall-clock timestamp (`Date.now()`) of the latest received frame. */
   lastFrameAt: number;
-  /** Switch the active source. Resets `connected`/`session` so the UI reflects
-   * the new source honestly until its first frame actually arrives. */
+  /** Switch the active source. Resets `status`/`connected`/`session` cleanly. */
   setSource: (source: SimSource) => void;
+  /** Update the live simulator lifecycle state from the Rust core. */
+  setStatus: (status: SimStatus, source?: SimSource) => void;
   /** Replace the current telemetry frame. */
   setFrame: (frame: TelemetryFrame) => void;
   /** Replace the current session metadata. */
@@ -56,16 +62,58 @@ const initialSource = loadSource();
 
 export const useTelemetryStore = create<TelemetryState>((set) => ({
   source: initialSource,
+  status: 'offline',
+  statusSource: null,
   frame: emptyFrame(initialSource),
   session: null,
   connected: false,
   lastFrameAt: 0,
   setSource: (source) => {
     if (typeof localStorage !== 'undefined') localStorage.setItem(SOURCE_KEY, source);
-    set({ source, connected: false, lastFrameAt: 0, session: null, frame: emptyFrame(source) });
+    set({
+      source,
+      status: 'offline',
+      statusSource: null,
+      connected: false,
+      lastFrameAt: 0,
+      session: null,
+      frame: emptyFrame(source),
+    });
   },
-  setFrame: (frame) => set({ frame, connected: true, lastFrameAt: Date.now() }),
-  setSession: (session) => set({ session }),
+  setStatus: (status, source) =>
+    set((prev) => {
+      const nextSource = source ?? prev.source;
+      if (status === 'offline' || status === 'menu') {
+        return {
+          status,
+          statusSource: status === 'menu' ? nextSource : null,
+          connected: false,
+          lastFrameAt: 0,
+          session: null,
+          frame: emptyFrame(prev.source),
+        };
+      }
+      return {
+        status,
+        statusSource: nextSource,
+        connected: true,
+      };
+    }),
+  setFrame: (frame) =>
+    set((prev) => ({
+      frame,
+      connected: true,
+      lastFrameAt: Date.now(),
+      status:
+        prev.status === 'offline' || prev.status === 'menu' ? 'driving' : prev.status,
+      statusSource: frame.source,
+    })),
+  setSession: (session) =>
+    set((prev) => ({
+      session,
+      statusSource: session.source,
+      status: prev.status === 'offline' || prev.status === 'menu' ? 'garage' : prev.status,
+    })),
 }));
 
 /** Selector: the latest telemetry frame. */
