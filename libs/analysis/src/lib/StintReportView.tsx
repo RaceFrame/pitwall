@@ -526,8 +526,8 @@ export function StintReportView({
                 const clampedMs = Math.min(pt.lapTimeMs, chartStats.capMs);
                 const closeness = 1 - (clampedMs - chartStats.minMs) / chartStats.spanMs;
                 const heightPct = Math.round(24 + closeness * 72);
-                const isRef = refLap?.lapNumber === pt.lapNumber;
-                const isCmp = comparing && cmpLap?.lapNumber === pt.lapNumber;
+                const isRef = refLap === session.laps[pt.lapIndex];
+                const isCmp = comparing && cmpLap === session.laps[pt.lapIndex];
                 const barColor = isRef
                   ? REF_COLOR
                   : isCmp
@@ -599,7 +599,7 @@ export function StintReportView({
           <div>
             <div style={{ fontSize: 14.5, fontWeight: 700 }}>
               {comparing && refLap && cmpLap
-                ? `Top Time Losses — Lap ${cmpLap.lapNumber} vs Ref Lap ${refLap.lapNumber}`
+                ? `Top Time Losses — Lap ${cmpLap.lapNumber} vs ${session.laps.includes(refLap) ? 'Ref' : 'PB'} Lap ${refLap.lapNumber}`
                 : 'Corner Breakdown'}
             </div>
             <div style={{ fontSize: 11.5, color: 'var(--tx-2)' }}>

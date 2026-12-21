@@ -294,7 +294,7 @@ export function buildStintReport(
   cmpLap: RecordedLap | undefined,
 ): StintReport {
   const refSamples = refLap ? sanitizeLapSamples(refLap.samples) : [];
-  const comparing = Boolean(refLap && cmpLap && refLap.lapNumber !== cmpLap.lapNumber);
+  const comparing = Boolean(refLap && cmpLap && refLap !== cmpLap);
   const cmpSamples = comparing && cmpLap ? sanitizeLapSamples(cmpLap.samples) : [];
   const trackLengthM = estimateTrackLengthMetres(refSamples);
 
@@ -310,9 +310,7 @@ export function buildStintReport(
 
   const bestValidLapMs = validComplete.length
     ? validComplete.reduce((best, x) => Math.min(best, x.lap.lapTimeMs), Infinity)
-    : completeLaps.length
-      ? completeLaps.reduce((best, x) => Math.min(best, x.lap.lapTimeMs), Infinity)
-      : null;
+    : null;
 
   // Exclude extreme traffic/pit/spin outliers (>108% of best lap) when calculating race-pace stdDev.
   const paceValid =
@@ -409,11 +407,13 @@ export function buildStintReport(
   let brakeSpreadM: number | null = null;
 
   if (refLap && segments.length > 0 && validComplete.length >= 2) {
+    // Stint potential must stay anchored to this session even with a historical ghost.
+    const baseline = validComplete.find(x => x.lap.lapTimeMs === bestValidLapMs)!.samples;
     let sumCornerGainS = 0;
     const cornerSpreads: number[] = [];
 
-    for (const seg of segments) {
-      const refStats = measureCornerWindow(refSamples, seg);
+    for (const seg of detectCornerSegments(baseline)) {
+      const refStats = measureCornerWindow(baseline, seg);
       let bestGainInCornerS = 0;
       const brakePointsM: number[] = [];
 

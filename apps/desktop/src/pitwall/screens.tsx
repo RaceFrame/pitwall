@@ -16,7 +16,8 @@ import {
   useTelemetry,
 } from '@pitwall/ui';
 import type { SessionType, SimSource } from '@pitwall/telemetry';
-import { formatRelativeTime, type RecordedSessionSummary } from '@pitwall/analysis';
+import { DriverHome } from './DriverHome';
+import { formatRelativeTime, type RecordedSession, type RecordedSessionSummary } from '@pitwall/analysis';
 import { useTelemetryStore } from '../store/telemetry';
 import { PreRaceCard } from './PreRaceCard';
 
@@ -172,19 +173,27 @@ export function Dashboard({
   onGoLive,
   onEditor,
   onAnalysis,
+  onRace,
+  onProfile,
 }: {
   sim: Sim;
   active: string[];
   onToggle: (id: string) => void;
   onGoLive: () => void;
   onEditor: () => void;
-  onAnalysis: () => void;
+  onAnalysis: (id?:string) => void;
+  onRace: (id?:string) => void;
+  onProfile: (id?:string) => void;
 }) {
   const tel = useTelemetry(3);
   const [latestSession, setLatestSession] = useState<RecordedSessionSummary | null>(null);
+  const [loadError,setLoadError]=useState(false);
+  const [debrief, setDebrief] = useState<{session: RecordedSession; history: RecordedSessionSummary[]} | null>(null);
   // Live session + lifecycle state, straight from the store.
   const simStatus = useTelemetryStore((s) => s.status);
-  const connected = simStatus === 'garage' || simStatus === 'driving';
+  const mock = useTelemetryStore(s=>s.statusSource==='mock');
+  const driverView = sim.id === 'lmu' && (simStatus !== 'driving' || mock);
+  const connected = !mock && (simStatus === 'garage' || simStatus === 'driving');
   const session = useTelemetryStore((s) => s.session);
   const position = useTelemetryStore((s) => s.frame.position);
   const totalLaps = session?.totalLaps ?? null;
@@ -192,15 +201,22 @@ export function Dashboard({
   useEffect(() => {
     if (typeof window === 'undefined' || !('__TAURI_INTERNALS__' in window)) return;
     let cancelled = false;
+    setLoadError(false);
     invoke<RecordedSessionSummary[]>('list_sessions')
-      .then((list) => {
-        if (!cancelled) setLatestSession(list[0] ?? null);
+      .then(async (list) => {
+        if (cancelled) return;
+        const latest = driverView ? list.find(row=>row.source==='lmu') : list[0];
+        setLatestSession(latest ?? null);
+        setDebrief(null);
+        if (!driverView || !latest) return;
+        const saved = await invoke<RecordedSession>('load_session', { id: latest.id });
+        if (!cancelled && saved.id === latest.id) setDebrief({session:saved, history:list});
       })
-      .catch(() => undefined);
+      .catch(() => {if(!cancelled){setLoadError(true);setDebrief(null)}});
     return () => {
       cancelled = true;
     };
-  }, [simStatus]);
+  }, [simStatus, sim.id, driverView]);
 
   const statusMeta =
     simStatus === 'driving'
@@ -233,10 +249,21 @@ export function Dashboard({
       : 'Game closed — launch sim to connect';
 
   return (
-    <div className="scroll page-anim">
+    <div className="scroll page-anim pilot-scroll">
+      {driverView && loadError && <p role="status">Saved telemetry unavailable. Showing a sample stint.</p>}
+      {driverView && <DriverHome recording={debrief}
+        onAnalysis={onAnalysis}
+        onProfile={onProfile}
+        onRace={onRace}
+      />}
+      {driverView && !connected && <div className="card home-heading" style={{marginBottom:16,flexWrap:'wrap'}}>
+        <span>{mock ? 'Demo preview · Connect LMU in the desktop app to start recording.' : sim.setupHint}</span>
+        <button className="btn ghost" onClick={onEditor}>Edit layout</button>
+      </div>}
+      {(!driverView || connected) && <>
       {/* session hero */}
       <div className="card stagger" style={{ padding: 0, overflow: 'hidden', marginBottom: 22, animationDelay: '0s' }}>
-        <div style={{ display: 'flex', alignItems: 'stretch', minHeight: 168 }}>
+        <div className="dashboard-live" style={{ display: 'flex', alignItems: 'stretch', minHeight: 168 }}>
           <div style={{ flex: 1, padding: 26, display: 'flex', flexDirection: 'column' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
               <span className={`dot ${statusMeta.dotClass}`} style={statusMeta.dotStyle} />
@@ -266,8 +293,8 @@ export function Dashboard({
             </div>
           </div>
           <div style={{ width: 320, flex: '0 0 320px', borderLeft: '1px solid var(--line)', background: 'rgba(0,0,0,0.25)', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1 }}>
-            <MiniStat label="Best lap" value={fmtTime(tel.bestLap)} accent />
-            <MiniStat label="Last lap" value={fmtTime(tel.lastLap)} />
+            <MiniStat label="Best lap" value={fmtTime(tel.bestLap > 0 ? tel.bestLap : null)} accent />
+            <MiniStat label="Last lap" value={fmtTime(tel.lastLap > 0 ? tel.lastLap : null)} />
             <MiniStat label="Position" value={connected ? `P${position}` : '—'} />
             <MiniStat label="Lap" value={connected ? `${tel.lap}` : '—'} sub={connected && totalLaps ? `of ${totalLaps}` : undefined} />
           </div>
@@ -275,23 +302,46 @@ export function Dashboard({
       </div>
 
       {/* KPI row */}
-      <div className="grid stagger" style={{ gridTemplateColumns: 'repeat(4,1fr)', marginBottom: 22 }}>
+      <div className="grid stagger dashboard-kpis" style={{ gridTemplateColumns: 'repeat(4,1fr)', marginBottom: 22 }}>
         <div style={{ animationDelay: '.04s' }}>
-          <StatTile label="Fuel" value={tel.fuel.toFixed(1)} unit="L" sub={`${tel.lapsLeft} laps remaining`} color={tel.lapsLeft < 8 ? 'var(--warn)' : 'var(--tx-0)'} />
+          <StatTile
+            label="Fuel"
+            value={tel.fuel.toFixed(1)}
+            unit="L"
+            sub={tel.fuelPerLap > 0 ? `${tel.lapsLeft} laps remaining` : 'Calibrating…'}
+            color={tel.fuelPerLap > 0 && tel.lapsLeft < 8 ? 'var(--warn)' : 'var(--tx-0)'}
+          />
         </div>
         <div style={{ animationDelay: '.08s' }}>
           <StatTile label="Front temp" value={Math.round((tel.tires[0] + tel.tires[1]) / 2)} unit="°C" sub="Front axle avg" color="var(--good)" />
         </div>
         <div style={{ animationDelay: '.12s' }}>
-          <StatTile label="Delta" value={(tel.delta < 0 ? '−' : '+') + Math.abs(tel.delta).toFixed(2)} unit="s" sub="vs best lap" color={tel.delta < 0 ? 'var(--good)' : 'var(--bad)'} />
+          <StatTile
+            label="Delta"
+            value={
+              (tel.hasDelta ?? tel.bestLap > 0)
+                ? (tel.delta < 0 ? '−' : '+') + Math.abs(tel.delta).toFixed(2)
+                : '—'
+            }
+            unit={(tel.hasDelta ?? tel.bestLap > 0) ? 's' : undefined}
+            sub="vs best lap"
+            color={
+              !(tel.hasDelta ?? tel.bestLap > 0)
+                ? 'var(--tx-2)'
+                : tel.delta < 0
+                  ? 'var(--good)'
+                  : 'var(--bad)'
+            }
+          />
         </div>
         <div style={{ animationDelay: '.16s' }}>
           <StatTile label="Track / Air" value={`${tel.trackTemp}°`} unit={`/ ${tel.airTemp}°`} sub="Track / ambient" />
         </div>
       </div>
 
+      </>}
       {/* layout preview + active widgets */}
-      <div className="grid" style={{ gridTemplateColumns: '1.5fr 1fr', gap: 22 }}>
+      <div className="grid home-overlay" style={{ gridTemplateColumns: '1.5fr 1fr', gap: 22 }}>
         <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
           <SectionHead title="Active overlay" sub={session ? `${session.carName} · ${session.trackName}` : 'No active session'} action="Edit" onAction={onEditor} />
           <div
@@ -344,7 +394,7 @@ export function Dashboard({
       </div>
 
       {/* latest post-session debrief shortcut */}
-      <div
+      {!driverView && <div
         className="card"
         style={{
           marginTop: 22,
@@ -391,11 +441,12 @@ export function Dashboard({
             </div>
           )}
         </div>
-        <button className="btn primary" onClick={onAnalysis}>
+        {sim.id === 'lmu' && <button className="btn ghost" onClick={()=>onRace()}>Plan a race</button>}
+        <button className="btn primary" onClick={()=>onAnalysis()}>
           <Icon name="inputs" size={15} />
           {latestSession ? 'Open Stint Report' : 'Explore Demo Report'}
         </button>
-      </div>
+      </div>}
 
       {/* pre-race fuel & LMU stint strategy */}
       <PreRaceCard />

@@ -1,0 +1,105 @@
+{
+  "from": "2026-12-21",
+  "until": "2026-12-22",
+  "races": [
+    {
+      "name": "LMGT3 Fixed",
+      "track": "Spa",
+      "layout": "WEC",
+      "cars": "GT3",
+      "minutes": 20,
+      "offset": 36,
+      "interval": 48
+    },
+    {
+      "name": "LMGTE Fixed",
+      "track": "Le Mans",
+      "layout": "WEC",
+      "cars": "GTE",
+      "minutes": 20,
+      "offset": 24,
+      "interval": 48
+    },
+    {
+      "name": "LMP3 Fixed",
+      "track": "Fuji",
+      "layout": "WEC",
+      "cars": "LMP3",
+      "minutes": 20,
+      "offset": 12,
+      "interval": 48
+    },
+    {
+      "name": "Logitech McLaren G Challenge Q5",
+      "track": "Monza",
+      "layout": "WEC",
+      "cars": "GT3",
+      "minutes": 15,
+      "offset": 0,
+      "interval": 48
+    },
+    {
+      "name": "Hypersprint Series",
+      "track": "Monza",
+      "layout": "WEC",
+      "cars": "HYP",
+      "minutes": 30,
+      "offset": 15,
+      "interval": 60
+    },
+    {
+      "name": "ELMS Super 60",
+      "track": "Indianapolis",
+      "layout": "RC",
+      "cars": "LMP2 ELMS / LMP3 / GT3",
+      "minutes": 60,
+      "offset": 40,
+      "interval": 80
+    },
+    {
+      "name": "WEC-Xperience",
+      "track": "Watkins Glen",
+      "layout": "GP",
+      "cars": "HYP / LMP2 / GT3",
+      "minutes": 60,
+      "offset": 0,
+      "interval": 80
+    },
+    {
+      "name": "One Stint Sprint",
+      "track": "Sebring",
+      "layout": "WEC",
+      "cars": "HYP",
+      "minutes": 40,
+      "offset": 45,
+      "interval": 60
+    },
+    {
+      "name": "ELMS Sprint Trophy",
+      "track": "Barcelona",
+      "layout": "ELMS",
+      "cars": "LMP2 ELMS / LMP3 / GT3",
+      "minutes": 30,
+      "offset": 50,
+      "interval": 60
+    },
+    {
+      "name": "Garage 56 Sprint",
+      "track": "Road Atlanta",
+      "layout": "RC",
+      "cars": "Garage 56",
+      "minutes": 30,
+      "offset": 10,
+      "interval": 60
+    },
+    {
+      "name": "Prototype Classic",
+      "track": "Interlagos",
+      "layout": "WEC",
+      "cars": "LMP2 / GTE",
+      "minutes": 30,
+      "offset": 30,
+      "interval": 60
+    }
+  ]
+}

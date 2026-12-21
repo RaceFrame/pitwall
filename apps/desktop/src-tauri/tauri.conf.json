@@ -21,8 +21,8 @@
       }
     ],
     "security": {
-      "devCsp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self' ipc: http://ipc.localhost ws://localhost:4200 http://127.0.0.1:8788 http://127.0.0.1:8789",
-      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self' ipc: http://ipc.localhost https://api.pitwalloverlay.com"
+      "devCsp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self' ipc: http://ipc.localhost ws://localhost:4200 http://127.0.0.1:8788 http://127.0.0.1:8789 https://pitwalloverlay.com/lmu-daily.json",
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob:; connect-src 'self' ipc: http://ipc.localhost https://api.pitwalloverlay.com https://pitwalloverlay.com/lmu-daily.json"
     }
   },
   "bundle": {

@@ -51,6 +51,11 @@ describe('referenceLap coaching engine', () => {
     expect(now.stage).toBe('brake_now');
     expect(now.countdownProgress).toBeGreaterThan(0.8);
 
+    // Stopped right before the braking point -> stay idle (no false BRAKE! on grid/pits)
+    const stopped = computeBrakeCue(zones, samples, 0.497, 0, 5000);
+    expect(stopped.stage).toBe('idle');
+    expect(stopped.countdownProgress).toBe(0);
+
     // Inside braking zone -> braking
     const inside = computeBrakeCue(zones, samples, 0.52, 190, 5000);
     expect(inside.stage).toBe('braking');

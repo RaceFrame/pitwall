@@ -40,7 +40,7 @@ const SUPPORTED_SIMS = [
     short: 'LMU',
     name: 'Le Mans Ultimate',
     to: '/lmu-overlay',
-    cta: 'Explore LMU Overlay →',
+    cta: 'See the desktop app →',
     tag: 'PRIMARY',
     color: '#f5b700',
     bg: 'rgba(245,183,0,0.16)',
@@ -158,23 +158,23 @@ export function Landing() {
             FREE · OPEN SOURCE · WINDOWS 10/11 · NO ACCOUNT
           </span>
           <h1 className="lp-title">
-            Free LMU &amp; Sim Racing
-            <span className="stroke">Telemetry Overlay.</span>
+            Free LMU Overlay
+            <span className="stroke"> &amp; Lap Analysis</span>
           </h1>
           <p className="lp-sub">
-            Your pit wall, on your screen. Built for <b>Le Mans Ultimate (LMU)</b> with native
-            support for <b>iRacing</b> and <b>ACC</b> — track Virtual Energy, fuel, tyres and
-            gaps live, then replay two laps side by side in 2D to find your next tenths.
+            Plan your stint in <b>Le Mans Ultimate</b>, track fuel and Virtual Energy on the
+            HUD, then compare two laps in 2D to see where you lost time. Record and
+            review your laps locally without an account.
           </p>
           <div className="lp-hero-cta">
             <a className="btn primary lg" href={RELEASES_URL} target="_blank" rel="noreferrer">
               <LIcon name="download" />
               Download for Windows
             </a>
-            <Link className="btn lg" to="/lmu-overlay">
+            <a className="btn lg" href="#app">
               Explore LMU Overlay
               <LIcon name="arrowRight" size={15} />
-            </Link>
+            </a>
           </div>
           <div className="lp-meta">
             Opens GitHub Releases · Zero DLL plugins for LMU · Press <span className="k">F8</span> to toggle
@@ -241,15 +241,15 @@ export function Landing() {
 
       {/* ---------------- inside the desktop app (real screenshots) ---------------- */}
       <section id="app" className="lp-section">
-        <div className="lp-kicker">INSIDE THE DESKTOP APP</div>
+        <div className="lp-kicker">PITWALL 1.5 / DESKTOP PREVIEW</div>
         <h2 className="lp-h2">
-          Real stints. <b>Real rig captures.</b>
+          Plan the race. <b>Review the stint.</b>
         </h2>
         <p className="lp-lead">
-          From the HUD editor to automatic local lap recording, Track Delta
-          Heatmaps, and top-down <b>2D Ghost Replay</b> — captured straight from PITWALL on Windows.
+          Explore the LMU race schedule, inspect a saved setup and follow the coach from a
+          stint summary to the corners worth practising. These app captures include demo data.
         </p>
-        <AppScreenshotsShowcase />
+        <AppScreenshotsShowcase initialIndex={2} />
       </section>
 
       {/* ---------------- widgets ---------------- */}

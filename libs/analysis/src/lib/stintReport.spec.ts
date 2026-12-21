@@ -1,4 +1,5 @@
 import { generateDemoSession, type LapSample, type RecordedLap, type RecordedSession } from './analysisUtils';
+import { buildCoaching, evaluateGoal } from './coach';
 import { buildStintReport, estimateTrackLengthMetres } from './stintReport';
 
 function makeCornerLap(
@@ -86,6 +87,38 @@ function makeCornerLap(
     samples,
   };
 }
+
+describe('LMU practice goals',()=>{
+ const session=generateDemoSession();
+ const repeat=[makeCornerLap(1),makeCornerLap(2,{extraCornerTimeS:0.3}),makeCornerLap(3,{extraCornerTimeS:0.4})];
+ const goal=buildCoaching({...session,laps:repeat});
+ it('selects a recurring loss and keeps the original distance window across sessions',()=>{
+  expect(goal.exercise?.corner.index).toBe(1);
+  expect(goal.exercise?.occurrences).toBe(2);
+  expect(goal.exercise?.exampleIndex).toBe(1);
+  expect(goal.exercise?.typicalLossMs).toBeGreaterThan(200);
+  const laps=Array.from({length:5},(_,i)=>makeCornerLap(i+7,{extraCornerTimeS:0.08}));
+  // Different inputs on the next visit must not redefine the timed window.
+  for(const lap of laps)for(const sample of lap.samples){sample.brk=0;sample.steer=0}
+  expect(evaluateGoal(goal,{...session,laps})).toEqual({bestRun:5,hits:5,measured:5,achieved:true});
+  expect(evaluateGoal(goal,{...session,laps:repeat}).hits).toBe(1);
+ });
+ it('resets streaks on invalid, incomplete and missing laps',()=>{
+   for(const issue of ['invalid','partial','missing']){
+    const laps=Array.from({length:6},(_,i)=>makeCornerLap(i+1));
+    if(issue==='invalid')laps[2].valid=false;
+    if(issue==='partial')laps[2].samples.splice(20);
+    if(issue==='missing')laps.splice(2,1);
+    expect(evaluateGoal(goal,{...session,laps})).toEqual({bestRun:3,hits:5,measured:5,achieved:false});
+   }
+ });
+ it('does not turn a single mistake or a spin into a braking recommendation',()=>{
+   const fallback=buildCoaching({...session,laps:[...repeat.slice(0,2),makeCornerLap(3,{extraCornerTimeS:4})]});
+   expect(fallback.exercise).toBeNull();
+   expect(fallback.targetLapMs).toBe(Math.round(repeat[0].lapTimeMs*1.01));
+   expect(buildCoaching({...session,laps:[]}).score).toBeNull();
+ });
+});
 
 describe('stintReport', () => {
   it('computes a full post-session debrief on the built-in Le Mans demo session', () => {

@@ -68,12 +68,15 @@ export interface SessionAnalysisViewProps {
   onRefreshSessions?: () => void;
   /** Optional action buttons rendered inside the right-hand session summary header (Export / Share / etc.). */
   headerActions?: ReactNode;
+  renderCoach?: (replay: (refIndex: number, comparisonIndex: number, corner: number) => void) => ReactNode;
   /** Optional banner rendered above the charts grid (e.g., status toast or shared-link notice). */
   banner?: ReactNode;
   /** Optional hint shown inside TrackMapCard when no world coordinates exist. */
   emptyTrackMapHint?: string;
   /** Optional all-time local PB lap time (ms) on this same sim/track/car combo. */
   comboBestMs?: number | null;
+  historicalLap?: RecordedLap;
+  historicalDate?: number;
   /** Initial analysis tab (`report` by default). */
   defaultView?: 'report' | 'charts' | 'replay';
 }
@@ -94,32 +97,36 @@ export function SessionAnalysisView({
   onDeleteSession,
   onRefreshSessions,
   headerActions,
+  renderCoach,
   banner,
   emptyTrackMapHint,
   comboBestMs = null,
+  historicalLap,
+  historicalDate,
   defaultView = 'report',
 }: SessionAnalysisViewProps) {
-  const [refIdx, setRefIdx] = useState<number>(() => Math.max(0, findBestLapIndex(session.laps)));
-  const [cmpIdx, setCmpIdx] = useState<number>(() => {
-    const best = Math.max(0, findBestLapIndex(session.laps));
-    return findSecondBestLapIndex(session.laps, best);
-  });
+  const [localRef, setRefIdx] = useState<number|null>(null);
+  const bestIndex = useMemo(()=>Math.max(0,findBestLapIndex(session.laps)),[session.laps]);
+  const refIdx = localRef ?? (historicalLap ? -1 : bestIndex);
+  const [chosenCmp, setCmpIdx] = useState<number|null>(null);
+  const secondIndex = useMemo(() => findSecondBestLapIndex(session.laps, bestIndex), [session.laps, bestIndex]);
+  const cmpIdx = chosenCmp ?? (refIdx === -1 ? bestIndex : secondIndex);
+
   const [hoverDist, setHoverDist] = useState<number | null>(null);
   const [viewMode, setViewMode] = useState<'report' | 'charts' | 'replay'>(defaultView);
   const [replayCornerIdx, setReplayCornerIdx] = useState<number | null>(null);
 
   // Re-initialize Ref (A) and Compare (B) laps whenever a different session is loaded.
   useEffect(() => {
-    const best = Math.max(0, findBestLapIndex(session.laps));
-    setRefIdx(best);
-    setCmpIdx(findSecondBestLapIndex(session.laps, best));
+    setRefIdx(null);
+    setCmpIdx(null);
     setHoverDist(null);
     setReplayCornerIdx(null);
   }, [session.id, session.laps]);
 
-  const refLap: RecordedLap | undefined = session.laps[refIdx] ?? session.laps[0];
+  const refLap: RecordedLap | undefined = refIdx===-1 ? historicalLap : session.laps[refIdx] ?? session.laps[0];
   const cmpLap: RecordedLap | undefined = session.laps[cmpIdx] ?? session.laps[0];
-  const comparing = Boolean(refLap && cmpLap && refLap.lapNumber !== cmpLap.lapNumber);
+  const comparing = Boolean(refLap && cmpLap && refLap !== cmpLap);
 
   const refSamples = useMemo(() => (refLap ? sanitizeLapSamples(refLap.samples) : []), [refLap]);
   const cmpSamples = useMemo(() => (cmpLap ? sanitizeLapSamples(cmpLap.samples) : []), [cmpLap]);
@@ -339,6 +346,10 @@ export function SessionAnalysisView({
             <div style={{ padding: '14px 14px 10px', borderBottom: '1px solid var(--line)' }}>
               <div style={{ fontSize: 14, fontWeight: 700 }}>Laps (A vs B)</div>
               <div style={{ fontSize: 11.5, color: 'var(--tx-2)' }}>Pick Reference (A) and Compare (B)</div>
+              {historicalLap && <button className="btn ghost" style={{marginTop:8,fontSize:12}}
+                aria-pressed={refIdx===-1} onClick={()=>{setRefIdx(null);setCmpIdx(bestIndex);setReplayCornerIdx(null)}}>
+                {refIdx===-1?'A · Personal best':'Use personal best'} · {historicalDate && new Date(historicalDate).toLocaleDateString()}
+              </button>}
             </div>
             <div
               style={{
@@ -397,7 +408,11 @@ export function SessionAnalysisView({
                     </div>
                     <button
                       className="chip"
-                      onClick={() => setRefIdx(idx)}
+                      onClick={() => {
+                          if (idx === cmpIdx && refIdx === -1) setCmpIdx(secondIndex);
+                          setRefIdx(idx);
+                          setReplayCornerIdx(null);
+                        }}
                       style={{
                         cursor: 'pointer',
                         padding: '2px 7px',
@@ -481,7 +496,7 @@ export function SessionAnalysisView({
                       fontWeight: 700,
                     }}
                   >
-                    REF · LAP {refLap.lapNumber}
+                    {refIdx===-1?'PB':'REF'} · LAP {refLap.lapNumber}
                   </div>
                   <div className="mono" style={{ fontSize: 17, fontWeight: 800 }}>
                     {fmtTime(refLap.lapTimeMs / 1000)}
@@ -574,6 +589,12 @@ export function SessionAnalysisView({
             </div>
           </div>
 
+          {viewMode === 'report' && renderCoach?.((ref, cmp, corner) => {
+            setRefIdx(ref);
+            setCmpIdx(cmp);
+            setReplayCornerIdx(corner);
+            setViewMode('replay');
+          })}
           {viewMode === 'report' ? (
             <StintReportView
               session={session}

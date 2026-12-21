@@ -4,6 +4,15 @@
   "buildCommand": "npx nx build landing",
   "outputDirectory": "dist/apps/landing",
   "ignoreCommand": "npx nx-ignore landing",
+  "headers": [
+    {
+      "source": "/lmu-daily.json",
+      "headers": [
+        { "key": "Access-Control-Allow-Origin", "value": "*" },
+        { "key": "Cache-Control", "value": "public, max-age=300" }
+      ]
+    }
+  ],
   "cleanUrls": true,
   "trailingSlash": false
 }

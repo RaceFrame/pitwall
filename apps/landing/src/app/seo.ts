@@ -49,7 +49,13 @@ function buildSoftwareAppSchema(overrides?: Partial<Record<string, unknown>>): R
     screenshot: [
       `${SITE_URL}/screens/ghost-replay-2d.png`,
       `${SITE_URL}/screens/session-analysis.png`,
-      `${SITE_URL}/screens/widget-library.png`,
+      `${SITE_URL}/screens/dashboard.webp`,
+      `${SITE_URL}/screens/race.webp`,
+      `${SITE_URL}/screens/setups.webp`,
+      `${SITE_URL}/screens/coach.webp`,
+      `${SITE_URL}/screens/profile.webp`,
+      `${SITE_URL}/screens/sprint.webp`,
+      `${SITE_URL}/screens/library.webp`,
     ],
     downloadUrl: DIRECT_DOWNLOAD_URL,
     softwareRequirements: 'Windows 10 or Windows 11; Le Mans Ultimate, iRacing, or Assetto Corsa Competizione',
@@ -302,12 +308,12 @@ export const ROUTE_SEO: Record<string, RouteSeo> = {
   '/': {
     path: '/',
     outputFile: 'index.html',
-    title: 'PITWALL — Free LMU Overlay & Telemetry (iRacing & ACC)',
+    title: 'PITWALL — Free LMU Overlay & Lap Analysis for Le Mans Ultimate',
     description:
-      'Free open-source LMU overlay & telemetry for Le Mans Ultimate, iRacing & ACC. Click-through HUD widgets, Virtual Energy, 2D Ghost Replay & lap analysis.',
-    ogTitle: 'PITWALL — Free LMU, iRacing & ACC Telemetry Overlay',
+      'Plan your stint in Le Mans Ultimate, track fuel and Virtual Energy on a live HUD, and compare laps with 2D Ghost Replay. Free and open source for Windows.',
+    ogTitle: 'PITWALL — Free LMU Overlay & Lap Analysis',
     ogDescription:
-      'Free open-source click-through HUD overlays & local 2D Ghost Replay lap analysis for Le Mans Ultimate (LMU), iRacing, and ACC. No account required.',
+      'Plan your stint, monitor Virtual Energy and compare laps in Le Mans Ultimate with 2D Ghost Replay. Free for Windows. No account required.',
     faqs: HOME_FAQS,
     jsonLd: [
       {

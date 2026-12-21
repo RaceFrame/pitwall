@@ -46,6 +46,35 @@ export function gripLevelLabel(level: number): string {
   }
 }
 
+export function skyLabel(cloudCoverage: number): string {
+  switch (cloudCoverage) {
+    case 0:
+      return 'CLEAR';
+    case 1:
+      return 'LIGHT CLOUDS';
+    case 2:
+      return 'PARTLY CLOUDY';
+    case 3:
+      return 'MOSTLY CLOUDY';
+    case 4:
+      return 'OVERCAST';
+    case 5:
+      return 'DRIZZLE';
+    case 6:
+      return 'LIGHT RAIN';
+    case 7:
+      return 'OVERCAST · RAIN';
+    case 8:
+      return 'RAIN';
+    case 9:
+      return 'HEAVY RAIN';
+    case 10:
+      return 'STORM';
+    default:
+      return `${Math.max(0, Math.min(100, Math.round(cloudCoverage)))}%`;
+  }
+}
+
 export function wetnessLabel(avgWetness: number): { label: string; color: string } {
   if (avgWetness < 0.05) return { label: 'DRY', color: 'var(--good)' };
   if (avgWetness < 0.25) return { label: 'DAMP', color: '#6aa6ff' };
@@ -59,7 +88,7 @@ export function computeTrackLimitsSummary(
   stepsPerPoint = 2,
 ): { points: number; maxPoints: number; ratio: number; severity: 'ok' | 'warn' | 'danger' } {
   const perPt = Math.max(1, stepsPerPoint || 2);
-  const perPen = Math.max(perPt, stepsPerPenalty || 6);
+  const perPen = Math.max(1, stepsPerPenalty || 6);
   const points = steps / perPt;
   const maxPoints = perPen / perPt;
   const ratio = Math.max(0, Math.min(1, steps / perPen));
@@ -133,12 +162,18 @@ export function TiresWidget() {
       {/* 2x2 Per-Corner Tyre + Carcass + Brake Disc Grid */}
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 7 }}>
         {tel.tires.map((t, i) => {
-          const c = tireColor(t);
           const wear = Math.max(0, Math.min(100, Math.round(tel.tireWear[i] ?? 100)));
           const carcass = tel.tireCarcass?.[i];
+          const hasCore = carcass != null && Number.isFinite(carcass) && carcass > 0;
+          const estimate = tel.tireEstimateC?.[i];
+          const primary = estimate ?? (hasCore ? carcass : t);
+          const kpa = tel.tirePressureKpa?.[i];
+          const pressure = kpa ?? tel.tirePress[i];
+          const c = primary > 0 ? tireColor(primary, tel.tireOptimal?.[i]) : 'var(--tx-2)';
           const brkT = tel.brakeTemps?.[i];
-          const brkColor = brkT != null ? brakeDiscColor(brkT) : 'var(--tx-2)';
-          const brkFill = brkT != null ? Math.max(8, Math.min(100, (brkT / 850) * 100)) : 0;
+          const hasBrake = brkT != null && Number.isFinite(brkT) && brkT > 0;
+          const brkColor = hasBrake ? brakeDiscColor(brkT) : 'var(--tx-2)';
+          const brkFill = hasBrake ? Math.max(8, Math.min(100, (brkT / 850) * 100)) : 0;
 
           return (
             <div
@@ -180,7 +215,7 @@ export function TiresWidget() {
               </div>
 
               {/* Brake disc glow strip */}
-              {brkT != null && (
+              {hasBrake && (
                 <div
                   title={`Brake ${Math.round(brkT)}°C`}
                   style={{
@@ -207,7 +242,7 @@ export function TiresWidget() {
                 </div>
               )}
 
-              <div style={{ minWidth: 0, flex: 1 }}>
+              <div style={{ minWidth: 0, flex: 1, whiteSpace: 'nowrap' }}>
                 <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between' }}>
                   <span style={{ fontSize: 9.5, color: 'var(--tx-2)', fontWeight: 700 }}>
                     {CORNER_LABELS[i]}
@@ -216,20 +251,20 @@ export function TiresWidget() {
                     {wear}%
                   </span>
                 </div>
-                <div className="mono" style={{ fontSize: 16, fontWeight: 800, color: c, lineHeight: 1.05 }}>
-                  {Math.round(t)}°
-                  {carcass != null && carcass > 10 && (
-                    <span style={{ fontSize: 9.5, color: 'var(--tx-2)', fontWeight: 600, marginLeft: 3 }}>
-                      C{Math.round(carcass)}
+                <div className="mono" style={{ fontSize: 15, fontWeight: 800, color: c, lineHeight: 1.15 }}
+                  title={estimate != null ? `Estimated · Core ${carcass?.toFixed(1)}°C · Surface ${t.toFixed(1)}°C` : undefined}>
+                  {estimate != null ? `≈${estimate.toFixed(1)}°C` : primary > 0 ? Math.round(primary) + '°' : '--'}
+                  {estimate == null && primary > 0 && (
+                    <span style={{ fontSize: 9, color: 'var(--tx-2)', marginLeft: 3 }}>
+                      {hasCore ? 'CORE' : 'SURF'}
                     </span>
                   )}
                 </div>
                 <div className="mono" style={{ fontSize: 9.5, color: 'var(--tx-2)', marginTop: 1 }}>
-                  {tel.tirePress[i].toFixed(1)}psi
-                  {brkT != null && (
-                    <span style={{ color: brkColor, marginLeft: 4 }}>
-                      {Math.round(brkT)}°
-                    </span>
+                  {estimate == null && hasCore && t > 0 && <div>SURF {Math.round(t)}°</div>}
+                  <div>{pressure > 0 && Number.isFinite(pressure) ? pressure.toFixed(1) : '--'} {kpa != null ? 'kPa' : 'psi'}</div>
+                  {hasBrake && (
+                    <div style={{ color: brkColor }}>B {brkT.toFixed(1)}°C</div>
                   )}
                 </div>
               </div>
@@ -279,28 +314,46 @@ export function TiresWidget() {
 export function WeatherFlagsWidget() {
   const tel = useTelemetry(4);
   const w = tel.weather;
-  const rainingPct = Math.round((w?.raining ?? 0) * 100);
-  const wetnessPct = Math.round((w?.avgWetness ?? 0) * 100);
-  const wet = wetnessLabel(w?.avgWetness ?? 0);
-  const trackTemp = Math.round(w?.trackTempC ?? tel.trackTemp);
-  const airTemp = Math.round(w?.airTempC ?? tel.airTemp);
-  const windKmh = Math.round((w?.windSpeedMs ?? 0) * 3.6);
-  const clouds = w?.cloudCoverage ?? 0;
-  const grip = gripLevelLabel(w?.trackGripLevel ?? 3);
+  const hasWeather = w != null;
+  const rainingPct = hasWeather ? Math.round(w.raining * 100) : 0;
+  const wetnessPct = hasWeather ? Math.round(w.avgWetness * 100) : 0;
+  const wet = hasWeather ? wetnessLabel(w.avgWetness) : { label: '--', color: 'var(--tx-2)' };
+  const trackTemp = hasWeather ? Math.round(w.trackTempC) : null;
+  const airTemp = hasWeather ? Math.round(w.airTempC) : null;
+  const windKmh = hasWeather ? Math.round(w.windSpeedMs * 3.6) : null;
+  const sky = hasWeather ? skyLabel(w.cloudCoverage) : '--';
+  const grip = hasWeather ? gripLevelLabel(w.trackGripLevel) : '--';
 
   const sectorFlags = w?.sectorFlags ?? [0, 0, 0];
-  const yellowSectors = sectorFlags
-    .map((f, i) => (f === 1 ? `S${i + 1}` : null))
-    .filter(Boolean) as string[];
-  const fcy = (w?.yellowFlagState ?? 0) > 0;
+  const yellowSectors = hasWeather
+    ? (sectorFlags.map((f, i) => (f === 1 ? `S${i + 1}` : null)).filter(Boolean) as string[])
+    : [];
+  const redFlag = hasWeather && w.yellowFlagState === 7;
+  const fcy = hasWeather && w.yellowFlagState > 0 && !redFlag;
   const hasYellow = fcy || yellowSectors.length > 0;
 
   return (
     <WidgetFrame
       title="Weather & Flags"
       accentWord="TRACK"
-      tag={fcy ? 'FCY' : hasYellow ? yellowSectors.join('/') : wet.label}
-      style={hasYellow ? { borderColor: 'rgba(245,183,0,0.85)' } : undefined}
+      tag={
+        !hasWeather
+          ? 'NO DATA'
+          : redFlag
+            ? 'RED FLAG'
+            : fcy
+              ? 'FCY'
+              : hasYellow
+                ? yellowSectors.join('/')
+                : wet.label
+      }
+      style={
+        redFlag
+          ? { borderColor: 'rgba(255,59,70,0.85)' }
+          : hasYellow
+            ? { borderColor: 'rgba(245,183,0,0.85)' }
+            : undefined
+      }
     >
       {/* Flag Status Banner */}
       <div
@@ -315,17 +368,41 @@ export function WeatherFlagsWidget() {
           fontSize: 10.5,
           fontWeight: 800,
           letterSpacing: '0.09em',
-          background: hasYellow ? 'rgba(245,183,0,0.22)' : 'rgba(46,230,160,0.10)',
-          color: hasYellow ? '#f5b700' : 'var(--good)',
-          border: `1px solid ${hasYellow ? 'rgba(245,183,0,0.65)' : 'rgba(46,230,160,0.28)'}`,
+          background: !hasWeather
+            ? 'rgba(255,255,255,0.05)'
+            : redFlag
+              ? 'rgba(255,59,70,0.22)'
+              : hasYellow
+                ? 'rgba(245,183,0,0.22)'
+                : 'rgba(46,230,160,0.10)',
+          color: !hasWeather
+            ? 'var(--tx-2)'
+            : redFlag
+              ? '#ff3b46'
+              : hasYellow
+                ? '#f5b700'
+                : 'var(--good)',
+          border: `1px solid ${
+            !hasWeather
+              ? 'rgba(255,255,255,0.10)'
+              : redFlag
+                ? 'rgba(255,59,70,0.65)'
+                : hasYellow
+                  ? 'rgba(245,183,0,0.65)'
+                  : 'rgba(46,230,160,0.28)'
+          }`,
         }}
       >
         <span>
-          {fcy
-            ? 'FULL COURSE YELLOW'
-            : hasYellow
-              ? `YELLOW · ${yellowSectors.join(' ')}`
-              : 'GREEN · TRACK CLEAR'}
+          {!hasWeather
+            ? 'NO WEATHER DATA'
+            : redFlag
+              ? 'RACE HALT · RED FLAG'
+              : fcy
+                ? 'FULL COURSE YELLOW'
+                : hasYellow
+                  ? `YELLOW · ${yellowSectors.join(' ')}`
+                  : 'GREEN · TRACK CLEAR'}
         </span>
         <span style={{ color: wet.color }}>{wet.label}</span>
       </div>
@@ -335,7 +412,7 @@ export function WeatherFlagsWidget() {
         <div>
           <div className="mono" style={{ display: 'flex', justifyContent: 'space-between', fontSize: 9.5, color: 'var(--tx-2)', marginBottom: 3 }}>
             <span>RAIN</span>
-            <b style={{ color: rainingPct > 5 ? '#3898ff' : 'var(--tx-1)' }}>{rainingPct}%</b>
+            <b style={{ color: rainingPct > 5 ? '#3898ff' : 'var(--tx-1)' }}>{hasWeather ? `${rainingPct}%` : '--'}</b>
           </div>
           <div className="bar-track" style={{ height: 5 }}>
             <div className="bar-fill" style={{ width: `${rainingPct}%`, background: '#3898ff' }} />
@@ -344,7 +421,7 @@ export function WeatherFlagsWidget() {
         <div>
           <div className="mono" style={{ display: 'flex', justifyContent: 'space-between', fontSize: 9.5, color: 'var(--tx-2)', marginBottom: 3 }}>
             <span>WETNESS</span>
-            <b style={{ color: wet.color }}>{wetnessPct}%</b>
+            <b style={{ color: wet.color }}>{hasWeather ? `${wetnessPct}%` : '--'}</b>
           </div>
           <div className="bar-track" style={{ height: 5 }}>
             <div className="bar-fill" style={{ width: `${wetnessPct}%`, background: '#00e5ff' }} />
@@ -355,9 +432,9 @@ export function WeatherFlagsWidget() {
       {/* 4 Environment readouts */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 5 }}>
         {[
-          { k: 'TRK', v: `${trackTemp}°` },
-          { k: 'AIR', v: `${airTemp}°` },
-          { k: 'WIND', v: `${windKmh}k` },
+          { k: 'TRK', v: trackTemp != null ? `${trackTemp}°` : '--' },
+          { k: 'AIR', v: airTemp != null ? `${airTemp}°` : '--' },
+          { k: 'WIND', v: windKmh != null ? `${windKmh}k` : '--' },
           { k: 'GRIP', v: grip },
         ].map((item) => (
           <div
@@ -377,7 +454,7 @@ export function WeatherFlagsWidget() {
         ))}
       </div>
       <div className="mono" style={{ fontSize: 9.5, color: 'var(--tx-2)', marginTop: 6, textAlign: 'right' }}>
-        CLOUDS {clouds}%
+        SKY {sky}
       </div>
     </WidgetFrame>
   );
@@ -386,24 +463,27 @@ export function WeatherFlagsWidget() {
 /* =================== 3. LMU TRACK LIMITS & LIFT-AND-COAST =================== */
 export function LmuRaceCraftWidget() {
   const tel = useTelemetry(12);
-  const tl = computeTrackLimitsSummary(
-    tel.trackLimitsSteps ?? 0,
-    tel.trackLimitsPerPenalty ?? 6,
-    tel.trackLimitsPerPoint ?? 2,
-  );
-  const lico = Math.max(0, Math.min(100, tel.liftAndCoastPct ?? 0));
-
-  const tlColor =
+  const steps = tel.trackLimitsSteps;
+  const limit = tel.trackLimitsPerPenalty;
+  const unit = tel.trackLimitsPerPoint;
+  const tl = steps != null && steps >= 0 && steps < 255 &&
+    limit != null && limit > 0 && limit < 255 && unit != null && unit > 0 && unit < 255
+    ? computeTrackLimitsSummary(steps, limit, unit) : null;
+  const progress = tel.liftAndCoastPct;
+  const lico = progress != null && progress >= 0 && progress <= 100 ? progress : null;
+  const coasting = tel.speed > 30 && tel.gear > 0 && !tel.speedLimiterActive &&
+    tel.throttle < 0.02 && tel.brake < 0.02 && (tel.clutch ?? 0) < 0.1;
+  const tlColor = !tl ? 'var(--tx-2)' :
     tl.severity === 'danger' ? '#ff3b46' : tl.severity === 'warn' ? '#ffb020' : '#2ee6a0';
-  const totalSlots = Math.max(3, Math.min(12, tel.trackLimitsPerPenalty ?? 6));
-  const usedSlots = Math.min(totalSlots, tel.trackLimitsSteps ?? 0);
+  const totalSlots = tl && limit ? Math.min(12, limit) : 0;
+  const points = tl ? Number(tl.points.toFixed(2)) + ' / ' + Number(tl.maxPoints.toFixed(2)) + ' PTS' : '--';
 
   return (
     <WidgetFrame
       title="RaceCraft"
       accentWord="LMU"
-      tag={tl.severity === 'danger' ? 'PENALTY RISK' : `${tl.points.toFixed(1)}/${tl.maxPoints.toFixed(0)} PT`}
-      style={tl.severity === 'danger' ? { borderColor: 'rgba(255,59,70,0.85)' } : undefined}
+      tag={tl?.severity === 'danger' ? 'PENALTY RISK' : points}
+      style={tl?.severity === 'danger' ? { borderColor: 'rgba(255,59,70,0.85)' } : undefined}
     >
       {/* Track Limits Penalty Meter */}
       <div style={{ marginBottom: 9 }}>
@@ -412,23 +492,23 @@ export function LmuRaceCraftWidget() {
             TRACK LIMITS
           </span>
           <span
-            className={`mono${tl.severity === 'danger' ? ' brake-pulse' : ''}`}
+            className={`mono${tl?.severity === 'danger' ? ' brake-pulse' : ''}`}
             style={{
               fontSize: 11,
               fontWeight: 800,
               color: tlColor,
-              padding: tl.severity === 'danger' ? '1px 6px' : 0,
+              padding: tl?.severity === 'danger' ? '1px 6px' : 0,
               borderRadius: 4,
-              background: tl.severity === 'danger' ? 'rgba(255,59,70,0.18)' : 'transparent',
+              background: tl?.severity === 'danger' ? 'rgba(255,59,70,0.18)' : 'transparent',
             }}
           >
-            {tl.points.toFixed(1)} / {tl.maxPoints.toFixed(1)} PTS
+            {points}
           </span>
         </div>
 
         <div style={{ display: 'flex', gap: 3 }}>
-          {Array.from({ length: totalSlots }).map((_, i) => {
-            const filled = i < usedSlots;
+          {totalSlots > 0 ? Array.from({ length: totalSlots }).map((_, i) => {
+            const fraction = Math.min(1, Math.max(0, (tl?.ratio ?? 0) * totalSlots - i));
             const slotColor =
               i >= totalSlots - 1 ? '#ff3b46' : i >= Math.floor(totalSlots / 2) ? '#ffb020' : '#2ee6a0';
             return (
@@ -438,12 +518,13 @@ export function LmuRaceCraftWidget() {
                   flex: 1,
                   height: 8,
                   borderRadius: 2.5,
-                  background: filled ? slotColor : 'rgba(255,255,255,0.08)',
-                  boxShadow: filled ? `0 0 6px ${slotColor}` : 'none',
+                  background: 'linear-gradient(to right, ' + slotColor + ' ' + fraction * 100 + '%, rgba(255,255,255,0.08) 0)',
                 }}
               />
             );
-          })}
+          }) : (
+            <div style={{ flex: 1, height: 8, borderRadius: 2.5, background: 'rgba(255,255,255,0.06)' }} />
+          )}
         </div>
       </div>
 
@@ -455,18 +536,19 @@ export function LmuRaceCraftWidget() {
           </span>
           <span
             className="mono"
-            style={{ fontSize: 11, fontWeight: 700, color: lico > 0 ? 'var(--accent)' : 'var(--tx-2)' }}
+            style={{ fontSize: 11, fontWeight: 700, color: coasting || (lico ?? 0) > 0 ? 'var(--accent)' : 'var(--tx-2)' }}
           >
-            {lico > 0 ? `${lico}%` : 'IDLE'}
+            {coasting && 'COAST '}
+            {lico == null ? '--' : lico + '%'}
           </span>
         </div>
         <div className="bar-track" style={{ height: 6 }}>
           <div
             className="bar-fill"
             style={{
-              width: `${lico}%`,
+              width: `${lico ?? 0}%`,
               background: 'linear-gradient(90deg, var(--accent-dim), var(--accent))',
-              boxShadow: lico > 10 ? '0 0 8px var(--accent-glow)' : 'none',
+              boxShadow: (lico ?? 0) > 10 ? '0 0 8px var(--accent-glow)' : 'none',
             }}
           />
         </div>
@@ -482,7 +564,7 @@ export function LmuRaceCraftWidget() {
             color: tel.lapInvalidated ? '#ff3b46' : 'var(--tx-2)',
           }}
         >
-          {tel.lapInvalidated ? 'LAP INVALID' : 'LAP VALID'}
+          {tel.lapInvalidated == null ? 'LAP --' : tel.lapInvalidated ? 'LAP INVALID' : 'LAP VALID'}
         </span>
         {tel.speedLimiterActive && (
           <span style={{ padding: '2px 6px', borderRadius: 4, background: 'rgba(245,183,0,0.22)', color: '#f5b700' }}>

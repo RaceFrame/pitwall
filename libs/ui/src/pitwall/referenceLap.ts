@@ -264,6 +264,18 @@ export function computeBrakeCue(
 
   const d = wrapDist(currentDist);
 
+  // Do not trigger braking cues when parked on the grid or crawling slowly.
+  if (!Number.isFinite(currentSpeedKmh) || currentSpeedKmh < 20) {
+    return {
+      stage: 'idle',
+      zone: null,
+      distToStartPct: 1,
+      timeToBrakeS: 99,
+      countdownProgress: 0,
+      refNow,
+    };
+  }
+
   // Check if we are currently inside an active braking zone
   for (const z of zones) {
     const inside = z.startD <= z.endD ? d >= z.startD && d <= z.endD : d >= z.startD || d <= z.endD;

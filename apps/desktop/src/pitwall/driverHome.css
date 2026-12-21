@@ -1,0 +1,319 @@
+.pilot-scroll {
+  container-type: inline-size;
+}
+.driver-home {
+  display: grid;
+  gap: 16px;
+  margin-bottom: 18px;
+}
+.driver-home,
+.home-panels {
+  grid-template-columns: minmax(0, 1fr);
+}
+.home-hero.card {
+  position: relative;
+  overflow: hidden;
+  padding: 0;
+  isolation: isolate;
+  border-color: rgba(86, 189, 218, 0.22);
+  background:
+    radial-gradient(ellipse at 82% 55%, #103346, transparent 58%),
+    linear-gradient(112deg, #10161f, #0a1c28);
+}
+.home-hero:before,
+.home-hero:after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+}
+.home-hero:before {
+  background-image:
+    linear-gradient(#a0ddff0d 1px, transparent 1px),
+    linear-gradient(90deg, #a0ddff0d 1px, transparent 1px);
+  background-size: 27px 27px;
+  mask-image: linear-gradient(90deg, transparent 20%, black);
+}
+.home-hero:after {
+  left: 60%;
+  transform: skewX(-28deg);
+  border-left: 6px solid #68eaff0b;
+  background: linear-gradient(
+    90deg,
+    transparent 8px,
+    #63e9ff0a 8px 55px,
+    transparent 55px
+  );
+}
+.home-intro {
+  padding: 24px 28px;
+  width: 66%;
+}
+.home-eyebrow,
+.home-stats span {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: var(--tx-1);
+}
+.home-eyebrow {
+  color: var(--accent);
+}
+.home-eyebrow i {
+  width: 22px;
+  height: 12px;
+  transform: skew(-25deg);
+  background: repeating-linear-gradient(
+    90deg,
+    var(--accent) 0 5px,
+    transparent 5px 8px
+  );
+}
+.home-eyebrow span,
+.home-car span {
+  opacity: 0.5;
+}
+.home-hero h2 {
+  margin: 13px 0 4px;
+  font-size: clamp(28px, 4cqw, 52px);
+  font-weight: 800;
+  font-style: italic;
+  letter-spacing: -0.04em;
+  text-transform: uppercase;
+  line-height: 1.04;
+  overflow-wrap: anywhere;
+}
+.home-car {
+  color: #c2d4df;
+  font-weight: 500;
+  font-size: 16px;
+  text-transform: capitalize;
+}
+.home-car span {
+  margin: 0 6px;
+}
+.home-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 18px;
+}
+.home-track {
+  position: absolute;
+  z-index: -1;
+  right: 2%;
+  top: 6px;
+  width: 36%;
+  height: calc(100% - 102px);
+  filter: drop-shadow(0 0 12px var(--accent-glow));
+}
+.home-stats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  background: #060d16aa;
+  border-top: 1px solid var(--line-2);
+  padding: 16px 0;
+}
+.home-stats > div {
+  padding: 0 26px;
+  border-left: 1px solid var(--line-2);
+}
+.home-stats > div:first-child {
+  border: 0;
+  color: var(--accent);
+}
+.home-stats strong {
+  display: block;
+  font-size: clamp(18px, 2.1cqw, 28px);
+  margin-top: 5px;
+  letter-spacing: -0.055em;
+}
+.home-panels {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: 1fr 1fr;
+}
+.home-panels > .card {
+  min-width: 0;
+  padding: 20px;
+  align-content: start;
+}
+.home-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.home-heading h3 {
+  margin: 0;
+  font-size: 17px;
+}
+.home-heading span,
+.home-caption,
+.home-pace p {
+  color: var(--tx-1);
+  font-size: 13px;
+}
+.home-heading.mono,
+.home-heading.mono span {
+  font-size: 11px;
+}
+.home-caption {
+  margin-top: 4px;
+}
+.home-tabs {
+  display: flex;
+  padding: 3px;
+  background: var(--bg-0);
+  border-radius: 8px;
+}
+.home-tabs button {
+  font: inherit;
+  font-weight: 600;
+  font-size: 12px;
+  cursor: pointer;
+  color: var(--tx-1);
+  border: 0;
+  background: transparent;
+  padding: 4px 10px;
+  border-radius: 6px;
+}
+.home-tabs [aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--bg-4);
+}
+.home-plot {
+  height: 110px;
+  margin: 6px 1px;
+  position: relative;
+}
+.home-plot svg {
+  width: 100%;
+  height: 100%;
+}
+.home-plot button {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  background: transparent;
+  cursor: pointer;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  display: grid;
+  place-items: center;
+}
+.home-plot button:before {
+  content: '';
+  border-radius: 100%;
+  background: #10222c;
+  border: 2px solid var(--accent);
+  width: 6px;
+  height: 6px;
+}
+.home-plot button[data-active='true']:before {
+  background: white;
+  box-shadow: 0 0 0 5px var(--accent-glow);
+}
+.home-skills.card {
+  padding: 14px 20px 20px;
+}
+.home-skills button.ghost {
+  color: var(--accent);
+  padding-right: 0;
+}
+.home-axes {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 20px;
+  margin-top: 12px;
+}
+.home-bar {
+  height: 5px;
+  border-radius: 4px;
+  background: var(--bg-4);
+  overflow: hidden;
+  margin-top: 8px;
+}
+.home-bar div {
+  height: 100%;
+}
+@container (max-width:850px) {
+  .dashboard-live {
+    flex-direction: column;
+  }
+  .dashboard-live > div:last-child {
+    width: 100% !important;
+    flex: auto !important;
+  }
+  .dashboard-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+  .fuel-settings-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  .home-panels {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .home-axes {
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  }
+  .home-stats > div {
+    padding: 0 12px;
+  }
+  .home-stats span {
+    font-size: 10px;
+  }
+  .home-intro {
+    padding: 20px;
+    width: 68%;
+  }
+  .home-track {
+    width: 32%;
+  }
+  .pilot-scroll .grid.home-overlay {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+}
+@container (max-width:570px) {
+  .home-stats {
+    grid-template-columns: repeat(2, 1fr);
+    row-gap: 16px;
+  }
+  .home-hero .home-track {
+    height: 120px;
+    top: 24px;
+    opacity: 0.7;
+  }
+  .home-intro {
+    width: 100%;
+  }
+  .home-intro h2,
+  .home-car {
+    max-width: 67%;
+  }
+  .home-actions .btn {
+    padding: 8px 11px;
+  }
+}
+@media (max-width: 1000px) {
+  .pilot-scroll.scroll {
+    padding: 16px;
+  }
+  .app .sidebar {
+    --sidebar-w: 206px;
+  }
+  .app .topbar {
+    padding: 0 16px;
+  }
+  .app .topbar-actions {
+    gap: 4px;
+  }
+  .app .page-sub {
+    font-size: 11px;
+  }
+}

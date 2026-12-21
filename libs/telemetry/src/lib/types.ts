@@ -51,6 +51,8 @@ export interface LapInfo {
    * Negative = ahead/faster, positive = behind/slower. `null` if no best yet.
    */
   deltaMs: number | null;
+  /** Sim-estimated lap time in milliseconds (e.g. LMU `mEstimatedLapTime`). */
+  estimatedLapMs?: number | null;
 }
 
 /** Tyre state, with every reading corner-indexed as `[FL, FR, RL, RR]`. */
@@ -80,6 +82,8 @@ export type HybridMotorState = 'unavailable' | 'inactive' | 'propulsion' | 'rege
 export interface EnduranceInfo {
   /** Virtual energy remaining in percent `0..100`. */
   virtualEnergyPct: number;
+  /** Whether this car/class actually uses Virtual Energy (`false` for LMP2/LMP3/GTE). */
+  hasVirtualEnergy?: boolean;
   /** Hybrid battery state of charge in percent `0..100`. */
   socPct: number;
   /** Hybrid motor regeneration power in kW (or deployment when negative). */
@@ -135,7 +139,7 @@ export interface WeatherInfo {
   avgWetness: number;
   minWetness: number;
   maxWetness: number;
-  /** Cloud coverage `0..100`. */
+  /** LMU sky/cloud condition enum (`0..=10`), or legacy cloud percentage. */
   cloudCoverage: number;
   /** LMU track grip enum. */
   trackGripLevel: number;
@@ -150,7 +154,7 @@ export interface WeatherInfo {
 }
 
 /** Normalized racing class for multiclass overlays (LMU / iRacing / ACC). */
-export type VehicleClass = 'hypercar' | 'lmp2' | 'gt3' | 'gte' | 'other';
+export type VehicleClass = 'hypercar' | 'lmp2' | 'lmp3' | 'gt3' | 'gte' | 'other';
 
 /** Nearby rival car projected into the player car's local horizontal frame (360° Radar). */
 export interface NearbyCar {
@@ -166,6 +170,8 @@ export interface NearbyCar {
 
 /** One vehicle entry in the live multiclass field (Relative, Standings & Track Map). */
 export interface StandingsCar {
+  timeIntoLapS?: number;
+  estimatedLapS?: number;
   id: number;
   /** Overall race position (1-based). */
   place: number;
@@ -194,6 +200,8 @@ export interface StandingsCar {
  * rate (typically 60 Hz). All quantities are SI / metric unless noted.
  */
 export interface TelemetryFrame {
+  /** Optional high-rate lap position for the ghost and braking HUD. */
+  displayLapDistPct?: number;
   /** Origin of this frame. */
   source: SimSource;
   /** Sample time as epoch milliseconds. */

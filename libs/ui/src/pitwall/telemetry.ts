@@ -10,7 +10,7 @@
    stands alone, exactly like the design prototype.
    ============================================================ */
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
-import type { NearbyCar, StandingsCar, WeatherInfo } from '@pitwall/telemetry';
+import type { NearbyCar, SessionType, StandingsCar, WeatherInfo } from '@pitwall/telemetry';
 
 /** Rich telemetry snapshot consumed by the PITWALL widgets. */
 export interface SimState {
@@ -38,8 +38,14 @@ export interface SimState {
   clutch?: number;
   /** Steering, roughly `-1..1`. */
   steer: number;
+  /** Actual steering wheel rotation in degrees (negative = left, positive = right). */
+  steerDeg?: number;
   /** Tyre surface temps °C, `[FL, FR, RL, RR]`. */
   tires: number[];
+  /** LMU dashboard estimate, absent when either raw temperature is missing. */
+  tireEstimateC?: (number | null)[];
+  tirePressureKpa?: readonly number[];
+  tireOptimal?: readonly number[];
   /** Tyre pressures (psi), `[FL, FR, RL, RR]`. */
   tirePress: number[];
   /** Tyre wear %, `[FL, FR, RL, RR]`. */
@@ -64,12 +70,21 @@ export interface SimState {
   weather?: WeatherInfo;
   /** Fuel remaining, litres. */
   fuel: number;
+  fuelCapacity?: number;
   /** Fuel burn per lap, litres. */
   fuelPerLap: number;
   /** Estimated laps of fuel left. */
   lapsLeft: number;
   /** Delta vs best lap, seconds (negative = faster). */
   delta: number;
+  /** Whether a live delta vs a valid personal best is currently available. */
+  hasDelta?: boolean;
+  /** Sim-estimated lap time in seconds (e.g. LMU `mEstimatedLapTime`). */
+  estimatedLapS?: number;
+  /** Active session category (`practice` | `qualifying` | `race` | `unknown`). */
+  sessionType?: SessionType;
+  /** Active circuit name (used to reset dynamic track map outlines on track change). */
+  trackName?: string;
   /** Last completed lap, seconds. */
   lastLap: number;
   /** Best lap, seconds. */
@@ -80,6 +95,8 @@ export interface SimState {
   airTemp: number;
   /** Virtual energy remaining `0..100` (LMU / WEC). */
   virtualEnergyPct: number;
+  /** Whether this car/class actually uses Virtual Energy. */
+  hasVirtualEnergy?: boolean;
   /** Hybrid battery state of charge `0..100`. */
   socPct: number;
   /** Hybrid regen power in kW. */
@@ -88,12 +105,19 @@ export interface SimState {
   motorState: 'unavailable' | 'inactive' | 'propulsion' | 'regen';
   /** Front brake bias percentage `0..100`. */
   brakeBiasPct: number;
-  /** Electronics levels (TC, TC Slip, TC Cut, ABS, Motor Map). */
+  /** Whether brake bias is actively reported by the sim. */
+  hasBrakeBias?: boolean;
+  /** Electronics levels (TC, TC Slip, TC Cut, ABS, Motor Map) and max steps (`0` = unavailable). */
   tc: number;
+  tcMax?: number;
   tcSlip: number;
+  tcSlipMax?: number;
   tcCut: number;
+  tcCutMax?: number;
   abs: number;
+  absMax?: number;
   motorMap: number;
+  motorMapMax?: number;
   /** Live intervention flags. */
   tcActive: boolean;
   absActive: boolean;
@@ -144,7 +168,7 @@ const Telemetry = (() => {
       avgWetness: 0.04,
       minWetness: 0,
       maxWetness: 0.08,
-      cloudCoverage: 42,
+      cloudCoverage: 2,
       trackGripLevel: 3,
       trackTempC: 31,
       airTempC: 22,
@@ -153,23 +177,34 @@ const Telemetry = (() => {
       sectorFlags: [0, 0, 0],
     },
     fuel: 38.4,
+    fuelCapacity: 60,
     fuelPerLap: 2.62,
     lapsLeft: 21,
     delta: -0.18,
+    hasDelta: true,
+    estimatedLapS: 92,
+    sessionType: 'race',
     lastLap: 92.842,
     bestLap: 91.205,
     trackTemp: 31,
     airTemp: 22,
     virtualEnergyPct: 78.4,
+    hasVirtualEnergy: true,
     socPct: 64.0,
     regenKw: 0,
     motorState: 'propulsion',
     brakeBiasPct: 55.5,
+    hasBrakeBias: true,
     tc: 4,
+    tcMax: 10,
     tcSlip: 3,
+    tcSlipMax: 10,
     tcCut: 2,
+    tcCutMax: 10,
     abs: 5,
+    absMax: 12,
     motorMap: 2,
+    motorMapMax: 5,
     tcActive: false,
     absActive: false,
     speedLimiterActive: false,
@@ -472,6 +507,22 @@ export function useTelemetry(fps = 18): SimState {
 
   useEffect(() => {
     if (isSnapshot) return;
+    // Coalesce bursts of IPC frames into a single paint for fast instruments.
+    // Avoid a second interval timer racing the sim's own 60 Hz clock.
+    if (fps >= 60 && typeof requestAnimationFrame === 'function') {
+      let scheduled: number | null = null;
+      const unsub = feed.subscribe(() => {
+        if (scheduled !== null) return;
+        scheduled = requestAnimationFrame(() => {
+          scheduled = null;
+          force(n => n + 1);
+        });
+      });
+      return () => {
+        unsub();
+        if (scheduled !== null) cancelAnimationFrame(scheduled);
+      };
+    }
     lastRef.current = typeof performance !== 'undefined' ? performance.now() : 0;
 
     const intervalMs = 1000 / Math.max(1, fps);
@@ -514,7 +565,8 @@ export function useTelemetry(fps = 18): SimState {
 /* ---------- shared display helpers ---------- */
 
 /** Map a tyre temp °C to a cold→optimal→hot colour. */
-export const tireColor = (t: number): string => {
+export const tireColor = (temp: number, optimal?: number): string => {
+  const t = optimal && optimal > 0 ? temp - optimal + 85 : temp;
   if (t < 78) return '#4aa3ff';
   if (t < 92) return '#2ee6a0';
   if (t < 102) return '#ffb020';
