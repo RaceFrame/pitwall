@@ -1,0 +1,103 @@
+name: Bug Report
+description: Report a bug in PITWALL (overlay, sim telemetry, analysis, web app, or installer)
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a bug!
+        **Security issue?** Do **not** open a public issue — please use [Private Vulnerability Reporting](https://github.com/RaceFrame/pitwall/security/advisories/new) instead.
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: Which part of PITWALL is affected?
+      options:
+        - Desktop app (Windows / Tauri)
+        - Live HUD overlay
+        - Telemetry connector (LMU / iRacing / ACC)
+        - Post-session Analysis / Ghost Replay / Stint Debrief
+        - Web app (/analyze or /s/:id)
+        - Landing page (pitwalloverlay.com)
+        - Installer / Auto-updater
+        - Accessibility
+        - Other
+    validations:
+      required: true
+
+  - type: dropdown
+    id: sim
+    attributes:
+      label: Simulator
+      description: Which simulator were you running when the issue occurred?
+      options:
+        - Le Mans Ultimate (LMU)
+        - iRacing
+        - Assetto Corsa Competizione (ACC)
+        - Mock / Offline mode
+        - Not applicable
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: PITWALL version
+      description: Version shown in the app or GitHub Release tag (or commit hash if built from source).
+      placeholder: "e.g. v1.4.0"
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: OS & display setup
+      description: Operating system, display configuration, and simulator window mode (for overlay issues).
+      placeholder: "e.g. Windows 11, 2560x1440 / triple-screen, LMU in Borderless Windowed"
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the bug and what you expected to happen instead.
+      placeholder: "Actual behavior vs expected behavior..."
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: List the steps needed to reproduce the issue.
+      placeholder: |
+        1. Open PITWALL and select ...
+        2. Launch simulator in ...
+        3. Click ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Screenshots, logs, or extra context
+      description: Attach screenshots, error logs, or relevant details. Never post credentials, private tokens, or personal data.
+      placeholder: "Paste logs or drag & drop screenshots here..."
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: checklist
+    attributes:
+      label: Quick checks
+      description: Please verify the items that apply to your report.
+      options:
+        - label: I searched existing issues and did not find a duplicate.
+          required: true
+        - label: "(Overlay issues) The simulator is running in Borderless or Windowed mode (not Exclusive Fullscreen)."
+          required: false
+        - label: "(LMU telemetry issues) Settings → Gameplay → Enable Plugins is enabled inside Le Mans Ultimate."
+          required: false
