@@ -1,0 +1,52 @@
+name: Feature Request
+description: Suggest a new HUD widget, sim integration, analysis tool, accessibility improvement, or workflow enhancement
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Have an idea for PITWALL? Share your racing scenario and what would make your session or post-race analysis better.
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: Which part of PITWALL does this relate to?
+      options:
+        - HUD widget or preset
+        - Sim telemetry support (LMU / iRacing / ACC / new sim)
+        - Layout Editor / multi-monitor
+        - Post-session Analysis / Ghost Replay / Stint Debrief
+        - Web analyzer / sharing
+        - Accessibility / UX
+        - Documentation / Developer experience
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or racing scenario
+      description: What is missing or frustrating during your driving or analysis workflow?
+      placeholder: "During endurance stints in LMU, I want to see..."
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed solution
+      description: Describe the feature, widget, or behavior you would like to see.
+      placeholder: "Add a widget / option / setting that..."
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives, mockups, or references
+      description: Optional — share screenshots, sketches, sim telemetry fields, or alternative approaches you considered.
+    validations:
+      required: false
