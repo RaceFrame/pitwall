@@ -44,6 +44,9 @@ pub struct Lap {
     pub current_ms: f64,
     /// Delta vs best, ms (negative = faster). `None` when there is no best.
     pub delta_ms: Option<f64>,
+    /// Sim-estimated lap time, ms (e.g. LMU `mEstimatedLapTime`), when reported.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub estimated_lap_ms: Option<f64>,
 }
 
 /// Per-corner tyre data, ordered `[FL, FR, RL, RR]`.
@@ -96,6 +99,9 @@ impl Default for HybridMotorState {
 pub struct Endurance {
     /// Virtual energy remaining in percent `0..100`.
     pub virtual_energy_pct: f64,
+    /// Whether this car/class actually uses Virtual Energy (`false` for LMP2/LMP3/GTE).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub has_virtual_energy: Option<bool>,
     /// Hybrid battery state of charge in percent `0..100`.
     pub soc_pct: f64,
     /// Hybrid motor regeneration power in kW.
@@ -164,6 +170,7 @@ pub struct Weather {
 pub enum VehicleClass {
     Hypercar,
     Lmp2,
+    Lmp3,
     Gt3,
     Gte,
     #[default]
@@ -171,19 +178,33 @@ pub enum VehicleClass {
 }
 
 impl VehicleClass {
-    /// Normalize a sim class label (e.g. `"Hypercar"`, `"LMP2"`, `"LMGT3"`, `"GTE"`).
+    /// Normalize a sim class label (e.g. `"Hypercar"`, `"LMP2"`, `"LMP3"`, `"LMGT3"`, `"GTE"`).
     pub fn parse_label(raw: &str) -> Self {
         let up = raw.trim().to_ascii_uppercase();
         if up.contains("HYPER") || up.contains("LMH") || up.contains("LMDH") || up.contains("GTP") {
             VehicleClass::Hypercar
         } else if up.contains("LMP2") || up.contains("P2") {
             VehicleClass::Lmp2
+        } else if up.contains("LMP3") || up.contains("P3") {
+            VehicleClass::Lmp3
         } else if up.contains("GT3") {
             VehicleClass::Gt3
         } else if up.contains("GTE") || up.contains("GTLM") {
             VehicleClass::Gte
         } else {
             VehicleClass::Other
+        }
+    }
+
+    /// Map LMU's `IP_VehicleClass` enum byte (`InternalsPlugin.hpp`) onto [`VehicleClass`].
+    pub fn from_lmu_class_id(raw: u8) -> Option<Self> {
+        match raw {
+            0 => Some(VehicleClass::Hypercar),
+            2 | 3 => Some(VehicleClass::Lmp2),
+            4 => Some(VehicleClass::Lmp3),
+            5 => Some(VehicleClass::Gte),
+            6 => Some(VehicleClass::Gt3),
+            _ => None,
         }
     }
 }
@@ -207,6 +228,11 @@ pub struct NearbyCar {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StandingsCar {
+    /// LMU scoring clock at this track position, in seconds.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub time_into_lap_s: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub estimated_lap_s: Option<f64>,
     pub id: i32,
     /// Overall race position (1-based).
     pub place: u32,
@@ -257,6 +283,9 @@ pub struct Frame {
     pub fuel_liters: f64,
     /// Average fuel burned per lap, litres.
     pub fuel_per_lap_l: f64,
+    /// Higher-rate position for HUD cues only. Recordings use lap_dist_pct.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub display_lap_dist_pct: Option<f64>,
     /// Position around the lap, normalised 0..1 (0 = start/finish line).
     pub lap_dist_pct: f64,
     pub lap: Lap,
@@ -369,6 +398,7 @@ mod tests {
             steering_angle: 0.1,
             fuel_liters: 45.0,
             fuel_per_lap_l: 3.1,
+            display_lap_dist_pct: None,
             lap_dist_pct: 0.42,
             lap: Lap {
                 current: 2,
@@ -376,6 +406,7 @@ mod tests {
                 best_ms: Some(91_500.0),
                 current_ms: 40_000.0,
                 delta_ms: Some(-250.0),
+                estimated_lap_ms: None,
             },
             position: 3,
             tyres: Tyres {

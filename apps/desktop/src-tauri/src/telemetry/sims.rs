@@ -247,6 +247,7 @@ mod imp {
                 steering_angle,
                 fuel_liters,
                 fuel_per_lap_l,
+                display_lap_dist_pct: None,
                 lap_dist_pct,
                 lap: Lap {
                     current: lap_current,
@@ -254,6 +255,7 @@ mod imp {
                     best_ms,
                     current_ms,
                     delta_ms,
+                    estimated_lap_ms: None,
                 },
                 position,
                 tyres,
@@ -370,6 +372,7 @@ mod imp {
                 // ACC's running average of litres burned per lap.
                 fuel_per_lap_l: graphics.fuel_used_per_lap as f64,
                 // Car position on the track spline, 0..1.
+                display_lap_dist_pct: None,
                 lap_dist_pct: graphics.normalized_car_position as f64,
                 lap: Lap {
                     current: (graphics.completed_laps.max(0) as u32) + 1,
@@ -377,6 +380,7 @@ mod imp {
                     best_ms,
                     current_ms,
                     delta_ms,
+                    estimated_lap_ms: None,
                 },
                 position: graphics.position.max(1) as u32,
                 tyres,

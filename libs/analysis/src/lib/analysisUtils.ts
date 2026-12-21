@@ -59,6 +59,7 @@ export interface RecordedSessionSummary {
   startedAtMs: number;
   lapCount: number;
   bestLapMs: number | null;
+  referenceLapMs?: number | null;
 }
 
 export interface RecordedSession {
@@ -182,6 +183,9 @@ export function summarizeSession(session: RecordedSession): RecordedSessionSumma
     startedAtMs: session.startedAtMs,
     lapCount: session.laps.length,
     bestLapMs: bestIdx >= 0 ? session.laps[bestIdx].lapTimeMs : null,
+    referenceLapMs: session.laps.reduce<number | null>((best, lap) =>
+      lap.valid && lap.lapTimeMs >= 5000 && isCompleteLap(lap)
+        ? Math.min(best ?? Infinity, lap.lapTimeMs) : best, null),
   };
 }
 

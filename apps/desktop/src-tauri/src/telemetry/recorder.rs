@@ -93,6 +93,25 @@ pub struct RecordedSessionSummary {
     pub started_at_ms: u64,
     pub lap_count: usize,
     pub best_lap_ms: Option<f64>,
+    /// Only valid laps with enough continuous samples for a ghost comparison.
+    pub reference_lap_ms: Option<f64>,
+}
+
+// Keep in sync with sanitizeLapSamples / isCompleteLap in analysisUtils.ts.
+fn has_complete_trace(lap: &RecordedLap) -> bool {
+    let start = lap.samples.windows(2)
+        .rposition(|pair| pair[1].d as f64 + 0.25 < pair[0].d as f64)
+        .map_or(0, |i| i + 1);
+    let Some(first) = lap.samples.get(start) else { return false };
+    let mut last = first.d;
+    let mut count = 1;
+    for sample in &lap.samples[start + 1..] {
+        if sample.d > last {
+            last = sample.d;
+            count += 1;
+        }
+    }
+    count >= 15 && first.d <= 0.14 && last >= 0.86 && last - first.d >= 0.78
 }
 
 /// Full persisted session with all recorded laps.
@@ -139,6 +158,10 @@ impl RecordedSession {
             started_at_ms: self.started_at_ms,
             lap_count: self.laps.len(),
             best_lap_ms,
+            reference_lap_ms: self.laps.iter()
+                .filter(|l| l.valid && l.lap_time_ms >= MIN_PLAUSIBLE_LAP_MS && has_complete_trace(l))
+                .map(|l| l.lap_time_ms)
+                .reduce(f64::min),
         }
     }
 }
@@ -546,6 +569,7 @@ mod tests {
             steering_angle: 0.15,
             fuel_liters: fuel,
             fuel_per_lap_l: 3.2,
+            display_lap_dist_pct: None,
             lap_dist_pct: dist,
             lap: Lap {
                 current: lap,
@@ -553,6 +577,7 @@ mod tests {
                 best_ms: last_ms,
                 current_ms: elapsed_ms,
                 delta_ms: Some(-120.0),
+                estimated_lap_ms: None,
             },
             position: 2,
             tyres: Tyres {
@@ -633,6 +658,16 @@ mod tests {
         assert_eq!(lap.samples[0].ve, Some(78.0));
         assert!(lap.samples[0].x.is_some());
         assert!(lap.samples[0].z.is_some());
+        let mut history = loaded.clone();
+        history.laps[0].samples = (0..=20).map(|i| LapSample {
+            d: i as f32 / 20.0, ..lap.samples[0].clone()
+        }).collect();
+        assert_eq!(history.summary().reference_lap_ms, Some(119_850.0));
+        history.laps[0].valid = false;
+        assert_eq!(history.summary().reference_lap_ms, None);
+        history.laps[0].valid = true;
+        history.laps[0].samples.truncate(12);
+        assert_eq!(history.summary().reference_lap_ms, None);
 
         // Path traversal is rejected.
         assert!(load_session(&dir, "../etc/passwd").is_err());

@@ -144,6 +144,10 @@ See [`docs/releasing.md`](docs/releasing.md) for signing details.
   overlay window strategy.
 - [`docs/releasing.md`](docs/releasing.md) — signed auto-updates, SHA-256 checksums, build
   provenance, and Windows SmartScreen code signing.
+- [`CONTRIBUTING.md`](CONTRIBUTING.md) — how to set up locally, run checks, and open a PR.
+- [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) — community standards and reporting guidelines.
+- [`SECURITY.md`](SECURITY.md) — supported versions, private vulnerability reporting, and release verification.
+- [`ACCESSIBILITY.md`](ACCESSIBILITY.md) — accessibility commitment, known limitations, and feedback.
 - [`PRIVACY.md`](PRIVACY.md) — privacy policy (local recording and optional sharing).
 - [`CLAUDE.md`](CLAUDE.md) — quick reference for AI-assisted development sessions.
 

@@ -143,9 +143,10 @@ export function OverlayWindow() {
 
   // Automatically recalibrate fuel strategy directly inside the overlay whenever
   // the driver switches car or circuit in the sim (even if Dashboard isn't open).
+  const inGarage = simStatus === 'garage';
   useEffect(() => {
-    if (!isTauri() || !session) {
-      setCalibration({ kind: 'none' });
+    setCalibration({ kind: 'none' });
+    if (!isTauri() || !session || !inGarage) {
       return;
     }
     let cancelled = false;
@@ -204,7 +205,7 @@ export function OverlayWindow() {
     return () => {
       cancelled = true;
     };
-  }, [session?.carName, session?.trackName, session?.fuelCapacityL]);
+  }, [session?.carName, session?.trackName, session?.fuelCapacityL, inGarage]);
 
   // Pick up live layout/active & pre-race fuel edits pushed by the control window.
   useEffect(() => {
@@ -362,7 +363,7 @@ export function OverlayWindow() {
                     est. ({calibration.sourceCar})
                   </span>
                 )}
-                {session.sessionType === 'race' && hasLiveRaceLength && !hasCalibration && (
+                {!hasCalibration && (
                   <span style={{ color: '#f5b700', marginLeft: 8 }}>
                     drive 1 lap to calibrate
                   </span>

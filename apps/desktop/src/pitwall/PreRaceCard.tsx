@@ -34,6 +34,7 @@ export function PreRaceCard() {
   const [cfg, setCfg] = useState<FuelStrategyConfig>(loadFuelConfig);
   const [autoMatched, setAutoMatched] = useState<string | null>(null);
   const activeSession = useTelemetryStore((s) => s.session);
+  const inGarage = useTelemetryStore((s) => s.status === 'garage');
 
   // Sync race length automatically when the sim enters a Race session with a
   // known duration or lap count (e.g. a 30m LMU race), without overriding
@@ -82,7 +83,10 @@ export function PreRaceCard() {
         const full = await invoke<RecordedSession>('load_session', { id: match.summary.id });
         if (cancelled) return;
         const base = deriveBaselineFromSession(full);
-        if (!base) return;
+        if (!base) {
+          setAutoMatched('No reliable fuel data yet — using manual estimate');
+          return;
+        }
 
         const targetLabel = activeSession
           ? `${activeSession.carName} · ${activeSession.trackName}`
@@ -98,7 +102,6 @@ export function PreRaceCard() {
           const nextTank = activeSession?.fuelCapacityL
             ? Math.round(activeSession.fuelCapacityL)
             : prev.tankCapacityL;
-          if (prev.baselineLabel === targetLabel && prev.tankCapacityL === nextTank) return prev;
           return {
             ...prev,
             lapTimeSec: base.lapTimeSec,
@@ -115,7 +118,7 @@ export function PreRaceCard() {
     return () => {
       cancelled = true;
     };
-  }, [activeSession?.carName, activeSession?.trackName, activeSession?.fuelCapacityL]);
+  }, [activeSession?.carName, activeSession?.trackName, activeSession?.fuelCapacityL, inGarage]);
 
   const result = useMemo(() => calculateFuelStrategy(cfg), [cfg]);
 
@@ -193,6 +196,7 @@ export function PreRaceCard() {
       </div>
 
       <div
+        className="fuel-settings-grid"
         style={{
           display: 'grid',
           gridTemplateColumns: '1.35fr 1fr',

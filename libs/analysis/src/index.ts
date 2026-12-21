@@ -30,6 +30,8 @@ export {
   type TrackPoint,
 } from './lib/analysisUtils';
 
+export { buildCoaching, evaluateGoal, type Coaching, type Progress } from './lib/coach';
+
 export { SyncChart, type SyncChartProps } from './lib/SyncChart';
 
 export {

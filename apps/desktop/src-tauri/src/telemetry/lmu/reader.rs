@@ -14,6 +14,7 @@ use super::layout::{LmuScoringInfo, LmuVehicleScoring, LmuVehicleTelemetry};
 /// and the local player's telemetry.
 #[derive(Clone)]
 pub struct LmuSnapshot {
+    pub poses: std::collections::HashMap<i32, (super::layout::LmuVect3, [super::layout::LmuVect3; 3])>,
     pub scoring_info: LmuScoringInfo,
     pub player_scoring: Option<LmuVehicleScoring>,
     pub player_telemetry: LmuVehicleTelemetry,
@@ -118,6 +119,21 @@ mod imp {
                     let scoring_info: LmuScoringInfo = self.read_at(OFF_SCORING_INFO);
                     let player_telemetry: LmuVehicleTelemetry = self.read_at(telem_off);
 
+                    // Scoring positions update at ~5 Hz. Read the compact pose fields
+                    // at telemetry cadence, matching by slot ID, never by row order.
+                    let mut poses = std::collections::HashMap::with_capacity(active_count);
+                    for i in 0..active_count {
+                        let base = OFF_TELEM_INFO + i * size_of::<LmuVehicleTelemetry>();
+                        let id: i32 = self.read_at(base + std::mem::offset_of!(LmuVehicleTelemetry, m_id));
+                        let pos: super::super::layout::LmuVect3 =
+                            self.read_at(base + std::mem::offset_of!(LmuVehicleTelemetry, m_pos));
+                        let ori = self.read_at(base + std::mem::offset_of!(LmuVehicleTelemetry, m_ori));
+                        if pos.x.is_finite() && pos.y.is_finite() && pos.z.is_finite()
+                            && (pos.x != 0.0 || pos.z != 0.0) {
+                            poses.insert(id, (pos, ori));
+                        }
+                    }
+
                     let scoring_count = scoring_num_before.clamp(0, MAX_MAPPED_VEHICLES as i32) as usize;
                     let player_id = player_telemetry.m_id;
                     let mut player_scoring: Option<LmuVehicleScoring> = None;
@@ -149,6 +165,7 @@ mod imp {
 
                     if coherent {
                         return Some(LmuSnapshot {
+                            poses,
                             scoring_info,
                             player_scoring,
                             player_telemetry,

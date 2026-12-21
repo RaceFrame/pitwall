@@ -5,14 +5,16 @@
    3. StandingsWidget  — Live Multiclass Standings Leaderboard
    4. LiveTrackMapWidget — Real circuit outline + live multiclass dots
    ============================================================ */
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { StandingsCar } from '@pitwall/telemetry';
 import { WidgetFrame } from './WidgetFrame';
-import { fmtTime, useTelemetry } from './telemetry';
+import { fmtTime, useTelemetry, useTelemetryFeed, type SimState } from './telemetry';
+import { MapMotion } from './mapMotion';
 import { useOptionalReferenceLap } from './referenceLap';
 import {
   CLASS_META,
-  computeRelativeRows,
+  RelativeTiming,
+  type RelativeRow,
   evaluateBlindSpots,
   formatStandingsGap,
 } from './multicarUtils';
@@ -39,7 +41,7 @@ export function RadarWidget() {
       title="Radar"
       accentWord="360°"
       tag={
-        alerts.left === 'danger' || alerts.right === 'danger'
+        tel.radar == null ? 'NO DATA' : alerts.left === 'danger' || alerts.right === 'danger'
           ? 'HOLD LINE'
           : alerts.closestMetres != null && alerts.closestMetres < 15
             ? `${alerts.closestMetres.toFixed(1)}m`
@@ -59,6 +61,9 @@ export function RadarWidget() {
           width="100%"
           style={{ display: 'block', maxWidth: RADAR_SIZE, aspectRatio: '1 / 1' }}
         >
+          {tel.radar == null && (
+            <text x={RADAR_HALF} y={38} textAnchor="middle" fill="#ffb020" fontSize={11}>NO DATA</text>
+          )}
           {/* Range rings: 6m, 12m, 18m */}
           {[6, 12, 18].map((rM) => (
             <circle
@@ -170,12 +175,29 @@ export function RadarWidget() {
 export function RelativeWidget() {
   const tel = useTelemetry(12);
   const field = tel.field ?? [];
-  const estLapS = tel.bestLap > 20 ? tel.bestLap : 115;
+  const fieldBestS = useMemo(() => {
+    let best = Infinity;
+    for (const c of field) {
+      if (c.bestLapMs != null && c.bestLapMs > 20_000 && c.bestLapMs / 1000 < best) {
+        best = c.bestLapMs / 1000;
+      }
+    }
+    return Number.isFinite(best) ? best : null;
+  }, [field]);
+  const estLapS =
+    tel.bestLap > 20
+      ? tel.bestLap
+      : tel.estimatedLapS && tel.estimatedLapS > 20
+        ? tel.estimatedLapS
+        : (fieldBestS ?? 115);
+  const showLapColors = tel.sessionType == null || tel.sessionType === 'race';
 
-  const rows = useMemo(
-    () => computeRelativeRows(field, tel.lapPhase, estLapS, 3, 3),
-    [field, tel.lapPhase, estLapS],
-  );
+  const [timing] = useState(() => new RelativeTiming());
+  const [rows, setRows] = useState<RelativeRow[]>([]);
+  useEffect(() => {
+    setRows(timing.update(tel.field ?? [], tel.t, estLapS));
+  }, [timing, tel.field, tel.t, estLapS]);
+  const playerIndex = rows.findIndex(row => row.car.isPlayer);
 
   return (
     <WidgetFrame title="Relative" accentWord="MULTI" tag={`${field.length} CARS`}>
@@ -184,14 +206,14 @@ export function RelativeWidget() {
           Waiting for live multi-car session data…
         </div>
       ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-          {rows.map(({ car, gapSeconds, lapRelation }) => {
+        <div style={{ display: 'grid', gridTemplateRows: 'repeat(7, 26px)', gap: 3 }}>
+          {rows.map(({ car, gapSeconds, lapRelation, estimated }, index) => {
             const cls = CLASS_META[car.carClass];
             const textColor = car.isPlayer
               ? 'var(--accent)'
-              : lapRelation === 'ahead_lap'
+              : showLapColors && lapRelation === 'ahead_lap'
                 ? '#ff7b82'
-                : lapRelation === 'behind_lap'
+                : showLapColors && lapRelation === 'behind_lap'
                   ? '#6aa6ff'
                   : 'var(--tx-0)';
             return (
@@ -199,6 +221,8 @@ export function RelativeWidget() {
                 key={car.id}
                 style={{
                   display: 'flex',
+                  gridRow: 4 + index - playerIndex,
+                  minWidth: 0,
                   alignItems: 'center',
                   gap: 7,
                   padding: '4px 7px',
@@ -252,29 +276,13 @@ export function RelativeWidget() {
                   {car.driverName}
                 </span>
 
-                {car.inPits && (
-                  <span
-                    className="mono"
-                    style={{
-                      fontSize: 9,
-                      fontWeight: 800,
-                      padding: '1px 4px',
-                      borderRadius: 3,
-                      background: 'rgba(255,176,32,0.2)',
-                      color: '#ffb020',
-                    }}
-                  >
-                    PIT
-                  </span>
-                )}
-
                 {/* Signed track gap */}
                 <span
                   className="mono"
                   style={{
                     fontSize: 11.5,
                     fontWeight: 700,
-                    width: 48,
+                    width: 58,
                     textAlign: 'right',
                     color: car.isPlayer
                       ? 'var(--tx-2)'
@@ -285,7 +293,7 @@ export function RelativeWidget() {
                 >
                   {car.isPlayer
                     ? '0.0s'
-                    : `${gapSeconds < 0 ? '−' : '+'}${Math.abs(gapSeconds).toFixed(1)}s`}
+                    : `${estimated ? '~' : ''}${gapSeconds < 0 ? '−' : '+'}${Math.abs(gapSeconds).toFixed(1)}s`}
                 </span>
               </div>
             );
@@ -340,7 +348,7 @@ export function StandingsWidget() {
                   className="mono"
                   style={{ fontSize: 11, fontWeight: 800, width: 20, color: 'var(--tx-0)' }}
                 >
-                  {car.place}
+                  {car.place > 0 ? car.place : '—'}
                 </span>
                 <span
                   className="mono"
@@ -377,7 +385,8 @@ export function StandingsWidget() {
                   style={{
                     fontSize: 11,
                     fontWeight: 700,
-                    width: 44,
+                    minWidth: 50,
+                    flexShrink: 0,
                     textAlign: 'right',
                     color: car.inPits
                       ? '#ffb020'
@@ -386,7 +395,7 @@ export function StandingsWidget() {
                         : 'var(--tx-1)',
                   }}
                 >
-                  {formatStandingsGap(car)}
+                  {formatStandingsGap(car, tel.sessionType === 'practice' || tel.sessionType === 'qualifying')}
                 </span>
               </div>
             );
@@ -403,56 +412,54 @@ const MAP_H = 160;
 const MAP_PAD = 14;
 
 export function TrackMapWidget() {
-  const tel = useTelemetry(20);
+  // React handles the roster, legend and outline only. Markers consume every
+  // telemetry sample and move together on the display refresh clock.
+  const tel = useTelemetry(10);
+  const feed = useTelemetryFeed();
   const refLap = useOptionalReferenceLap();
   const field = tel.field ?? [];
+  const markers = useRef<SVGGElement>(null);
+  const reference = useMemo(() => {
+    const points: Array<[number, number]> = [];
+    if (!refLap) return points;
+    for (const { x, z } of refLap.samples) {
+      if (x != null && z != null && Number.isFinite(x) && Number.isFinite(z)) points.push([x, z]);
+    }
+    if (points.length >= 12) return points;
+    if (tel.trackName) return [];
+    return Array.from({ length: 120 }, (_, i): [number, number] => {
+      const a = i / 120 * Math.PI * 2;
+      return [420 * Math.cos(a) + 110 * Math.cos(a * 3), 260 * Math.sin(a) + 75 * Math.sin(a * 2)];
+    });
+  }, [refLap, tel.trackName]);
 
-  // Dynamically accumulate world (x, z) samples from the player's car so even a
-  // brand-new circuit draws its real outline as you drive lap 1.
-  const recordedOutlineRef = useRef<Array<[number, number]>>([]);
+  const [recorded, setRecorded] = useState<Array<[number, number]>>([]);
+  const extent = useRef<Array<[number, number]>>([]);
   useEffect(() => {
+    extent.current = [];
+    setRecorded([]);
+  }, [tel.trackName]);
+  useEffect(() => {
+    if (reference.length) return;
     const wp = tel.worldPos;
     if (!wp || !Number.isFinite(wp[0]) || !Number.isFinite(wp[1])) return;
-    const pts = recordedOutlineRef.current;
-    const last = pts[pts.length - 1];
-    if (!last || Math.hypot(wp[0] - last[0], wp[1] - last[1]) > 14) {
-      pts.push([wp[0], wp[1]]);
-      if (pts.length > 600) pts.shift();
-    }
-  }, [tel.worldPos]);
+    const last = recorded[recorded.length - 1];
+    const distance = last ? Math.hypot(wp[0] - last[0], wp[1] - last[1]) : Infinity;
+    if (distance < 14) return;
+    // Keep a growing envelope while learning the circuit. Cars coming back
+    // towards the centre should not pull the entire map along with them.
+    const positions = field.flatMap(c => c.worldPos ? [c.worldPos] : []);
+    if (distance <= 400) positions.push(...extent.current);
+    const xs = positions.map(p => p[0]).concat(wp[0]);
+    const zs = positions.map(p => p[1]).concat(wp[1]);
+    extent.current = [[Math.min(...xs), Math.min(...zs)], [Math.max(...xs), Math.max(...zs)]];
+    setRecorded(prev => [...(distance > 400 ? [] : prev.slice(-1999)), wp]);
+  }, [reference, tel.worldPos, field, recorded]);
 
-  // Prefer ReferenceLap world coords if present, else dynamic trace (or synthetic preview).
-  const { outlinePts, isClosedLoop, isMapping, bounds } = useMemo(() => {
-    const refWorld: Array<[number, number]> = [];
-    if (refLap) {
-      for (const s of refLap.samples) {
-        if (s.x != null && s.z != null && Number.isFinite(s.x) && Number.isFinite(s.z)) {
-          refWorld.push([s.x, s.z]);
-        }
-      }
-    }
-
-    let sourcePts: Array<[number, number]> = refWorld;
-    let closed = refWorld.length >= 12;
-    let mapping = false;
-
-    if (sourcePts.length < 12) {
-      if (recordedOutlineRef.current.length >= 4) {
-        sourcePts = [...recordedOutlineRef.current];
-        closed = false;
-        mapping = true;
-      } else if (refLap !== null) {
-        // Preview / mock mode only (no real sim connected)
-        sourcePts = Array.from({ length: 120 }, (_, i) => {
-          const a = (i / 120) * Math.PI * 2;
-          return [420 * Math.cos(a) + 110 * Math.cos(a * 3), 260 * Math.sin(a) + 75 * Math.sin(a * 2)];
-        });
-        closed = true;
-      } else {
-        mapping = true;
-      }
-    }
-
+  const isClosedLoop = reference.length > 0;
+  const isMapping = !isClosedLoop;
+  const outlinePts = isClosedLoop ? reference : recorded;
+  const bounds = useMemo(() => {
     let minX = Infinity;
     let maxX = -Infinity;
     let minZ = Infinity;
@@ -463,12 +470,8 @@ export function TrackMapWidget() {
       if (z < minZ) minZ = z;
       if (z > maxZ) maxZ = z;
     };
-    for (const [x, z] of sourcePts) scan(x, z);
-    for (const c of field) {
-      if (c.worldPos) scan(c.worldPos[0], c.worldPos[1]);
-    }
-    if (tel.worldPos) scan(tel.worldPos[0], tel.worldPos[1]);
-
+    for (const [x, z] of outlinePts) scan(x, z);
+    if (!isClosedLoop) for (const [x, z] of extent.current) scan(x, z);
     const spanX = Math.max(10, Number.isFinite(maxX - minX) ? maxX - minX : 100);
     const spanZ = Math.max(10, Number.isFinite(maxZ - minZ) ? maxZ - minZ : 100);
     const usableW = MAP_W - MAP_PAD * 2;
@@ -477,18 +480,56 @@ export function TrackMapWidget() {
     const offsetX = MAP_PAD + (usableW - spanX * scale) / 2;
     const offsetY = MAP_PAD + (usableH - spanZ * scale) / 2;
 
-    return {
-      outlinePts: sourcePts,
-      isClosedLoop: closed,
-      isMapping: mapping,
-      bounds: { minX: Number.isFinite(minX) ? minX : 0, maxZ: Number.isFinite(maxZ) ? maxZ : 0, scale, offsetX, offsetY },
-    };
-  }, [refLap, field, tel.worldPos]);
+    return { minX: Number.isFinite(minX) ? minX : 0, maxZ: Number.isFinite(maxZ) ? maxZ : 0, scale, offsetX, offsetY };
+  }, [outlinePts, isClosedLoop]);
 
-  const project = (x: number, z: number): [number, number] => [
+  const project = useMemo(() => (x: number, z: number): [number, number] => [
     bounds.offsetX + (x - bounds.minX) * bounds.scale,
     bounds.offsetY + (bounds.maxZ - z) * bounds.scale,
-  ];
+  ], [bounds]);
+
+  const motion = useMemo(() => new Map<string, MapMotion>(), [feed, tel.trackName]);
+  useLayoutEffect(() => {
+    const sample = (state: SimState) => {
+      const now = performance.now();
+      const active = new Set<string>();
+      const push = (id: string, pos?: [number, number]) => {
+        if (!pos || !Number.isFinite(pos[0]) || !Number.isFinite(pos[1])) return;
+        active.add(id);
+        const track = motion.get(id) ?? new MapMotion();
+        track.push(now, pos);
+        motion.set(id, track);
+      };
+      push('player', state.worldPos);
+      for (const car of state.field ?? []) if (!car.isPlayer) push(String(car.id), car.worldPos);
+      for (const id of motion.keys()) if (!active.has(id)) motion.delete(id);
+    };
+    sample(feed.get());
+    return feed.subscribe(sample);
+  }, [feed, motion]);
+
+  useLayoutEffect(() => {
+    let frame = 0;
+    const paint = (now: number) => {
+      const nodes = markers.current?.children;
+      if (!nodes) return;
+      for (let i = 0; i < nodes.length; i++) {
+        const node = nodes[i];
+        const point = motion.get(node.getAttribute('data-car') ?? '')?.at(now);
+        if (!point) {
+          node.setAttribute('visibility', 'hidden');
+          continue;
+        }
+        if (node.hasAttribute('visibility')) node.removeAttribute('visibility');
+        const [x, y] = project(...point);
+        const transform = 'translate(' + x.toFixed(2) + ' ' + y.toFixed(2) + ')';
+        if (node.getAttribute('transform') !== transform) node.setAttribute('transform', transform);
+      }
+      frame = requestAnimationFrame(paint);
+    };
+    paint(performance.now());
+    return () => cancelAnimationFrame(frame);
+  }, [project, motion]);
 
   const pathD = useMemo(() => {
     if (outlinePts.length < 2) return '';
@@ -499,10 +540,16 @@ export function TrackMapWidget() {
       })
       .join(' ');
     return isClosedLoop ? `${cmds} Z` : cmds;
-  }, [outlinePts, bounds, isClosedLoop]);
+  }, [outlinePts, project, isClosedLoop]);
 
   const sfPt = outlinePts.length ? project(outlinePts[0][0], outlinePts[0][1]) : null;
-  const playerDot = tel.worldPos ? project(tel.worldPos[0], tel.worldPos[1]) : null;
+
+  const legendClasses = useMemo(() => {
+    const order = ['hypercar', 'lmp2', 'lmp3', 'gt3', 'gte'] as const;
+    const present = new Set(field.map((c) => c.carClass));
+    const active = order.filter((k) => present.has(k));
+    return active.length > 0 ? active : (['hypercar', 'lmp2', 'gt3'] as const);
+  }, [field]);
 
   return (
     <WidgetFrame
@@ -534,40 +581,24 @@ export function TrackMapWidget() {
           <circle cx={sfPt[0]} cy={sfPt[1]} r={3.5} fill="#ffffff" fillOpacity={0.85} />
         )}
 
-        {/* Rival cars colored by class */}
-        {field
-          .filter((c) => !c.isPlayer && c.worldPos)
-          .map((c) => {
-            const [cx, cy] = project(c.worldPos![0], c.worldPos![1]);
-            const color = CLASS_META[c.carClass].color;
-            return (
-              <circle
-                key={c.id}
-                cx={cx}
-                cy={cy}
-                r={3.5}
-                fill={color}
-                fillOpacity={c.inPits ? 0.35 : 0.92}
-                stroke="#07090e"
-                strokeWidth={1}
-              />
-            );
-          })}
-
-        {/* Player dot on top */}
-        {playerDot && (
-          <>
-            <circle cx={playerDot[0]} cy={playerDot[1]} r={8.5} fill="rgba(0,229,255,0.22)" />
+        <g ref={markers}>
+          {field.filter(c => !c.isPlayer && c.worldPos).map(c => (
             <circle
-              cx={playerDot[0]}
-              cy={playerDot[1]}
-              r={4.8}
-              fill="#00e5ff"
-              stroke="#ffffff"
-              strokeWidth={1.6}
+              key={c.id}
+              data-car={c.id}
+              visibility="hidden"
+              r={3.5}
+              fill={CLASS_META[c.carClass].color}
+              fillOpacity={c.inPits ? 0.35 : 0.92}
+              stroke="#07090e"
+              strokeWidth={1}
             />
-          </>
-        )}
+          ))}
+          <g data-car="player" visibility="hidden">
+            <circle r={8.5} fill="rgba(0,229,255,0.22)" />
+            <circle r={4.8} fill="#00e5ff" stroke="#ffffff" strokeWidth={1.6} />
+          </g>
+        </g>
       </svg>
 
       {/* Class legend strip */}
@@ -582,7 +613,7 @@ export function TrackMapWidget() {
           color: 'var(--tx-2)',
         }}
       >
-        {(['hypercar', 'lmp2', 'gt3'] as const).map((k) => (
+        {legendClasses.map((k) => (
           <span key={k} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
             <span style={{ width: 6, height: 6, borderRadius: 99, background: CLASS_META[k].color }} />
             {CLASS_META[k].short}

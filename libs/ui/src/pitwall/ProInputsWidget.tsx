@@ -31,8 +31,8 @@ function formatGear(g: number): string {
   return String(g);
 }
 
-function SteeringWheelIcon({ steer }: { steer: number }) {
-  const deg = Math.max(-180, Math.min(180, steer * 135));
+function SteeringWheelIcon({ deg }: { deg: number }) {
+  const clamped = Math.max(-540, Math.min(540, deg));
   return (
     <svg
       width={34}
@@ -40,7 +40,7 @@ function SteeringWheelIcon({ steer }: { steer: number }) {
       viewBox="0 0 36 36"
       style={{
         display: 'block',
-        transform: `rotate(${deg.toFixed(1)}deg)`,
+        transform: `rotate(${clamped.toFixed(1)}deg)`,
         transformOrigin: '50% 50%',
       }}
     >
@@ -99,7 +99,9 @@ function VerticalBar({
             left: 0,
             right: 0,
             bottom: 0,
-            height: `${pct}%`,
+            height: '100%',
+            transform: `scaleY(${clamp01(value)})`,
+            transformOrigin: 'bottom',
             background: color,
             borderRadius: 2,
           }}
@@ -118,9 +120,9 @@ export interface InputsWidgetProps {
 }
 
 export function InputsWidget({ compact = false, showGhost = true }: InputsWidgetProps = {}) {
-  // Surrounding gauges (RPM LEDs, gear, bars, steering wheel) update at 30 Hz;
+  // Surrounding gauges (RPM LEDs, gear, bars, steering wheel) refresh on display frames;
   // the pedal trace canvas reads every incoming sample directly on rAF at native refresh.
-  const tel = useTelemetry(30);
+  const tel = useTelemetry(60);
   const feed = useTelemetryFeed();
   const refLap = useOptionalReferenceLap();
   const hasGhost = Boolean(showGhost && refLap && refLap.samples.length > 10);
@@ -192,6 +194,9 @@ export function InputsWidget({ compact = false, showGhost = true }: InputsWidget
     let thrGrad: CanvasGradient | null = null;
     let brkGrad: CanvasGradient | null = null;
     let rafId = 0;
+    let ghostLap: typeof refLap = null;
+    let ghostPhase = NaN;
+    let ghostPts: ReturnType<typeof sampleReferenceWindow> = [];
 
     const drawBatchedStroke = (
       xOf: (t: number) => number,
@@ -305,13 +310,14 @@ export function InputsWidget({ compact = false, showGhost = true }: InputsWidget
         ctx.fillStyle = 'rgba(0, 229, 255, 0.035)';
         ctx.fillRect(nowX, 0, cssW - nowX, cssH);
 
-        const ghostPts = sampleReferenceWindow(
-          activeRefLap.samples,
-          latest.lapPhase,
-          0.048,
-          0.019,
-          64,
-        );
+        const refLapMs = activeRefLap.lapTimeMs > 10_000 ? activeRefLap.lapTimeMs : 90_000;
+        const lookBackPct = Math.max(0.01, Math.min(0.15, TRACE_WINDOW_MS / refLapMs));
+        const lookAheadPct = lookBackPct * ((1 - NOW_RATIO) / NOW_RATIO);
+        if (ghostLap !== activeRefLap || ghostPhase !== latest.lapPhase) {
+          ghostLap = activeRefLap;
+          ghostPhase = latest.lapPhase;
+          ghostPts = sampleReferenceWindow(activeRefLap.samples, ghostPhase, lookBackPct, lookAheadPct, 64);
+        }
         if (ghostPts.length > 1) {
           // Dashed ghost throttle
           ctx.save();
@@ -477,6 +483,9 @@ export function InputsWidget({ compact = false, showGhost = true }: InputsWidget
   const litLeds = Math.round(Math.max(0, (rpmPct - 0.55) / 0.42) * LED_COUNT);
   const shiftFlash = rpmPct >= 0.96;
 
+  const steerDeg =
+    tel.steerDeg != null && Number.isFinite(tel.steerDeg) ? tel.steerDeg : tel.steer * 135;
+
   return (
     <WidgetFrame
       title="Inputs"
@@ -488,7 +497,7 @@ export function InputsWidget({ compact = false, showGhost = true }: InputsWidget
             ? 'ABS'
             : tel.tcActive
               ? 'TC'
-              : showGhost
+              : hasGhost
                 ? 'GHOST'
                 : `G${formatGear(tel.gear)}`
       }
@@ -602,9 +611,9 @@ export function InputsWidget({ compact = false, showGhost = true }: InputsWidget
         {/* Live Rotating Steering Wheel */}
         {!compact && (
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2 }}>
-            <SteeringWheelIcon steer={tel.steer} />
+            <SteeringWheelIcon deg={steerDeg} />
             <span className="mono" style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--tx-1)' }}>
-              {Math.round(tel.steer * 90)}°
+              {Math.round(steerDeg)}°
             </span>
           </div>
         )}

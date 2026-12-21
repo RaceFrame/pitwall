@@ -1,0 +1,118 @@
+.setup-page {
+  container-type: inline-size;
+}
+.setup-header,
+.setup-line,
+.setup-field {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.setup-header h2,
+.setup-editor h3 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.setup-header {
+  margin: 12px 0;
+}
+.setup-layout {
+  display: grid;
+  grid-template-columns: minmax(220px, 30%) minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+.setup-page input,
+.setup-page select,
+.setup-source {
+  background: var(--bg-1);
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+  padding: 10px;
+  color: var(--tx-0);
+  font: inherit;
+  width: 100%;
+  min-width: 0;
+}
+.setup-page p,
+.setup-page span,
+.setup-page small,
+.setup-page label {
+  color: var(--tx-1);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.setup-source {
+  text-align: left;
+  display: grid;
+  gap: 6px;
+  cursor: pointer;
+  margin-top: 8px;
+  overflow-wrap: anywhere;
+}
+.setup-source b,
+.setup-preview b {
+  color: var(--accent);
+}
+.setup-source:hover,
+.setup-source[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--bg-3);
+}
+.setup-editor fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.setup-line {
+  margin: 12px 0;
+}
+.setup-line > * {
+  min-width: 0;
+  flex: 1;
+}
+.setup-fields {
+  max-height: 42vh;
+  overflow: auto;
+  padding-right: 6px;
+}
+.setup-field {
+  border-top: 1px solid var(--line);
+  padding: 8px 0;
+  font-size: 14px;
+}
+.setup-field > div {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.setup-field input {
+  width: 80px;
+  font-family: var(--mono);
+}
+.setup-field input:disabled {
+  opacity: 0.45;
+}
+.setup-field span {
+  max-width: 38%;
+}
+.setup-preview {
+  margin: 12px 0;
+  background: var(--bg-1);
+  padding: 14px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.setup-editor [role='alert'] {
+  color: var(--warn);
+}
+@container (max-width:780px) {
+  .setup-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .setup-layout aside {
+    max-height: 240px;
+    overflow: auto;
+  }
+}

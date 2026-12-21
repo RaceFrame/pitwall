@@ -494,14 +494,14 @@ body {
 .lp-showcase-tabs {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 14px;
+  gap: 6px;
 }
 
 .lp-showcase-tab {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 10px 12px;
+  gap: 8px;
+  padding: 7px 10px;
   border-radius: 12px;
   background: var(--bg-2);
   border: 1px solid var(--line);
@@ -527,31 +527,11 @@ body {
   color: var(--tx-0);
 }
 
-.lp-showcase-thumb {
-  width: 86px;
-  height: 50px;
-  object-fit: cover;
-  object-position: left top;
-  border-radius: 7px;
-  border: 1px solid var(--line-2);
-  flex: 0 0 86px;
-  background: var(--bg-0);
-}
-
-.lp-showcase-tab-meta {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
 .lp-showcase-tab-tag {
-  font-family: var(--mono);
-  font-size: 10px;
-  letter-spacing: 0.14em;
+  font: 11px var(--mono);
   color: var(--accent);
-  text-transform: uppercase;
 }
-.lp-showcase-tab-meta b {
+.lp-showcase-tab b {
   font-size: 14px;
   font-weight: 700;
   color: var(--tx-0);
@@ -1083,8 +1063,18 @@ body {
   .lp-nav-links {
     display: none;
   }
-  .lp-showcase-tabs {
-    grid-template-columns: 1fr;
+  .lp-showcase-tab {
+    justify-content: center;
+    padding: 9px 2px;
+    border-radius: 6px;
+  }
+  .lp-showcase-tab-tag {
+    display: none;
+  }
+  .lp-showcase-tab b {
+    font-size: clamp(10px, 2.8vw, 13px);
+    white-space: normal;
+    text-align: center;
   }
   .lp-footer-grid {
     grid-template-columns: 1fr 1fr;

@@ -45,31 +45,88 @@ fn opt_duration_sec(secs: f64, min_secs: f64) -> Option<u32> {
     }
 }
 
-/// Tracks per-lap fuel burn from lap-to-lap `mFuel` drops, ignoring refuels.
+/// Tracks per-lap fuel burn from lap-to-lap `mFuel` drops, ignoring refuels,
+/// pit garage adjustments, and partial/pit laps.
 #[derive(Debug, Default)]
 pub struct FuelTracker {
     last_lap: u32,
     fuel_at_lap_start: Option<f64>,
+    min_fuel: f64,
+    refueled: bool,
+    lap_tainted: bool,
+    lap_dist_span: Option<(f64, f64)>,
     fuel_per_lap_l: f64,
 }
 
 impl FuelTracker {
-    pub fn update(&mut self, lap_current: u32, fuel_liters: f64) -> f64 {
+    /// Live telemetry update that excludes pit-garage fuel adjustments, pit-lane
+    /// out/in laps, and incomplete laps started mid-circuit.
+    pub fn update_live(
+        &mut self,
+        lap_current: u32,
+        fuel_liters: f64,
+        lap_dist_pct: f64,
+        in_pits: bool,
+        in_realtime: bool,
+    ) -> f64 {
+        if !in_realtime {
+            // Returning to Pit Garage / Setup: drop in-progress lap baseline so
+            // setup slider edits never poison fuel/lap on the next out-lap.
+            self.fuel_at_lap_start = None;
+            self.lap_tainted = false;
+            self.lap_dist_span = None;
+            return self.fuel_per_lap_l;
+        }
+        if !fuel_liters.is_finite() || fuel_liters < 0.0 {
+            return self.fuel_per_lap_l;
+        }
+        if self.fuel_at_lap_start.is_some() && fuel_liters > self.min_fuel + 0.1 {
+            self.refueled = true;
+        }
+        self.min_fuel = self.min_fuel.min(fuel_liters);
+        let new_lap = self.fuel_at_lap_start.is_none() || lap_current != self.last_lap;
+        if !new_lap {
+            if in_pits {
+                self.lap_tainted = true;
+            }
+            if lap_dist_pct.is_finite() {
+                self.lap_dist_span = Some(match self.lap_dist_span {
+                    // A late lap counter can show 0.99 then 0.01 on the same lap.
+                    // Only count distance covered after observing the start.
+                    Some((lo, _)) if lap_dist_pct < lo => (lap_dist_pct, lap_dist_pct),
+                    Some((lo, hi)) => (lo, hi.max(lap_dist_pct)),
+                    None => (lap_dist_pct, lap_dist_pct),
+                });
+            }
+        }
         match self.fuel_at_lap_start {
             None => self.fuel_at_lap_start = Some(fuel_liters),
             Some(start) if lap_current > self.last_lap => {
                 let used = start - fuel_liters;
-                if used > 0.0 {
+                let full_lap = self
+                    .lap_dist_span
+                    .is_some_and(|(lo, hi)| lo <= 0.15 && hi >= 0.85);
+                if !self.refueled
+                    && !self.lap_tainted
+                    && full_lap
+                    && lap_current == self.last_lap + 1
+                    && used > 0.05
+                {
                     self.fuel_per_lap_l = used;
                 }
                 self.fuel_at_lap_start = Some(fuel_liters);
             }
             Some(_) if lap_current < self.last_lap => {
-                // Session reset / restarted from lap 1.
                 self.fuel_at_lap_start = Some(fuel_liters);
                 self.fuel_per_lap_l = 0.0;
             }
             _ => {}
+        }
+        if new_lap {
+            self.min_fuel = fuel_liters;
+            self.refueled = false;
+            self.lap_tainted = in_pits;
+            self.lap_dist_span = lap_dist_pct.is_finite().then_some((lap_dist_pct, lap_dist_pct));
         }
         self.last_lap = lap_current;
         self.fuel_per_lap_l
@@ -93,6 +150,16 @@ pub fn map_session_type(raw: i32) -> SessionType {
 fn kelvin_to_celsius(kelvin: f64) -> f64 {
     if kelvin > 100.0 {
         kelvin - KELVIN_OFFSET
+    } else {
+        0.0
+    }
+}
+
+/// Normalize a track distance in metres onto `[0.0, 1.0)`, wrapping negative
+/// pre-start-line / grid distances cleanly around the circuit.
+fn norm_lap_dist(dist: f64, track_len: f64) -> f64 {
+    if track_len > 0.0 && dist.is_finite() {
+        (dist / track_len).rem_euclid(1.0)
     } else {
         0.0
     }
@@ -147,16 +214,26 @@ pub fn extract_session(snap: &LmuSnapshot) -> Session {
         None
     };
 
-    let session_duration_sec = opt_duration_sec(scoring.m_end_et, 60.0).or_else(|| {
-        if scoring.m_game_phase < 5 {
-            opt_duration_sec(
-                scoring.m_session_time_remaining as f64,
-                MIN_REMAINING_FALLBACK_S,
-            )
-        } else {
-            None
-        }
-    });
+    // Before green flag (phase < 5), LMU's `m_end_et` can hold a short grid/warmup
+    // countdown (e.g. 63s) while `m_session_time_remaining` already holds the true
+    // configured race length (e.g. 1800s). Prefer the remaining clock first there.
+    let pre_race = matches!(map_session_type(scoring.m_session), SessionType::Race)
+        && scoring.m_game_phase < 5;
+    let session_duration_sec = if pre_race {
+        opt_duration_sec(
+            scoring.m_session_time_remaining as f64,
+            MIN_REMAINING_FALLBACK_S,
+        )
+        .or_else(|| opt_duration_sec(scoring.m_end_et, MIN_REMAINING_FALLBACK_S))
+    } else {
+        opt_duration_sec(scoring.m_end_et, 60.0).or_else(|| {
+            if scoring.m_game_phase < 5 {
+                opt_duration_sec(scoring.m_session_time_remaining as f64, MIN_REMAINING_FALLBACK_S)
+            } else {
+                None
+            }
+        })
+    };
 
     let fuel_cap = telem.m_fuel_capacity;
     let fuel_capacity_l = if fuel_cap.is_finite() && fuel_cap > 5.0 {
@@ -245,16 +322,39 @@ pub fn extract_frame(
             let lap_num = telem.m_lap_number;
             (lap_num.max(0) as u32) + 1
         });
-    let fuel_per_lap_l = fuel_tracker.update(lap_current, fuel_liters);
-
     let track_len = scoring.m_lap_dist;
     let lap_dist_pct = match snap.player_scoring.as_ref() {
-        Some(s) if track_len > 0.0 => {
-            let d = s.m_lap_dist;
-            (d / track_len).clamp(0.0, 1.0)
-        }
-        _ => 0.0,
+        Some(s) => norm_lap_dist(s.m_lap_dist, track_len),
+        None => 0.0,
     };
+    let in_realtime = scoring.m_in_realtime != 0;
+    let player_in_pits = snap
+        .player_scoring
+        .as_ref()
+        .is_some_and(|s| s.m_in_pits != 0 || s.m_in_garage_stall != 0);
+    // Advance the HUD along the last scoring heading using measured displacement
+    // since that scoring tick. Never extrapolate forward from speed alone.
+    let display_lap_dist_pct = snap.player_scoring.as_ref().and_then(|row| {
+        if !in_realtime || player_in_pits || speed_ms < 1.0 || vel.z >= 0.0
+            || !track_len.is_finite() || track_len <= 0.0 || !row.m_lap_dist.is_finite()
+            || world_pos.is_none() || row.m_id != telem.m_id {
+            return None;
+        }
+        let origin = row.m_pos;
+        let ori = row.m_ori;
+        let back = LmuVect3 { x: ori[0].z, y: ori[1].z, z: ori[2].z };
+        let delta = LmuVect3 { x: px - origin.x, y: pos.y - origin.y, z: pz - origin.z };
+        // Reject uninitialised axes, jumps to garage and stale scoring snapshots.
+        if !(0.9..=1.1).contains(&dot3(back, back))
+            || dot3(delta, delta) > (speed_ms * 0.35 + 2.0).powi(2) {
+            return None;
+        }
+        let advance = -dot3(delta, back);
+        (advance.is_finite() && advance >= 0.0)
+            .then(|| norm_lap_dist(row.m_lap_dist + advance, track_len))
+    });
+    let fuel_per_lap_l =
+        fuel_tracker.update_live(lap_current, fuel_liters, lap_dist_pct, player_in_pits, in_realtime);
 
     let last_ms = snap
         .player_scoring
@@ -264,6 +364,10 @@ pub fn extract_frame(
         .player_scoring
         .as_ref()
         .and_then(|s| opt_lap_ms(s.m_best_lap_time));
+    let estimated_lap_ms = snap
+        .player_scoring
+        .as_ref()
+        .and_then(|s| opt_lap_ms(s.m_estimated_lap_time));
     let elapsed = telem.m_elapsed_time;
     let lap_start = telem.m_lap_start_et;
     let current_ms = if lap_start >= 0.0 && elapsed >= lap_start {
@@ -299,15 +403,19 @@ pub fn extract_frame(
     let mut wear_pct = [0.0; 4];
     for (i, w) in wheels.iter().enumerate() {
         let temps = w.m_temperature;
-        let surf_center = temps[1];
         let carcass = w.m_tire_carcass_temperature;
-        let raw_k = if surf_center > 100.0 {
-            surf_center
-        } else {
-            carcass
-        };
-        temp_c[i] = kelvin_to_celsius(raw_k);
+        // Surface is sampled across the tread. Keep carcass as a separate channel.
+        let mut sum = 0.0;
+        let mut count = 0;
+        for k in temps {
+            if k.is_finite() && k > 100.0 {
+                sum += k;
+                count += 1;
+            }
+        }
+        temp_c[i] = if count > 0 { kelvin_to_celsius(sum / count as f64) } else { 0.0 };
         carcass_temp_c[i] = kelvin_to_celsius(carcass);
+        // LMU_Data reports 293.15 for cold discs despite the header's Celsius comment.
         brake_temp_c[i] = kelvin_to_celsius(w.m_brake_temp);
         optimal_temp_c[i] = (w.m_optimal_temp as f64).max(0.0);
         pressure_kpa[i] = { w.m_pressure }.max(0.0);
@@ -320,24 +428,40 @@ pub fn extract_frame(
     let front_compound = (!front_compound_raw.is_empty()).then_some(front_compound_raw);
     let rear_compound = (!rear_compound_raw.is_empty()).then_some(rear_compound_raw);
 
+    let player_class = VehicleClass::from_lmu_class_id(telem.m_vehicle_class).unwrap_or_else(|| {
+        snap.player_scoring
+            .as_ref()
+            .map(|s| VehicleClass::parse_label(&cstr_to_string(&s.m_vehicle_class)))
+            .unwrap_or(VehicleClass::Other)
+    });
+
     let raw_ve = telem.m_virtual_energy as f64;
-    let virtual_energy_pct = if raw_ve <= 1.0 {
+    let virtual_energy_pct = if !raw_ve.is_finite() || raw_ve <= 0.0 {
+        0.0
+    } else if raw_ve <= 1.0 {
         (raw_ve * 100.0).clamp(0.0, 100.0)
     } else {
         raw_ve.clamp(0.0, 100.0)
     };
+    let has_virtual_energy = Some(
+        (raw_ve.is_finite() && raw_ve > 0.0)
+            || matches!(player_class, VehicleClass::Hypercar | VehicleClass::Gt3),
+    );
     let raw_soc = telem.m_state_of_charge as f64;
     let raw_batt = telem.m_battery_charge_fraction;
-    let soc_pct = if raw_soc > 0.0 {
+    let soc_pct = if raw_soc.is_finite() && raw_soc > 0.0 {
         if raw_soc <= 1.0 {
             (raw_soc * 100.0).clamp(0.0, 100.0)
         } else {
             raw_soc.clamp(0.0, 100.0)
         }
-    } else {
+    } else if raw_batt.is_finite() && raw_batt > 0.0 {
         (raw_batt * 100.0).clamp(0.0, 100.0)
+    } else {
+        0.0
     };
-    let regen_kw = telem.m_regen as f64;
+    let raw_regen = telem.m_regen as f64;
+    let regen_kw = if raw_regen.is_finite() { raw_regen } else { 0.0 };
     let motor_state = match telem.m_electric_boost_motor_state {
         1 => HybridMotorState::Inactive,
         2 => HybridMotorState::Propulsion,
@@ -354,6 +478,7 @@ pub fn extract_frame(
 
     let endurance = Endurance {
         virtual_energy_pct,
+        has_virtual_energy,
         soc_pct,
         regen_kw,
         motor_state,
@@ -378,7 +503,9 @@ pub fn extract_frame(
         track_limits_steps: telem.m_track_limits_steps,
         track_limits_per_penalty: scoring.m_track_limits_steps_per_penalty,
         track_limits_per_point: scoring.m_track_limits_steps_per_point,
-        lift_and_coast_pct: telem.m_lift_and_coast_progress.min(100),
+        // LMU encodes mLiftAndCoastProgress on 0..=255 (255 = 100%).
+        lift_and_coast_pct: ((telem.m_lift_and_coast_progress as f64 / 2.55).round() as u8)
+            .min(100),
     };
 
     let wind = scoring.m_wind;
@@ -387,7 +514,8 @@ pub fn extract_frame(
         avg_wetness: scoring.m_avg_path_wetness.clamp(0.0, 1.0),
         min_wetness: scoring.m_min_path_wetness.clamp(0.0, 1.0),
         max_wetness: scoring.m_max_path_wetness.clamp(0.0, 1.0),
-        cloud_coverage: scoring.m_cloud_coverage.min(100),
+        // LMU reports mCloudCoverage as a 0..=10 sky condition enum (0=Clear, 1=Light Clouds, ...).
+        cloud_coverage: scoring.m_cloud_coverage,
         track_grip_level: scoring.m_track_grip_level,
         track_temp_c: scoring.m_track_temp,
         air_temp_c: scoring.m_ambient_temp,
@@ -412,12 +540,14 @@ pub fn extract_frame(
         fuel_liters,
         fuel_per_lap_l,
         lap_dist_pct,
+        display_lap_dist_pct,
         lap: Lap {
             current: lap_current,
             last_ms,
             best_ms,
             current_ms,
             delta_ms,
+            estimated_lap_ms,
         },
         position,
         tyres: Tyres {
@@ -455,12 +585,10 @@ fn extract_multicar(
     }
 
     let player_id = telem.m_id;
-    let p_pos = telem.m_pos;
-    let ori = telem.m_ori;
-    // rF2/LMU local basis: ori[0] = Left (+X), ori[1] = Up (+Y), ori[2] = Back (+Z).
-    // Check that ori is non-degenerate before projecting into the car's frame.
-    let ori_valid = dot3(ori[0], ori[0]) > 0.25 && dot3(ori[2], ori[2]) > 0.25;
-
+    let scoring_pose = snap.player_scoring.as_ref().map(|p| (p.m_pos, p.m_ori));
+    let live_pose = snap.poses.get(&player_id).copied();
+    let mut radar_available = false;
+    let is_race = matches!(map_session_type(snap.scoring_info.m_session), SessionType::Race);
     let mut radar: Vec<NearbyCar> = Vec::new();
     let mut field: Vec<StandingsCar> = Vec::with_capacity(snap.vehicles.len());
 
@@ -468,11 +596,25 @@ fn extract_multicar(
         let vid = v.m_id;
         let is_player = v.m_is_player != 0 || vid == player_id;
         let class_str = cstr_to_string(&v.m_vehicle_class);
-        let car_class = VehicleClass::parse_label(&class_str);
+        let parsed_class = VehicleClass::parse_label(&class_str);
+        let car_class = if parsed_class == VehicleClass::Other && is_player {
+            VehicleClass::from_lmu_class_id(telem.m_vehicle_class).unwrap_or(parsed_class)
+        } else {
+            parsed_class
+        };
         let driver_name = cstr_to_string(&v.m_driver_name);
         let car_name = cstr_to_string(&v.m_vehicle_name);
 
-        let vpos = v.m_pos;
+        // Use the same clock for both cars. If either pose is missing, fall
+        // back to scoring for the pair, avoiding a speed-dependent radar offset.
+        let pair = live_pose.zip(snap.poses.get(&vid).copied());
+        let ((p_pos, ori), (vpos, v_ori)) = pair.unwrap_or_else(||
+            (scoring_pose.unwrap_or_default(), (v.m_pos, v.m_ori)));
+        // Columns of the local-to-world matrix are the car's world-space axes.
+        let left = LmuVect3 { x: ori[0].x, y: ori[1].x, z: ori[2].x };
+        let back = LmuVect3 { x: ori[0].z, y: ori[1].z, z: ori[2].z };
+        let ori_valid = dot3(left, left) > 0.25 && dot3(back, back) > 0.25;
+        radar_available |= ori_valid;
         let v_world = if vpos.x.is_finite() && vpos.z.is_finite() && (vpos.x != 0.0 || vpos.z != 0.0)
         {
             Some([vpos.x, vpos.z])
@@ -481,36 +623,20 @@ fn extract_multicar(
         };
 
         // Radar projection for nearby non-player cars on track
-        if !is_player && v.m_in_garage_stall == 0 && vpos.x.is_finite() && vpos.z.is_finite() {
+        if ori_valid && !is_player && v.m_in_garage_stall == 0 {
             let rel = LmuVect3 {
                 x: vpos.x - p_pos.x,
                 y: vpos.y - p_pos.y,
                 z: vpos.z - p_pos.z,
             };
-            let dist_sq = rel.x * rel.x + rel.z * rel.z;
+            let dist_sq = dot3(rel, rel);
             if dist_sq <= RADAR_RANGE_M * RADAR_RANGE_M && dist_sq > 0.01 {
-                let (dx, dz, rel_yaw) = if ori_valid {
-                    // Convert rF2 (+X left, +Z back) -> Radar (+dx right, +dz ahead)
-                    let right_m = -dot3(rel, ori[0]);
-                    let ahead_m = -dot3(rel, ori[2]);
-                    // Rival forward direction (-ori_v[2]) projected into player's local frame
-                    let v_ori = v.m_ori;
-                    let v_fwd = LmuVect3 {
-                        x: -v_ori[2].x,
-                        y: -v_ori[2].y,
-                        z: -v_ori[2].z,
-                    };
-                    let fwd_right = -dot3(v_fwd, ori[0]);
-                    let fwd_ahead = -dot3(v_fwd, ori[2]);
-                    let yaw = if fwd_right.hypot(fwd_ahead) > 0.1 {
-                        fwd_right.atan2(fwd_ahead)
-                    } else {
-                        0.0
-                    };
-                    (right_m, ahead_m, yaw)
-                } else {
-                    (rel.x, rel.z, 0.0)
-                };
+                let dx = -dot3(rel, left);
+                let dz = -dot3(rel, back);
+                let forward = LmuVect3 { x: -v_ori[0].z, y: -v_ori[1].z, z: -v_ori[2].z };
+                let right = -dot3(forward, left);
+                let ahead = -dot3(forward, back);
+                let rel_yaw = if right.hypot(ahead) > 0.1 { right.atan2(ahead) } else { 0.0 };
 
                 radar.push(NearbyCar {
                     id: vid,
@@ -522,17 +648,18 @@ fn extract_multicar(
             }
         }
 
-        let lap_dist_pct = if track_len > 0.0 {
-            let d = v.m_lap_dist;
-            (d / track_len).clamp(0.0, 1.0)
-        } else {
-            0.0
-        };
+        let lap_dist_pct = norm_lap_dist(v.m_lap_dist, track_len);
 
         let gap_leader = v.m_time_behind_leader;
+        let into = v.m_time_into_lap;
+        let duration = v.m_estimated_lap_time;
+        let timing_valid = duration.is_finite() && duration > 20.0 && into.is_finite()
+            && into >= 0.0 && into <= duration && (into > 0.0 || lap_dist_pct < 0.001);
         field.push(StandingsCar {
+            time_into_lap_s: timing_valid.then_some(into),
+            estimated_lap_s: timing_valid.then_some(duration),
             id: vid,
-            place: (v.m_place as u32).max(1),
+            place: v.m_place as u32,
             class_place: 0,
             driver_name: if driver_name.is_empty() {
                 format!("Car #{vid}")
@@ -543,12 +670,18 @@ fn extract_multicar(
             car_class,
             lap_dist_pct,
             total_laps: v.m_total_laps as i32,
-            gap_to_leader_s: if gap_leader.is_finite() && gap_leader > 0.0 {
+            gap_to_leader_s: if is_race && gap_leader.is_finite() && gap_leader > 0.0 {
                 gap_leader
             } else {
                 0.0
             },
-            laps_behind_leader: v.m_laps_behind_leader.max(0),
+            // In Practice/Qualifying LMU reports raw completed-lap deltas (e.g. +9L);
+            // laps-down only makes sense as a Race gap.
+            laps_behind_leader: if is_race {
+                v.m_laps_behind_leader.max(0)
+            } else {
+                0
+            },
             best_lap_ms: opt_lap_ms(v.m_best_lap_time),
             last_lap_ms: opt_lap_ms(v.m_last_lap_time),
             in_pits: v.m_in_pits != 0 || v.m_in_garage_stall != 0,
@@ -557,7 +690,21 @@ fn extract_multicar(
         });
     }
 
-    field.sort_by_key(|c| c.place);
+    field.sort_by_key(|c| if c.place == 0 { u32::MAX } else { c.place });
+    if !is_race {
+        // In Practice/Qualifying LMU often leaves mTimeBehindLeader at 0.0;
+        // compute best-lap deltas relative to P1 when available.
+        let leader_best_ms = field.iter().find(|c| c.place == 1).and_then(|c| c.best_lap_ms);
+        if let Some(best0) = leader_best_ms {
+            for c in &mut field {
+                if c.place > 1 {
+                    if let Some(b) = c.best_lap_ms {
+                        c.gap_to_leader_s = ((b - best0) / 1_000.0).max(0.0);
+                    }
+                }
+            }
+        }
+    }
     let mut class_counters: HashMap<VehicleClass, u32> = HashMap::new();
     for c in &mut field {
         let entry = class_counters.entry(c.car_class).or_insert(0);
@@ -571,7 +718,7 @@ fn extract_multicar(
         da.total_cmp(&db)
     });
 
-    (Some(radar), Some(field))
+    (radar_available.then_some(radar), Some(field))
 }
 
 #[cfg(windows)]
@@ -842,6 +989,80 @@ mod tests {
         dst[len] = 0;
     }
 
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "requires an active LMU session with a loaded car"]
+    fn live_lmu_widget_channels() {
+        let mapping = reader::LmuSharedMemory::open().expect("LMU_Data");
+        let snap = mapping.read_snapshot().expect("active vehicle");
+        let frame = extract_frame(&snap, &mut FuelTracker::default(), 0.0);
+        let wire = serde_json::to_value(&frame).unwrap();
+        let field = wire["field"].as_array().expect("scoring field");
+        assert_eq!(field.iter().filter(|c| c["isPlayer"] == true).count(), 1);
+        for car in wire["radar"].as_array().expect("valid scoring pose") {
+            let dx = car["dx"].as_f64().unwrap();
+            let dz = car["dz"].as_f64().unwrap();
+            assert!(dx.hypot(dz) <= RADAR_RANGE_M + 0.01);
+            assert!(car["relYaw"].is_number());
+        }
+        for channel in ["tempC", "carcassTempC", "brakeTempC", "optimalTempC"] {
+            let values = wire["tyres"][channel].as_array().unwrap();
+            assert_eq!(values.len(), 4);
+            assert!(values.iter().all(|v| v.is_number()));
+        }
+        let end = &wire["endurance"];
+        assert_eq!(end["trackLimitsSteps"], snap.player_telemetry.m_track_limits_steps);
+        assert_eq!(end["trackLimitsPerPoint"], snap.scoring_info.m_track_limits_steps_per_point);
+        assert!(end["liftAndCoastPct"].as_u64().unwrap() <= 100);
+        println!("cars={} radar={} surface={} core={} steps={} LiCo raw={}",
+            field.len(), wire["radar"].as_array().unwrap().len(),
+            wire["tyres"]["tempC"], wire["tyres"]["carcassTempC"],
+            end["trackLimitsSteps"], snap.player_telemetry.m_lift_and_coast_progress);
+    }
+
+    #[test]
+    fn hud_follows_live_motion_between_scoring_ticks_without_changing_lap_data() {
+        let mut scoring: LmuScoringInfo = zeroed();
+        scoring.m_lap_dist = 4000.0;
+        scoring.m_in_realtime = 1;
+        let mut row: LmuVehicleScoring = zeroed();
+        row.m_lap_dist = 3996.0;
+        row.m_pos = LmuVect3 { x: 100.0, y: 0.0, z: 50.0 };
+        row.m_ori[0].z = 1.0; // forward along negative X
+        let mut telem: LmuVehicleTelemetry = zeroed();
+        telem.m_local_vel.z = -50.0;
+        telem.m_pos = row.m_pos;
+        let mut snap = LmuSnapshot {
+            scoring_info: scoring,
+            player_scoring: Some(row),
+            player_telemetry: telem,
+            vehicles: vec![],
+            poses: HashMap::new(),
+        };
+        let mut tracker = FuelTracker::default();
+        for i in 0..10 {
+            snap.player_telemetry.m_pos.x = 100.0 - i as f64;
+            let frame = extract_frame(&snap, &mut tracker, i as f64 * 20.0);
+            assert_eq!(frame.lap_dist_pct, 0.999);
+            let expected = ((3996 + i) % 4000) as f64 / 4000.0;
+            assert!((frame.display_lap_dist_pct.unwrap() - expected).abs() < 1e-8);
+        }
+        snap.player_telemetry.m_pos.x = -100.0;
+        assert!(extract_frame(&snap, &mut tracker, 201.0).display_lap_dist_pct.is_none());
+        snap.player_telemetry.m_pos.x = 95.0;
+        snap.player_scoring.as_mut().unwrap().m_in_pits = 1;
+        assert!(extract_frame(&snap, &mut tracker, 202.0).display_lap_dist_pct.is_none());
+    }
+
+    #[test]
+    fn late_lap_counter_does_not_turn_partial_lap_into_full_lap() {
+        let mut tracker = FuelTracker::default();
+        tracker.update_live(1, 10.0, 0.93, false, true);
+        tracker.update_live(1, 9.85, 0.99, false, true);
+        tracker.update_live(1, 9.83, 0.001, false, true);
+        assert_eq!(tracker.update_live(2, 9.82, 0.005, false, true), 0.0);
+    }
+
     #[test]
     fn maps_session_and_frame_units_correctly() {
         let mut scoring: LmuScoringInfo = zeroed();
@@ -853,7 +1074,7 @@ mod tests {
         scoring.m_ambient_temp = 24.0;
         scoring.m_raining = 0.25;
         scoring.m_avg_path_wetness = 0.18;
-        scoring.m_cloud_coverage = 60;
+        scoring.m_cloud_coverage = 1;
         scoring.m_track_limits_steps_per_penalty = 6;
         scoring.m_track_limits_steps_per_point = 2;
         scoring.m_sector_flag = [0, 1, 0];
@@ -902,7 +1123,8 @@ mod tests {
         telem.m_tc_active = 1;
         telem.m_dent_severity = [1, 0, 0, 0, 2, 0, 0, 0];
         telem.m_track_limits_steps = 3;
-        telem.m_lift_and_coast_progress = 68;
+        telem.m_lift_and_coast_progress = 173; // 173 / 2.55 ≈ 68%
+        telem.m_vehicle_class = 0; // IP_VehicleClass::Hypercar
         write_cstr(&mut telem.m_front_tire_compound_name, "Medium");
         write_cstr(&mut telem.m_rear_tire_compound_name, "Medium");
         for i in 0..4 {
@@ -915,6 +1137,7 @@ mod tests {
         }
 
         let snap = LmuSnapshot {
+            poses: HashMap::new(),
             scoring_info: scoring,
             player_scoring: Some(veh_scoring),
             player_telemetry: telem,
@@ -944,8 +1167,10 @@ mod tests {
         assert!((frame.lap.current_ms - 100_000.0).abs() < 1e-6);
         assert!((frame.lap.delta_ms.unwrap() - (-350.0)).abs() < 1e-6);
         assert_eq!(frame.position, 4);
-        assert!((frame.tyres.temp_c[0] - 90.0).abs() < 1e-6);
-        assert!((frame.tyres.temp_c[3] - 93.0).abs() < 1e-6);
+        assert!((frame.tyres.temp_c[0] - 85.0).abs() < 1e-6);
+        assert!((frame.tyres.carcass_temp_c.unwrap()[3] - 88.0).abs() < 1e-6);
+        assert!((kelvin_to_celsius(293.15) - 20.0).abs() < 1e-6);
+        assert!((frame.tyres.temp_c[3] - 86.0).abs() < 1e-6);
         assert!((frame.tyres.pressure_kpa[0] - 185.0).abs() < 1e-6);
         let wear = frame.tyres.wear_pct.expect("LMU reports tyre wear");
         assert!((wear[0] - 94.0).abs() < 1e-6);
@@ -953,6 +1178,7 @@ mod tests {
 
         let end = frame.endurance.expect("LMU reports endurance block");
         assert!((end.virtual_energy_pct - 74.0).abs() < 1e-3);
+        assert_eq!(end.has_virtual_energy, Some(true));
         assert!((end.soc_pct - 62.5).abs() < 1e-3);
         assert!((end.regen_kw - 145.0).abs() < 1e-3);
         assert_eq!(end.motor_state, HybridMotorState::Regen);
@@ -970,26 +1196,130 @@ mod tests {
         assert!((frame.tyres.brake_temp_c.unwrap()[0] - 500.0).abs() < 1e-6);
         let w = frame.weather.expect("LMU reports weather");
         assert!((w.raining - 0.25).abs() < 1e-6);
+        assert_eq!(w.cloud_coverage, 1);
         assert_eq!(w.sector_flags, [0, 1, 0]);
         assert_eq!(frame.world_pos, Some([412.5, -280.0]));
         // Fractional SoC (0.0..=1.0, as LMU reports natively) scales to 0..100%.
+        // Full lift-and-coast byte (255) scales cleanly to 100%.
         let mut frac_snap = snap;
         frac_snap.player_telemetry.m_state_of_charge = 0.72;
+        frac_snap.player_telemetry.m_lift_and_coast_progress = 255;
         let frac_frame = extract_frame(&frac_snap, &mut fuel_tracker, 123_457.0);
-        assert!((frac_frame.endurance.unwrap().soc_pct - 72.0).abs() < 1e-3);
+        let frac_end = frac_frame.endurance.unwrap();
+        assert!((frac_end.soc_pct - 72.0).abs() < 1e-3);
+        assert_eq!(frac_end.lift_and_coast_pct, 100);
+    }
+
+    #[test]
+    fn fuel_tracker_live_ignores_garage_edits_and_pit_outlaps() {
+        let mut tracker = FuelTracker::default();
+        // Lowering fuel in Pit Garage must never become a bogus lap-burn baseline.
+        assert_eq!(tracker.update_live(1, 50.0, 0.0, true, false), 0.0);
+        assert_eq!(tracker.update_live(1, 20.0, 0.0, true, false), 0.0);
+        // Out-lap from pits (starts in pits / partial track) is ignored on S/F crossing.
+        assert_eq!(tracker.update_live(1, 20.0, 0.88, true, true), 0.0);
+        assert_eq!(tracker.update_live(1, 19.6, 0.98, false, true), 0.0);
+        assert_eq!(tracker.update_live(2, 19.5, 0.01, false, true), 0.0);
+        // Clean full lap (0.01 -> 0.99, never in pits) calibrates fuel/lap accurately.
+        assert_eq!(tracker.update_live(2, 18.0, 0.50, false, true), 0.0);
+        assert_eq!(tracker.update_live(2, 16.75, 0.98, false, true), 0.0);
+        assert!((tracker.update_live(3, 16.7, 0.01, false, true) - 2.8).abs() < 1e-6);
+    }
+
+    #[test]
+    fn extracts_lmp3_practice_standings_and_wraps_negative_lap_dist() {
+        let mut scoring: LmuScoringInfo = zeroed();
+        scoring.m_session = 1; // Practice
+        scoring.m_lap_dist = 4_500.0;
+        scoring.m_in_realtime = 1;
+
+        let mut p1: LmuVehicleScoring = zeroed();
+        p1.m_id = 21;
+        p1.m_place = 1;
+        p1.m_total_laps = 11;
+        p1.m_lap_dist = 1_900.0;
+        p1.m_best_lap_time = 99.968;
+        write_cstr(&mut p1.m_driver_name, "Dawid Bury");
+        write_cstr(&mut p1.m_vehicle_class, "LMP3");
+
+        let mut p2: LmuVehicleScoring = zeroed();
+        p2.m_id = 24;
+        p2.m_place = 2;
+        p2.m_total_laps = 12;
+        p2.m_lap_dist = -45.0; // behind start/finish line
+        p2.m_best_lap_time = 102.411;
+        p2.m_time_behind_leader = 21.0; // track interval is not a qualifying gap
+        write_cstr(&mut p2.m_driver_name, "Michal Jereczek");
+        write_cstr(&mut p2.m_vehicle_class, "LMP3");
+
+        let mut player_row: LmuVehicleScoring = zeroed();
+        player_row.m_id = 30;
+        player_row.m_is_player = 1;
+        player_row.m_place = 3;
+        player_row.m_total_laps = 2;
+        player_row.m_lap_dist = 756.0;
+        player_row.m_best_lap_time = -1.0;
+        player_row.m_laps_behind_leader = 9; // LMU practice lap-count diff
+        player_row.m_estimated_lap_time = 98.37;
+        write_cstr(&mut player_row.m_driver_name, "yppe kai");
+        write_cstr(&mut player_row.m_vehicle_class, "LMP3");
+
+        let mut unranked: LmuVehicleScoring = zeroed();
+        unranked.m_id = 31;
+        unranked.m_place = 0; // unranked
+        write_cstr(&mut unranked.m_driver_name, "Joining");
+        write_cstr(&mut unranked.m_vehicle_class, "LMP3");
+
+        let mut telem: LmuVehicleTelemetry = zeroed();
+        telem.m_id = 30;
+        telem.m_vehicle_class = 4; // IP_VehicleClass::LMP3
+        telem.m_virtual_energy = 0.0;
+
+        let snap = LmuSnapshot {
+            poses: HashMap::new(),
+            scoring_info: scoring,
+            player_scoring: Some(player_row),
+            player_telemetry: telem,
+            vehicles: vec![unranked, player_row, p2, p1],
+        };
+        let mut tracker = FuelTracker::default();
+        let frame = extract_frame(&snap, &mut tracker, 2_000.0);
+        assert_eq!(frame.endurance.as_ref().unwrap().has_virtual_energy, Some(false));
+        assert!((frame.lap.estimated_lap_ms.unwrap() - 98_370.0).abs() < 1e-3);
+
+        let field = frame.field.expect("field");
+        assert_eq!(field.iter().map(|c| c.id).collect::<Vec<_>>(), vec![21, 24, 30, 31]);
+        assert_eq!(field[0].car_class, VehicleClass::Lmp3);
+        assert!((field[1].gap_to_leader_s - 2.443).abs() < 1e-3);
+        assert!((field[1].lap_dist_pct - 0.99).abs() < 1e-6);
+        assert_eq!(field[2].laps_behind_leader, 0);
+        assert_eq!(field[3].place, 0);
+    }
+
+    #[test]
+    fn fuel_tracker_ignores_partial_refills_with_positive_net_burn() {
+        let mut tracker = FuelTracker::default();
+        tracker.update_live(1, 10.69, 0.01, false, true);
+        tracker.update_live(1, 9.0, 0.50, false, true);
+        tracker.update_live(1, 13.44, 0.95, false, true);
+        assert_eq!(tracker.update_live(2, 10.52, 0.01, false, true), 0.0);
+        tracker.update_live(2, 7.8, 0.98, false, true);
+        assert!((tracker.update_live(3, 7.72, 0.01, false, true) - 2.8).abs() < 1e-6);
     }
 
     #[test]
     fn fuel_tracker_measures_burn_and_ignores_refuels() {
         let mut tracker = FuelTracker::default();
-        assert_eq!(tracker.update(1, 70.0), 0.0);
-        assert_eq!(tracker.update(1, 68.2), 0.0);
+        assert_eq!(tracker.update_live(1, 70.0, 0.01, false, true), 0.0);
+        assert_eq!(tracker.update_live(1, 68.2, 0.95, false, true), 0.0);
         // Lap 2 starts with 66.5 L → 3.5 L burned on lap 1.
-        assert!((tracker.update(2, 66.5) - 3.5).abs() < 1e-6);
+        assert!((tracker.update_live(2, 66.5, 0.01, false, true) - 3.5).abs() < 1e-6);
+        tracker.update_live(2, 64.0, 0.96, false, true);
         // Pit stop refuel during lap 2 → lap 3 starts with 90.0 L; keep 3.5 L/lap.
-        assert!((tracker.update(3, 90.0) - 3.5).abs() < 1e-6);
+        assert!((tracker.update_live(3, 90.0, 0.01, false, true) - 3.5).abs() < 1e-6);
+        tracker.update_live(3, 86.3, 0.98, false, true);
         // Lap 4 starts with 86.2 L → 3.8 L burned on lap 3.
-        assert!((tracker.update(4, 86.2) - 3.8).abs() < 1e-6);
+        assert!((tracker.update_live(4, 86.2, 0.01, false, true) - 3.8).abs() < 1e-6);
     }
 
     #[test]
@@ -1013,6 +1343,7 @@ mod tests {
         p_row.m_place = 2;
         p_row.m_lap_dist = 5_000.0;
         p_row.m_pos = player_telem.m_pos;
+        p_row.m_ori = player_telem.m_ori;
         write_cstr(&mut p_row.m_driver_name, "L. Mourer");
         write_cstr(&mut p_row.m_vehicle_class, "Hypercar");
 
@@ -1035,7 +1366,8 @@ mod tests {
         write_cstr(&mut gt3.m_driver_name, "V. Rossi");
         write_cstr(&mut gt3.m_vehicle_class, "LMGT3");
 
-        let snap = LmuSnapshot {
+        let mut snap = LmuSnapshot {
+            poses: HashMap::new(),
             scoring_info: scoring,
             player_scoring: Some(p_row),
             player_telemetry: player_telem,
@@ -1060,6 +1392,30 @@ mod tests {
         assert_eq!(radar[0].id, 2);
         assert!((radar[0].dx - 3.0).abs() < 1e-6); // +3m right
         assert!((radar[0].dz - 6.0).abs() < 1e-6); // +6m ahead
+
+        // Turn 90 degrees: forward is now -X and right is +Z.
+        // Leave player telemetry deliberately out of sync.
+        let rotated = [
+            LmuVect3 { x: 0.0, y: 0.0, z: 1.0 },
+            LmuVect3 { x: 0.0, y: 1.0, z: 0.0 },
+            LmuVect3 { x: -1.0, y: 0.0, z: 0.0 },
+        ];
+        snap.player_scoring.as_mut().unwrap().m_ori = rotated;
+        snap.vehicles[2].m_pos = LmuVect3 { x: 94.0, y: 0.0, z: 203.0 };
+        snap.vehicles[2].m_ori = rotated;
+        let cars = extract_frame(&snap, &mut tracker, 1_100.0).radar.unwrap();
+        assert_eq!(cars.len(), 1);
+        assert!((cars[0].dx - 3.0).abs() < 1e-6);
+        assert!((cars[0].dz - 6.0).abs() < 1e-6);
+        assert!(cars[0].rel_yaw.abs() < 1e-6);
+
+        // Live poses come from the same telemetry tick and are keyed by ID.
+        snap.poses.insert(2, (LmuVect3 { x: 97.0, y: 0.0, z: 198.0 }, rotated));
+        snap.poses.insert(1, (LmuVect3 { x: 101.0, y: 0.0, z: 200.0 }, rotated));
+        let live = extract_frame(&snap, &mut tracker, 1_120.0);
+        let radar = live.radar.unwrap();
+        assert_eq!((radar[0].dx, radar[0].dz), (-2.0, 4.0));
+        assert_eq!(live.field.unwrap()[0].world_pos, Some([97.0, 198.0]));
     }
 
     #[test]
@@ -1073,6 +1429,7 @@ mod tests {
         scoring.m_end_et = 1_800.0;
         scoring.m_game_phase = 0;
         let snap = LmuSnapshot {
+            poses: HashMap::new(),
             scoring_info: scoring,
             player_scoring: None,
             player_telemetry: telem,
@@ -1086,6 +1443,21 @@ mod tests {
         scoring.m_end_et = 0.0;
         scoring.m_session_time_remaining = 1_800.0;
         let s = extract_session(&LmuSnapshot {
+            poses: HashMap::new(),
+            scoring_info: scoring,
+            player_scoring: None,
+            player_telemetry: telem,
+            vehicles: vec![],
+        });
+        assert_eq!(s.session_duration_sec, Some(1_800));
+
+        // Real Monza 30m race pre-start: `m_end_et` can be a 63s warmup clock while
+        // `m_session_time_remaining` already holds the true 1800s race duration.
+        scoring.m_game_phase = 0;
+        scoring.m_end_et = 63.0;
+        scoring.m_session_time_remaining = 1_800.0;
+        let s = extract_session(&LmuSnapshot {
+            poses: HashMap::new(),
             scoring_info: scoring,
             player_scoring: None,
             player_telemetry: telem,
@@ -1095,8 +1467,10 @@ mod tests {
 
         // Short pre-race grid countdown (90s) is NOT mistaken for race duration.
         scoring.m_game_phase = 2;
+        scoring.m_end_et = 63.0;
         scoring.m_session_time_remaining = 90.0;
         let s = extract_session(&LmuSnapshot {
+            poses: HashMap::new(),
             scoring_info: scoring,
             player_scoring: None,
             player_telemetry: telem,
@@ -1104,11 +1478,26 @@ mod tests {
         });
         assert_eq!(s.session_duration_sec, None);
 
+        // Practice duration must not shrink as the session counts down.
+        scoring.m_session = 1;
+        scoring.m_end_et = 1_800.0;
+        scoring.m_session_time_remaining = 700.0;
+        let practice = extract_session(&LmuSnapshot {
+            poses: HashMap::new(),
+            scoring_info: scoring,
+            player_scoring: None,
+            player_telemetry: telem,
+            vehicles: vec![],
+        });
+        assert_eq!(practice.session_duration_sec, Some(1_800));
+        scoring.m_session = 10;
+
         // Lap-limited race with huge sentinel `m_end_et`.
         scoring.m_end_et = 1e12;
         scoring.m_session_time_remaining = 0.0;
         scoring.m_max_laps = 25;
         let s = extract_session(&LmuSnapshot {
+            poses: HashMap::new(),
             scoring_info: scoring,
             player_scoring: None,
             player_telemetry: telem,

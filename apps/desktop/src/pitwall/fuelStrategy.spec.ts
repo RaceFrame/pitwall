@@ -9,6 +9,20 @@ import {
 import { generateDemoSession, type RecordedSessionSummary } from '@pitwall/analysis';
 
 describe('fuelStrategy', () => {
+  it('excludes a mid-lap fuel reset even when net consumption is positive', () => {
+    const session = generateDemoSession();
+    const clean = session.laps[0];
+    const reset = {
+      ...clean, valid: true, fuelUsedL: 0.1777,
+      samples: clean.samples.map((s) => ({
+        ...s, fuel: s.d < 0.5 ? 10.69 : 13.44 - (s.d - 0.5) * 5.84,
+      })),
+    };
+    expect(deriveBaselineFromSession({ ...session, laps: [reset] })).toBeNull();
+    expect(deriveBaselineFromSession({ ...session, laps: [reset, clean] })?.fuelPerLapL)
+      .toBe(clean.fuelUsedL);
+  });
+
   it('computes sprint race fuel with zero pit stops', () => {
     // Interlagos LMH example: 97.7s lap, 1.8 L/lap, 40-min race
     const res = calculateFuelStrategy({
