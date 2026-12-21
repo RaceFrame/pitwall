@@ -3,5 +3,7 @@
   "installCommand": "npm ci",
   "buildCommand": "npx nx build landing",
   "outputDirectory": "dist/apps/landing",
-  "ignoreCommand": "npx nx-ignore landing"
+  "ignoreCommand": "npx nx-ignore landing",
+  "cleanUrls": true,
+  "trailingSlash": false
 }
