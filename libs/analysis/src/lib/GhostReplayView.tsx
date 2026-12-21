@@ -356,6 +356,8 @@ export interface GhostReplayViewProps {
   comparing: boolean;
   refSamples: readonly LapSample[];
   cmpSamples: readonly LapSample[];
+  /** Optional 1-based corner index to jump directly into when opening 2D Replay. */
+  initialCornerIndex?: number | null;
 }
 
 interface HudSnapshot {
@@ -387,6 +389,7 @@ export function GhostReplayView({
   comparing,
   refSamples,
   cmpSamples,
+  initialCornerIndex = null,
 }: GhostReplayViewProps) {
   const canRender = useMemo(() => hasTrackCoordinates(refSamples), [refSamples]);
 
@@ -429,7 +432,15 @@ export function GhostReplayView({
   /** Visible vertical world span in metres (smaller = zoomed in closer on the cars). */
   const [viewSpanM, setViewSpanM] = useState<number>(95);
 
-  const initialProg = corners[0]?.jumpD ?? 0.02;
+  const initialCorner =
+    initialCornerIndex != null
+      ? corners.find((c) => c.index === initialCornerIndex) ?? corners[0]
+      : corners[0];
+  const initialProg = initialCorner
+    ? syncMode === 'time'
+      ? Math.max(0, Math.min(0.99, initialCorner.jumpTimeS / maxTimeS))
+      : initialCorner.jumpD
+    : 0.02;
 
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -809,14 +820,22 @@ export function GhostReplayView({
     return undefined;
   }, [canRender, drawFrame]);
 
-  // Reset playback cleanly when the compared laps change.
+  // Reset playback cleanly when the compared laps or requested starting corner change.
   useEffect(() => {
-    const startProg = corners[0]?.jumpD ?? 0.02;
+    const targetCorner =
+      initialCornerIndex != null
+        ? corners.find((c) => c.index === initialCornerIndex) ?? corners[0]
+        : corners[0];
+    const startProg = targetCorner
+      ? configRef.current.syncMode === 'time'
+        ? Math.max(0, Math.min(0.99, targetCorner.jumpTimeS / maxTimeS))
+        : targetCorner.jumpD
+      : 0.02;
     progressRef.current = startProg;
     camRotInitRef.current = false;
     const snap = drawFrame(0);
     setHud(snap);
-  }, [refLap.lapNumber, cmpLap?.lapNumber, corners, drawFrame]);
+  }, [refLap.lapNumber, cmpLap?.lapNumber, initialCornerIndex, corners, maxTimeS, drawFrame]);
 
   // Repaint immediately when camera mode or sync mode changes (snap camera heading cleanly).
   useEffect(() => {

@@ -108,15 +108,35 @@ mod imp {
                 .unwrap_or("Unknown Car")
                 .to_string();
 
-            // The active session type lives under SessionInfo.Sessions[n].
-            let session_type = state
+            // The active session metadata lives under SessionInfo.Sessions[n].
+            let active_session = state
                 .read_name::<i32>("SessionNum")
-                .and_then(|n| {
-                    info["SessionInfo"]["Sessions"][n as usize]["SessionType"]
-                        .as_str()
-                        .map(parse_session_type)
-                })
+                .map(|n| &info["SessionInfo"]["Sessions"][n as usize]);
+            let session_type = active_session
+                .and_then(|s| s["SessionType"].as_str())
+                .map(parse_session_type)
                 .unwrap_or(SessionType::Unknown);
+            let total_laps = active_session.and_then(|s| {
+                let v = &s["SessionLaps"];
+                let n = v
+                    .as_i64()
+                    .or_else(|| v.as_str().and_then(|raw| raw.trim().parse::<i64>().ok()))?;
+                (1..100_000).contains(&n).then_some(n as u32)
+            });
+            let session_duration_sec = active_session.and_then(|s| {
+                let v = &s["SessionTime"];
+                let secs = v.as_f64().or_else(|| {
+                    v.as_str().and_then(|raw| {
+                        raw.trim()
+                            .trim_end_matches("sec")
+                            .trim()
+                            .parse::<f64>()
+                            .ok()
+                    })
+                })?;
+                (secs.is_finite() && (60.0..=172_800.0).contains(&secs))
+                    .then_some(secs.round() as u32)
+            });
 
             // Ambient/track temps are live telemetry channels (°C).
             let track_temp_c = state.read_name::<f32>("TrackTempCrew").unwrap_or(0.0) as f64;
@@ -127,7 +147,8 @@ mod imp {
                 track_name,
                 car_name,
                 session_type,
-                total_laps: None,
+                total_laps,
+                session_duration_sec,
                 track_temp_c,
                 air_temp_c,
                 fuel_capacity_l: None,
@@ -276,12 +297,18 @@ mod imp {
                 )
             };
 
+            let acc_duration_s = state.graphics.session_time_left as f64 / 1_000.0;
+            let session_duration_sec =
+                (acc_duration_s.is_finite() && (60.0..=172_800.0).contains(&acc_duration_s))
+                    .then_some(acc_duration_s.round() as u32);
+
             Some(Session {
                 source: Source::Acc,
                 track_name: track,
                 car_name: state.static_data.car_model.clone(),
                 session_type: acc_session_type(&state.graphics.session),
                 total_laps: None,
+                session_duration_sec,
                 // ACC ambient temps live on the Physics page (°C).
                 track_temp_c: state.physics.road_temperature as f64,
                 air_temp_c: state.physics.air_temperature as f64,

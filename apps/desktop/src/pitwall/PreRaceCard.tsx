@@ -14,6 +14,7 @@ import type { RecordedSession, RecordedSessionSummary } from '@pitwall/analysis'
 import {
   calculateFuelStrategy,
   deriveBaselineFromSession,
+  deriveRaceLengthFromSession,
   findMatchingSessionSummary,
   loadFuelConfig,
   saveFuelConfig,
@@ -22,7 +23,7 @@ import {
 
 const isTauri = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 
-const DURATION_PRESETS = [20, 40, 60, 144, 360];
+const DURATION_PRESETS = [20, 30, 40, 60, 144, 360];
 
 function fmtDuration(mins: number): string {
   if (mins >= 120) return `${(mins / 60).toFixed(mins % 60 === 0 ? 0 : 1)}h`;
@@ -33,6 +34,22 @@ export function PreRaceCard() {
   const [cfg, setCfg] = useState<FuelStrategyConfig>(loadFuelConfig);
   const [autoMatched, setAutoMatched] = useState<string | null>(null);
   const activeSession = useTelemetryStore((s) => s.session);
+
+  // Sync race length automatically when the sim enters a Race session with a
+  // known duration or lap count (e.g. a 30m LMU race), without overriding
+  // subsequent manual tweaks during the same session.
+  useEffect(() => {
+    const patch = deriveRaceLengthFromSession(activeSession);
+    if (!patch) return;
+    setCfg((prev) => {
+      if (patch.mode === 'timed') {
+        if (prev.mode === 'timed' && prev.raceMinutes === patch.raceMinutes) return prev;
+        return { ...prev, mode: 'timed', raceMinutes: patch.raceMinutes };
+      }
+      if (prev.mode === 'laps' && prev.raceLaps === patch.raceLaps) return prev;
+      return { ...prev, mode: 'laps', raceLaps: patch.raceLaps };
+    });
+  }, [activeSession?.sessionType, activeSession?.sessionDurationSec, activeSession?.totalLaps]);
 
   // Auto-seed lap time, fuel/lap, VE/lap & tank capacity from the best matching
   // local recorded stint (never mislabeling a newly picked car with an old one).

@@ -10,10 +10,13 @@ import {
   TiresWidget,
   FuelWidget,
   DeltaWidget,
+  ReferenceLapProvider,
+  TelemetryProvider,
   fmtTime,
   useTelemetry,
 } from '@pitwall/ui';
 import type { SessionType, SimSource } from '@pitwall/telemetry';
+import { formatRelativeTime, type RecordedSessionSummary } from '@pitwall/analysis';
 import { useTelemetryStore } from '../store/telemetry';
 import { PreRaceCard } from './PreRaceCard';
 
@@ -121,35 +124,83 @@ function MiniStat({ label, value, sub, accent }: { label: string; value: ReactNo
   );
 }
 
+/**
+ * When the sim is offline (or in menus with no active car), let widget previews
+ * fall back to PITWALL's built-in 60 Hz simulator + synthetic reference lap so
+ * the Widget Library, Layout Editor, and Profiles previews stay vivid away from
+ * the rig. As soon as the sim enters the garage or track, previews switch back
+ * to the live telemetry feed automatically.
+ */
+export function PreviewTelemetry({ children }: { children: ReactNode }) {
+  const simStatus = useTelemetryStore((s) => s.status);
+  const useMock = simStatus === 'offline' || simStatus === 'menu';
+  if (!useMock) return <>{children}</>;
+  return (
+    <TelemetryProvider value={null}>
+      <ReferenceLapProvider value={undefined}>{children}</ReferenceLapProvider>
+    </TelemetryProvider>
+  );
+}
+
 /* tiny static scene for the dashboard preview */
 export function MiniScene() {
   return (
-    <div style={{ position: 'absolute', inset: 0, fontSize: 6, transform: 'scale(1)', pointerEvents: 'none' }}>
-      <div style={{ position: 'absolute', left: '4%', bottom: '6%', width: '30%', transform: 'scale(0.62)', transformOrigin: 'bottom left' }}>
-        <InputsWidget compact />
+    <PreviewTelemetry>
+      <div style={{ position: 'absolute', inset: 0, fontSize: 6, transform: 'scale(1)', pointerEvents: 'none' }}>
+        <div style={{ position: 'absolute', left: '4%', bottom: '6%', width: '30%', transform: 'scale(0.62)', transformOrigin: 'bottom left' }}>
+          <InputsWidget compact />
+        </div>
+        <div style={{ position: 'absolute', right: '4%', top: '8%', width: '26%', transform: 'scale(0.62)', transformOrigin: 'top right' }}>
+          <TiresWidget />
+        </div>
+        <div style={{ position: 'absolute', right: '4%', bottom: '6%', width: '30%', transform: 'scale(0.62)', transformOrigin: 'bottom right' }}>
+          <FuelWidget />
+        </div>
+        <div style={{ position: 'absolute', left: '4%', top: '8%', width: '22%', transform: 'scale(0.62)', transformOrigin: 'top left' }}>
+          <DeltaWidget />
+        </div>
       </div>
-      <div style={{ position: 'absolute', right: '4%', top: '8%', width: '26%', transform: 'scale(0.62)', transformOrigin: 'top right' }}>
-        <TiresWidget />
-      </div>
-      <div style={{ position: 'absolute', right: '4%', bottom: '6%', width: '30%', transform: 'scale(0.62)', transformOrigin: 'bottom right' }}>
-        <FuelWidget />
-      </div>
-      <div style={{ position: 'absolute', left: '4%', top: '8%', width: '22%', transform: 'scale(0.62)', transformOrigin: 'top left' }}>
-        <DeltaWidget />
-      </div>
-    </div>
+    </PreviewTelemetry>
   );
 }
 
 /* =================== DASHBOARD =================== */
-export function Dashboard({ sim, active, onGoLive, onEditor }: { sim: Sim; active: string[]; onGoLive: () => void; onEditor: () => void }) {
+export function Dashboard({
+  sim,
+  active,
+  onToggle,
+  onGoLive,
+  onEditor,
+  onAnalysis,
+}: {
+  sim: Sim;
+  active: string[];
+  onToggle: (id: string) => void;
+  onGoLive: () => void;
+  onEditor: () => void;
+  onAnalysis: () => void;
+}) {
   const tel = useTelemetry(3);
+  const [latestSession, setLatestSession] = useState<RecordedSessionSummary | null>(null);
   // Live session + lifecycle state, straight from the store.
   const simStatus = useTelemetryStore((s) => s.status);
   const connected = simStatus === 'garage' || simStatus === 'driving';
   const session = useTelemetryStore((s) => s.session);
   const position = useTelemetryStore((s) => s.frame.position);
   const totalLaps = session?.totalLaps ?? null;
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !('__TAURI_INTERNALS__' in window)) return;
+    let cancelled = false;
+    invoke<RecordedSessionSummary[]>('list_sessions')
+      .then((list) => {
+        if (!cancelled) setLatestSession(list[0] ?? null);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [simStatus]);
 
   const statusMeta =
     simStatus === 'driving'
@@ -284,12 +335,66 @@ export function Dashboard({ sim, active, onGoLive, onEditor }: { sim: Sim; activ
                     <div style={{ fontSize: 13.5, fontWeight: 600 }}>{w.name}</div>
                     <div style={{ fontSize: 11, color: 'var(--tx-2)' }}>{on ? w.cat : 'Hidden'}</div>
                   </div>
-                  <Toggle on={on} />
+                  <Toggle on={on} onClick={() => onToggle(w.id)} />
                 </div>
               );
             })}
           </div>
         </div>
+      </div>
+
+      {/* latest post-session debrief shortcut */}
+      <div
+        className="card"
+        style={{
+          marginTop: 22,
+          padding: '16px 20px',
+          display: 'flex',
+          alignItems: 'center',
+          gap: 16,
+          flexWrap: 'wrap',
+          borderColor: 'rgba(0,229,255,0.28)',
+          background: 'linear-gradient(135deg, rgba(0,229,255,0.06), rgba(46,230,160,0.03))',
+        }}
+      >
+        <div
+          style={{
+            width: 38,
+            height: 38,
+            borderRadius: 9,
+            background: 'rgba(0,229,255,0.14)',
+            color: 'var(--accent)',
+            display: 'grid',
+            placeItems: 'center',
+            flex: '0 0 38px',
+          }}
+        >
+          <Icon name="inputs" size={18} />
+        </div>
+        <div style={{ flex: 1, minWidth: 240 }}>
+          <div style={{ fontSize: 10.5, letterSpacing: '0.12em', color: 'var(--accent)', fontWeight: 800 }}>
+            POST-SESSION DEBRIEF
+          </div>
+          {latestSession ? (
+            <>
+              <div style={{ fontSize: 15, fontWeight: 700, marginTop: 2 }}>
+                {latestSession.carName} · {latestSession.trackName}
+              </div>
+              <div className="mono" style={{ fontSize: 12, color: 'var(--tx-2)', marginTop: 2 }}>
+                Best {latestSession.bestLapMs != null ? fmtTime(latestSession.bestLapMs / 1000) : '—'} ·{' '}
+                {latestSession.lapCount} laps · {formatRelativeTime(latestSession.startedAtMs)}
+              </div>
+            </>
+          ) : (
+            <div style={{ fontSize: 13, color: 'var(--tx-1)', marginTop: 3 }}>
+              Review your Stint Grade, Theoretical Best, Top 3 corner time losses &amp; 2D Ghost Replay after every stint.
+            </div>
+          )}
+        </div>
+        <button className="btn primary" onClick={onAnalysis}>
+          <Icon name="inputs" size={15} />
+          {latestSession ? 'Open Stint Report' : 'Explore Demo Report'}
+        </button>
       </div>
 
       {/* pre-race fuel & LMU stint strategy */}
@@ -302,6 +407,8 @@ export function Dashboard({ sim, active, onGoLive, onEditor }: { sim: Sim; activ
 export function Library({ active, onToggle }: { active: string[]; onToggle: (id: string) => void; onEditor?: () => void }) {
   const [q, setQ] = useState('');
   const [cat, setCat] = useState('All');
+  const simStatus = useTelemetryStore((s) => s.status);
+  const usingDemoPreview = simStatus === 'offline' || simStatus === 'menu';
   const cats = ['All', 'Driving', 'Car', 'Track', 'Timing', 'Strategy'];
   const list = WIDGET_CATALOG.filter(
     (w) =>
@@ -310,7 +417,7 @@ export function Library({ active, onToggle }: { active: string[]; onToggle: (id:
   );
   return (
     <div className="scroll page-anim">
-      <div style={{ display: 'flex', gap: 12, marginBottom: 20, alignItems: 'center' }}>
+      <div style={{ display: 'flex', gap: 12, marginBottom: 20, alignItems: 'center', flexWrap: 'wrap' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 9, background: 'var(--bg-2)', border: '1px solid var(--line)', borderRadius: 10, padding: '9px 14px', flex: 1, maxWidth: 360 }}>
           <Icon name="search" size={17} style={{ color: 'var(--tx-2)' }} />
           <input
@@ -320,7 +427,13 @@ export function Library({ active, onToggle }: { active: string[]; onToggle: (id:
             style={{ background: 'none', border: 'none', outline: 'none', color: 'var(--tx-0)', fontSize: 14, fontFamily: 'var(--sans)', width: '100%' }}
           />
         </div>
-        <div style={{ display: 'flex', gap: 6, marginLeft: 'auto' }}>
+        {usingDemoPreview && (
+          <span className="chip" style={{ color: 'var(--tx-1)', borderColor: 'var(--line)' }} title="Sim is offline — showing simulated live data so you can preview every widget.">
+            <span className="dot live" style={{ background: 'var(--accent)', boxShadow: '0 0 6px var(--accent)' }} />
+            Simulated preview
+          </span>
+        )}
+        <div style={{ display: 'flex', gap: 6, marginLeft: 'auto', flexWrap: 'wrap' }}>
           {cats.map((c) => (
             <button
               key={c}
@@ -334,67 +447,97 @@ export function Library({ active, onToggle }: { active: string[]; onToggle: (id:
         </div>
       </div>
 
-      <div className="grid stagger" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(330px, 1fr))' }}>
-        {list.map((w, i) => {
-          const on = active.includes(w.id);
-          const Comp = w.Comp;
-          return (
-            <div key={w.id} className="card inter" style={{ padding: 0, overflow: 'hidden', animationDelay: `${i * 0.04}s` }}>
-              <div style={{ background: 'radial-gradient(100% 100% at 50% 0%, #131d27, #0a0d12)', padding: 18, display: 'grid', placeItems: 'center', minHeight: 184 }}>
-                <div style={{ width: w.id === 'relative' ? 280 : 248 }}>
-                  <Comp />
-                </div>
-              </div>
-              <div style={{ padding: 16, borderTop: '1px solid var(--line)' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <div style={{ width: 30, height: 30, borderRadius: 7, background: 'var(--bg-3)', display: 'grid', placeItems: 'center', color: 'var(--accent)' }}>
-                    <Icon name={w.icon} size={16} />
+      <PreviewTelemetry>
+        <div className="grid stagger" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(330px, 1fr))' }}>
+          {list.map((w, i) => {
+            const on = active.includes(w.id);
+            const Comp = w.Comp;
+            return (
+              <div key={w.id} className="card inter" style={{ padding: 0, overflow: 'hidden', animationDelay: `${i * 0.04}s` }}>
+                <div style={{ background: 'radial-gradient(100% 100% at 50% 0%, #131d27, #0a0d12)', padding: 18, display: 'grid', placeItems: 'center', minHeight: 184 }}>
+                  <div style={{ width: '100%', maxWidth: Math.min(w.w, 310) }}>
+                    <Comp />
                   </div>
-                  <div style={{ fontSize: 15, fontWeight: 700, whiteSpace: 'nowrap' }}>{w.name}</div>
-                  {w.popular && (
-                    <span className="chip" style={{ marginLeft: 'auto', color: 'var(--accent)', borderColor: 'var(--accent-dim)' }}>
-                      Popular
-                    </span>
-                  )}
                 </div>
-                <div style={{ fontSize: 12.5, color: 'var(--tx-1)', marginTop: 10, lineHeight: 1.5, minHeight: 38 }}>{w.desc}</div>
-                <button onClick={() => onToggle(w.id)} className={`btn ${on ? '' : 'primary'}`} style={{ width: '100%', marginTop: 12, justifyContent: 'center' }}>
-                  {on ? (
-                    <>
-                      <Icon name="check" size={16} />
-                      On overlay
-                    </>
-                  ) : (
-                    <>
-                      <Icon name="plus" size={16} />
-                      Add to layout
-                    </>
-                  )}
-                </button>
+                <div style={{ padding: 16, borderTop: '1px solid var(--line)' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <div style={{ width: 30, height: 30, borderRadius: 7, background: 'var(--bg-3)', display: 'grid', placeItems: 'center', color: 'var(--accent)' }}>
+                      <Icon name={w.icon} size={16} />
+                    </div>
+                    <div style={{ fontSize: 15, fontWeight: 700, whiteSpace: 'nowrap' }}>{w.name}</div>
+                    {w.popular && (
+                      <span className="chip" style={{ marginLeft: 'auto', color: 'var(--accent)', borderColor: 'var(--accent-dim)' }}>
+                        Popular
+                      </span>
+                    )}
+                  </div>
+                  <div style={{ fontSize: 12.5, color: 'var(--tx-1)', marginTop: 10, lineHeight: 1.5, minHeight: 38 }}>{w.desc}</div>
+                  <button onClick={() => onToggle(w.id)} className={`btn ${on ? '' : 'primary'}`} style={{ width: '100%', marginTop: 12, justifyContent: 'center' }}>
+                    {on ? (
+                      <>
+                        <Icon name="check" size={16} />
+                        On overlay
+                      </>
+                    ) : (
+                      <>
+                        <Icon name="plus" size={16} />
+                        Add to layout
+                      </>
+                    )}
+                  </button>
+                </div>
               </div>
-            </div>
-          );
-        })}
-      </div>
+            );
+          })}
+        </div>
+      </PreviewTelemetry>
     </div>
   );
 }
 
 /* =================== SETTINGS =================== */
-export function Settings({community}: {community?: React.ReactNode}) {
+export interface MonitorInfo {
+  id: string;
+  label: string;
+  width: number;
+  height: number;
+  x: number;
+  y: number;
+  isPrimary: boolean;
+}
+
+export function Settings({
+  community,
+  monitorId = null,
+  onMonitorChange,
+}: {
+  community?: React.ReactNode;
+  monitorId?: string | null;
+  onMonitorChange?: (id: string | null) => void;
+}) {
   const [opts, setOpts] = useState<Record<string, boolean>>({ launch: true, hotkeys: true, hardware: false, autohide: true, savetel: true });
+  const [monitors, setMonitors] = useState<MonitorInfo[]>([]);
+  const inTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+
+  const refreshMonitors = () => {
+    if (!inTauri) return;
+    invoke<MonitorInfo[]>('list_monitors')
+      .then((list) => setMonitors(Array.isArray(list) ? list : []))
+      .catch(() => undefined);
+  };
 
   useEffect(() => {
-    if (typeof window === 'undefined' || !('__TAURI_INTERNALS__' in window)) return;
+    if (!inTauri) return;
     invoke<boolean>('get_recording_enabled')
       .then((enabled) => setOpts((o) => ({ ...o, savetel: enabled })))
       .catch(() => undefined);
-  }, []);
+    refreshMonitors();
+  }, [inTauri]);
 
   const flip = (k: string) => {
     setOpts((o) => {
       const next = !o[k];
-      if (k === 'savetel' && typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window) {
+      if (k === 'savetel' && inTauri) {
         invoke('set_recording_enabled', { enabled: next }).catch(() => undefined);
       }
       return { ...o, [k]: next };
@@ -432,6 +575,98 @@ export function Settings({community}: {community?: React.ReactNode}) {
           ))}
         </div>
       </div>
+
+      <div className="card" style={{ padding: 0, marginBottom: 22 }}>
+        <SectionHead
+          title="Overlay Display"
+          sub="Choose which screen hosts the live transparent HUD (ideal for multi-monitor & triple-screen rigs)."
+          action={inTauri ? 'Refresh' : undefined}
+          onAction={inTauri ? refreshMonitors : undefined}
+        />
+        <div style={{ padding: '0 16px 18px' }}>
+          {!inTauri ? (
+            <div style={{ padding: '12px 0 4px', borderTop: '1px solid var(--line)', fontSize: 12.5, color: 'var(--tx-2)' }}>
+              Display selection is available in the Windows desktop app.
+            </div>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() => onMonitorChange?.(null)}
+                style={{
+                  width: '100%',
+                  textAlign: 'left',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 12,
+                  padding: '12px 10px',
+                  borderTop: '1px solid var(--line)',
+                  background: monitorId === null ? 'rgba(0,229,255,0.08)' : 'transparent',
+                  borderRadius: 8,
+                  cursor: 'pointer',
+                  color: 'inherit',
+                }}
+              >
+                <div style={{ flex: 1 }}>
+                  <div style={{ fontSize: 13.5, fontWeight: 600 }}>Auto (same display as PITWALL)</div>
+                  <div style={{ fontSize: 12, color: 'var(--tx-2)' }}>Opens the overlay on whichever monitor PITWALL sits on.</div>
+                </div>
+                {monitorId === null && (
+                  <span className="chip" style={{ color: 'var(--accent)', borderColor: 'var(--accent-dim)' }}>
+                    <Icon name="check" size={13} />
+                    Selected
+                  </span>
+                )}
+              </button>
+              {monitors.map((m) => {
+                const selected = monitorId === m.id;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => onMonitorChange?.(m.id)}
+                    style={{
+                      width: '100%',
+                      textAlign: 'left',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 12,
+                      padding: '12px 10px',
+                      marginTop: 4,
+                      borderTop: '1px solid var(--line)',
+                      background: selected ? 'rgba(0,229,255,0.08)' : 'transparent',
+                      borderRadius: 8,
+                      cursor: 'pointer',
+                      color: 'inherit',
+                    }}
+                  >
+                    <div style={{ flex: 1 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <span style={{ fontSize: 13.5, fontWeight: 600 }}>{m.label}</span>
+                        {m.isPrimary && (
+                          <span className="chip" style={{ fontSize: 10.5, padding: '1px 7px' }}>
+                            Primary
+                          </span>
+                        )}
+                      </div>
+                      <div className="mono" style={{ fontSize: 11.5, color: 'var(--tx-2)', marginTop: 2 }}>
+                        Position ({m.x}, {m.y})
+                      </div>
+                    </div>
+                    {selected && (
+                      <span className="chip" style={{ color: 'var(--accent)', borderColor: 'var(--accent-dim)' }}>
+                        <Icon name="check" size={13} />
+                        Selected
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </>
+          )}
+        </div>
+      </div>
+
       {community}
       <div className="card" style={{ padding: 0 }}>
         <SectionHead title="Preferences" />

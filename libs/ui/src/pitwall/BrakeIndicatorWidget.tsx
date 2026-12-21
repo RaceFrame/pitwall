@@ -38,7 +38,7 @@ export function BrakeIndicatorWidget() {
 
   if (!refLap || zones.length === 0) {
     return (
-      <WidgetFrame title="Brake" accentWord="COACH" tag="NO PB YET">
+      <WidgetFrame title="Coach" accentWord="BRAKE" tag="NO PB YET">
         <div
           style={{
             display: 'flex',
@@ -85,8 +85,8 @@ export function BrakeIndicatorWidget() {
 
   return (
     <WidgetFrame
-      title="Brake"
-      accentWord="COACH"
+      title="Coach"
+      accentWord="BRAKE"
       tag={refLap.label}
       style={
         cue.stage === 'brake_now'

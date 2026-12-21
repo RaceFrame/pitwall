@@ -171,7 +171,7 @@ export function FuelWidget() {
   const pct = Math.min(1, tel.fuel / 60);
   const enough = tel.lapsLeft >= 8;
   return (
-    <WidgetFrame title="Fuel" accentWord="CALC" tag="STRATEGY">
+    <WidgetFrame title="Calc" accentWord="FUEL" tag="STRATEGY">
       <div style={{ display: 'flex', gap: 12, alignItems: 'flex-end', marginBottom: 12 }}>
         <div>
           <div className="mono" style={{ fontSize: 34, fontWeight: 800, lineHeight: 1, color: 'var(--tx-0)' }}>
@@ -329,16 +329,16 @@ export interface WidgetCatalogEntry {
 
 export const WIDGET_CATALOG: WidgetCatalogEntry[] = [
   { id: 'inputs', name: 'Pro Inputs & RPM', icon: 'inputs', cat: 'Driving', desc: '60fps pedal trace with Ghost look-ahead, RPM shift lights, gear, wheel & live bars.', Comp: InputsWidget, w: 410, popular: true },
-  { id: 'brake', name: 'Brake Coach', icon: 'speed', cat: 'Driving', desc: 'Reference brake point countdown, pressure match & live speed/gear vs reference.', Comp: BrakeIndicatorWidget, w: 320, popular: true },
-  { id: 'radar', name: 'Proximity Radar', icon: 'live', cat: 'Driving', desc: '360° blind-spot radar with dynamic left/right side-by-side danger arcs.', Comp: RadarWidget, w: 210, popular: true },
+  { id: 'brake', name: 'Brake Coach', icon: 'speed', cat: 'Driving', desc: 'Reference brake point countdown, pressure match & live speed/gear vs reference.', Comp: BrakeIndicatorWidget, w: 320, popular: false },
+  { id: 'radar', name: 'Proximity Radar', icon: 'live', cat: 'Driving', desc: '360° blind-spot radar with dynamic left/right side-by-side danger arcs.', Comp: RadarWidget, w: 210, popular: false },
   { id: 'delta', name: 'Delta Bar', icon: 'delta', cat: 'Timing', desc: 'Esports delta bar, predicted lap time & off-track alert vs best lap.', Comp: DeltaWidget, w: 300, popular: true },
   { id: 'relative', name: 'Multiclass Relative', icon: 'grid', cat: 'Timing', desc: 'Cars immediately ahead & behind on track with HYP/P2/GT3 badges & lap flags.', Comp: RelativeWidget, w: 304, popular: true },
-  { id: 'standings', name: 'Live Standings', icon: 'trophy', cat: 'Timing', desc: 'Multiclass leaderboard with overall/class rank, best laps, gaps & pit status.', Comp: StandingsWidget, w: 336, popular: true },
-  { id: 'map', name: 'Live Track Map', icon: 'map', cat: 'Track', desc: 'Real circuit outline with live class-colored positions for the entire field.', Comp: TrackMapWidget, w: 248, popular: true },
+  { id: 'standings', name: 'Live Standings', icon: 'trophy', cat: 'Timing', desc: 'Multiclass leaderboard with overall/class rank, best laps, gaps & pit status.', Comp: StandingsWidget, w: 336, popular: false },
+  { id: 'map', name: 'Live Track Map', icon: 'map', cat: 'Track', desc: 'Real circuit outline with live class-colored positions for the entire field.', Comp: TrackMapWidget, w: 248, popular: false },
   { id: 'tires', name: 'Tyres, Brakes & Damage', icon: 'tire', cat: 'Car', desc: 'Surface + carcass temps, brake disc heat, compound badge, wear & 8-zone damage.', Comp: TiresWidget, w: 276, popular: true },
-  { id: 'weather', name: 'Weather & Flags', icon: 'weather', cat: 'Track', desc: 'Live rain, track wetness, grip level, wind & sector/FCY flag alerts.', Comp: WeatherFlagsWidget, w: 262, popular: true },
-  { id: 'lmu_hud', name: 'LMU Track Limits & LiCo', icon: 'flag', cat: 'Strategy', desc: 'Track-limit penalty points counter, lift-and-coast meter & overheat/pit alerts.', Comp: LmuRaceCraftWidget, w: 268, popular: true },
-  { id: 'fuel', name: 'Fuel Calc', icon: 'fuel', cat: 'Strategy', desc: 'Tank level, per-lap burn & laps-to-finish margin.', Comp: FuelWidget, w: 248, popular: true },
-  { id: 'energy', name: 'Energy & Hybrid', icon: 'bolt', cat: 'Strategy', desc: 'LMU virtual energy, battery SoC & live hybrid deploy/regen.', Comp: EnergyWidget, w: 248, popular: true },
-  { id: 'electronics', name: 'Electronics', icon: 'chip', cat: 'Car', desc: 'Live TC, TC Slip/Cut, ABS, brake bias & motor map.', Comp: ElectronicsWidget, w: 248, popular: true },
+  { id: 'weather', name: 'Weather & Flags', icon: 'weather', cat: 'Track', desc: 'Live rain, track wetness, grip level, wind & sector/FCY flag alerts.', Comp: WeatherFlagsWidget, w: 262, popular: false },
+  { id: 'lmu_hud', name: 'LMU Track Limits & LiCo', icon: 'flag', cat: 'Strategy', desc: 'Track-limit penalty points counter, lift-and-coast meter & overheat/pit alerts.', Comp: LmuRaceCraftWidget, w: 268, popular: false },
+  { id: 'fuel', name: 'Fuel Calc', icon: 'fuel', cat: 'Strategy', desc: 'Tank level, per-lap burn & laps-to-finish margin.', Comp: FuelWidget, w: 248, popular: false },
+  { id: 'energy', name: 'Energy & Hybrid', icon: 'bolt', cat: 'Strategy', desc: 'LMU virtual energy, battery SoC & live hybrid deploy/regen.', Comp: EnergyWidget, w: 248, popular: false },
+  { id: 'electronics', name: 'Electronics', icon: 'chip', cat: 'Car', desc: 'Live TC, TC Slip/Cut, ABS, brake bias & motor map.', Comp: ElectronicsWidget, w: 248, popular: false },
 ];

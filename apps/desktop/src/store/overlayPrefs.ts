@@ -14,6 +14,8 @@ export interface OverlayPrefs {
   layout: ProfileLayout;
   /** Ids of the widgets enabled on the overlay. */
   active: string[];
+  /** Target monitor id for the live overlay (`null` = follow PITWALL window). */
+  monitorId?: string | null;
 }
 
 /** Load the saved prefs; missing/corrupt storage yields an empty object so the
@@ -24,10 +26,11 @@ export function loadOverlayPrefs(): Partial<OverlayPrefs> {
     const raw = localStorage.getItem(STORAGE_KEY);
     const parsed = raw ? JSON.parse(raw) : {};
     if (typeof parsed !== 'object' || parsed === null) return {};
-    const { layout, active } = parsed as Partial<OverlayPrefs>;
+    const { layout, active, monitorId } = parsed as Partial<OverlayPrefs>;
     return {
       layout: typeof layout === 'object' && layout !== null ? layout : undefined,
       active: Array.isArray(active) ? active.filter((id) => typeof id === 'string') : undefined,
+      monitorId: typeof monitorId === 'string' || monitorId === null ? monitorId : undefined,
     };
   } catch {
     return {};

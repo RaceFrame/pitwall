@@ -1,10 +1,6 @@
 # PITWALL
 
-**Your pit wall, on your screen.** Free telemetry overlays for **iRacing**,
-**Assetto Corsa Competizione**, and **Le Mans Ultimate** — transparent, always-on-top,
-click-through HUD widgets that float over the running sim: pedal traces, tyre temps &
-wear, fuel strategy, virtual energy & hybrid, electronics (TC/ABS/bias), and lap delta —
-plus local post-session lap comparison.
+**Your pit wall, on your screen.** Free telemetry overlays and post-session lap analysis built for **Le Mans Ultimate** — with native support for **iRacing** and **Assetto Corsa Competizione**. Transparent, always-on-top, click-through HUD widgets float over your sim, paired with local telemetry traces and a top-down 2D Ghost Replay.
 
 [![Latest release](https://img.shields.io/github/v/release/RaceFrame/pitwall?color=00e5ff&label=download)](https://github.com/RaceFrame/pitwall/releases/latest)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-0c0e13)
@@ -28,19 +24,27 @@ while the sim has focus.
 > PITWALL reads LMU's native `LMU_Data` shared memory directly — no third-party DLL plugin
 > required.
 
-## What's new in v1.1.0
+## Highlights
 
-- **Native Le Mans Ultimate support** — direct Rust reader for LMU's built-in `LMU_Data`
-  shared memory with witness-read coherence checks and automatic reconnection across all sims.
-- **Endurance & Car widgets** — new **Energy & Hybrid** (Virtual Energy %, Battery SoC %,
-  live deploy/regen kW) and **Electronics** (TC, TC Slip, TC Cut, ABS, Brake Bias %, Motor
-  Map) widgets, plus per-corner tyre wear `%` in **Tyres**.
-- **Local post-session Analysis** — non-blocking background lap recorder + new **Analysis**
-  tab to compare any two laps (**Ref A** vs **Cmp B**) across synchronized distance charts
-  (cumulative time delta, speed, pedals, steering, and LMU Virtual Energy / SoC).
-- **Smoother & verifiable releases** — branded per-user NSIS installer, signed in-app
-  auto-updates (`tauri-plugin-updater`), `SHA256SUMS.txt`, SLSA build provenance, MIT
-  license, and [`PRIVACY.md`](PRIVACY.md).
+- **Built for Le Mans Ultimate (zero DLL plugins)** — direct Rust reader for LMU's native
+  `LMU_Data` shared memory with witness-read coherence checks and automatic reconnection
+  across LMU, iRacing, and ACC.
+- **13 frameless Pro HUD widgets** — 60 fps **Pro Inputs & RPM** with Ghost Look-Ahead,
+  **Brake Coach**, **360° Proximity Radar**, **Multiclass Relative** & **Live Standings**
+  (HYP / LMP2 / GT3), **Live Track Map**, **Tyres, Brakes & Damage**, **Weather & Flags**,
+  **LMU Track Limits & Lift-and-Coast**, **Fuel Calc**, **Energy & Hybrid** (Virtual Energy
+  % + Battery SoC / regen kW), and **Electronics** (TC / ABS / Bias / Motor Map).
+- **1-click LMU presets & multi-monitor support** — load `LMU Sprint`, `LMU Endurance`, or
+  `Quali / Hotlap` in one click, customize per-widget scale/opacity, and pin the live
+  overlay to any display on multi-monitor or triple-screen rigs.
+- **Pre-Race Fuel & Virtual Energy briefing** — auto-calibrates lap time, fuel/lap, and
+  LMU Virtual Energy/lap from your locally recorded stints right in the pit garage.
+- **Post-session Analysis & Top-Down 2D Ghost Replay** — non-blocking background lap
+  recorder powering a Track Delta Heatmap, synchronized multi-channel charts, and a
+  heading-up **2D Ghost Replay** with automatic corner segmentation (`T1..Tn`).
+- **Offline-first & verifiable releases** — no account required, branded per-user NSIS
+  installer, signed in-app auto-updates (`tauri-plugin-updater`), `SHA256SUMS.txt`, SLSA
+  build provenance, MIT license, and [`PRIVACY.md`](PRIVACY.md).
 
 ## How it works
 
@@ -76,10 +80,11 @@ while the sim has focus.
 ```
 apps/
   desktop/        Tauri desktop app: PITWALL frontend (React) + Rust backend (src-tauri)
-  web/            Web dashboard: review cards driven by the synthetic feed
+  web/            Web analyzer & share viewer (/analyze drag & drop, /s/:id)
   landing/        Marketing landing page (the PITWALL widgets running live on mock data)
 libs/
-  ui/             @pitwall/ui        — PITWALL design system + HUD widgets
+  analysis/       @pitwall/analysis  — shared Track Delta Heatmap, synced charts & 2D Ghost Replay
+  ui/             @pitwall/ui        — PITWALL design system + 13 HUD widgets
   core/           @pitwall/core      — pure helpers: unit conversions, formatters, shared constants
   telemetry/      @pitwall/telemetry — the telemetry contract: TelemetryFrame / SessionFrame types, mock generator
 ```
@@ -89,6 +94,7 @@ The libraries are imported through TypeScript path aliases configured in
 
 | Alias                | Resolves to                   |
 | -------------------- | ----------------------------- |
+| `@pitwall/analysis`  | `libs/analysis/src/index.ts`  |
 | `@pitwall/ui`        | `libs/ui/src/index.ts`        |
 | `@pitwall/core`      | `libs/core/src/index.ts`      |
 | `@pitwall/telemetry` | `libs/telemetry/src/index.ts` |

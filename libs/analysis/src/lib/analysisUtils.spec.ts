@@ -6,6 +6,7 @@ import {
   findSecondBestLapIndex,
   findNearestTrackPoint,
   generateDemoSession,
+  hasVirtualEnergyData,
   interpolateSample,
   interpolateTrackPoint,
   isCompleteLap,
@@ -173,5 +174,24 @@ describe('analysisUtils', () => {
     expect(laps[best].lapNumber).toBe(11);
     const cmp = findSecondBestLapIndex(laps, best);
     expect(laps[cmp].lapNumber).toBe(10);
+  });
+
+  it('detects Virtual Energy only when samples carry real non-zero VE data', () => {
+    const gteSamples = [
+      { ...mkSample(0.1, 10, 200), ve: 0 },
+      { ...mkSample(0.5, 50, 210), ve: 0 },
+    ];
+    const noVeSamples = [
+      { ...mkSample(0.1, 10, 200), ve: undefined },
+      { ...mkSample(0.5, 50, 210), ve: undefined },
+    ];
+    const hypercarSamples = [
+      { ...mkSample(0.1, 10, 250), ve: 78.4 },
+      { ...mkSample(0.5, 50, 260), ve: 76.9 },
+    ];
+
+    expect(hasVirtualEnergyData(gteSamples)).toBe(false);
+    expect(hasVirtualEnergyData(noVeSamples)).toBe(false);
+    expect(hasVirtualEnergyData(hypercarSamples)).toBe(true);
   });
 });
