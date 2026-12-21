@@ -10,11 +10,12 @@ import { Icon, WIDGET_CATALOG, type IconName } from '@pitwall/ui';
 import { Dashboard, Library, Settings, SIMS } from './screens';
 import { useCommunity } from './CommunitySettings';
 import { Analysis } from './analysis';
+import { SetupManager } from './SetupManager';
 import { LayoutEditor, Profiles, LiveOverlay, DEFAULT_LAYOUT, type Layout, type LayoutPreset } from './editor';
 import { useTelemetryStore } from '../store/telemetry';
 import { loadOverlayPrefs, saveOverlayPrefs } from '../store/overlayPrefs';
 
-type ScreenId = 'dashboard' | 'analysis' | 'library' | 'editor' | 'profiles' | 'settings';
+type ScreenId = 'dashboard' | 'race' | 'setups' | 'driver' | 'analysis' | 'library' | 'editor' | 'profiles' | 'settings';
 
 /** Are we running inside the Tauri webview (vs a plain browser)? */
 const isTauri = () =>
@@ -30,6 +31,9 @@ const SOURCE_LABEL: Record<string, string> = {
 
 const NAV: { id: ScreenId; label: string; icon: IconName; badge?: string }[] = [
   { id: 'dashboard', label: 'Dashboard', icon: 'dash' },
+  { id: 'race', label: 'Race Center', icon: 'map', badge: 'LMU' },
+  { id: 'setups', label: 'Car Setups', icon: 'settings', badge: 'LMU' },
+  { id: 'driver', label: 'Driver Profile', icon: 'driver' },
   { id: 'analysis', label: 'Analysis', icon: 'inputs' },
   { id: 'library', label: 'Widget Library', icon: 'grid', badge: String(WIDGET_CATALOG.length) },
   { id: 'editor', label: 'Layout Editor', icon: 'layout' },
@@ -42,6 +46,11 @@ const DENSITY = 'regular';
 
 export function App() {
   const [screen, setScreen] = useState<ScreenId>('dashboard');
+  const [homeRecording,setHomeRecording]=useState<string>();
+  const openRecording=(screen:'analysis'|'driver'|'race',id?:string)=>{
+    setHomeRecording(id);
+    setScreen(screen);
+  };
   const [live, setLive] = useState(false);
   const [simPop, setSimPop] = useState(false);
   // Overlay prefs persist across restarts (RaceLab-style: everything starts
@@ -181,7 +190,10 @@ export function App() {
           : `${sim.name} · offline`;
 
   const titles: Record<ScreenId, [string, string]> = {
-    dashboard: ['Dashboard', dashboardSub],
+    dashboard: ['Dashboard', statusSource === 'mock' ? 'Le Mans Ultimate · Demo preview' : dashboardSub],
+    race: ['Race Center', 'Le Mans Ultimate · Practice targets and race strategy'],
+    setups: ['Car Setups', 'Le Mans Ultimate · Local garage'],
+    driver: ['Driver Profile', 'Personal bests, driving skills and next session goals'],
     analysis: ['Session Analysis', 'Post-session debrief, corner deltas, telemetry traces & 2D Ghost Replay'],
     library: ['Widget Library', 'Drop telemetry widgets onto your overlay'],
     editor: ['Layout Editor', 'Position widgets exactly where you want them'],
@@ -250,6 +262,7 @@ export function App() {
               key={n.id}
               className={`nav-item ${screen === n.id && !live ? 'active' : ''}`}
               onClick={() => {
+                setHomeRecording(undefined);
                 setScreen(n.id);
                 setLive(false);
               }}
@@ -362,10 +375,15 @@ export function App() {
               onToggle={toggle}
               onGoLive={goLive}
               onEditor={() => setScreen('editor')}
-              onAnalysis={() => setScreen('analysis')}
+              onAnalysis={id=>openRecording('analysis',id)}
+              onProfile={id=>openRecording('driver',id)}
+              onRace={id=>openRecording('race',id)}
             />
           )}
-          {screen === 'analysis' && <Analysis />}
+          {(screen === 'analysis' || screen === 'driver' || screen === 'race') && (
+            <Analysis initialSessionId={homeRecording} profile={screen === 'driver'} race={screen === 'race'} onAnalyze={() => setScreen('analysis')} />
+          )}
+          {screen === 'setups' && <SetupManager />}
           {screen === 'library' && <Library active={active} onToggle={toggle} onEditor={() => setScreen('editor')} />}
           {screen === 'editor' && (
             <LayoutEditor

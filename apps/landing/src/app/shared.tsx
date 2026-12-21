@@ -346,15 +346,87 @@ export const APP_SCREENS: AppScreenItem[] = [
     highlights: ['Circuit delta heatmap', 'Synced multi-channel hover', '1-click local JSON export'],
   },
   {
+    id: 'dashboard',
+    tag: 'STINT OVERVIEW',
+    label: 'Dashboard',
+    title: 'Pick up where you left off',
+    caption:
+      'See your latest car and circuit, compare your stint best with your personal best and check how your pace has changed across sessions.',
+    src: '/screens/dashboard.webp',
+    width: 1480,
+    height: 940,
+    highlights: ['Latest stint', 'Pace trend', 'Personal best'],
+  },
+  {
+    id: 'race',
+    tag: 'LMU PLANNING',
+    label: 'Race Center',
+    title: 'Plan your next LMU race',
+    caption:
+      'Browse daily races, select a car and track, then use your recorded pace to estimate race distance and fuel. Confirm the start time in RaceControl.',
+    src: '/screens/race.webp',
+    width: 1480,
+    height: 940,
+    highlights: ['Daily schedule', 'Pace target', 'Fuel estimate'],
+  },
+  {
+    id: 'setups',
+    tag: 'LMU GARAGE',
+    label: 'Car Setups',
+    title: 'Inspect your setup before you drive',
+    caption:
+      'Open a local LMU setup, review its settings and preview changes before saving a separate copy. Here the Mercedes-AMG GT3 is set up for Interlagos.',
+    src: '/screens/setups.webp',
+    width: 1480,
+    height: 940,
+    highlights: ['Local .svm files', 'Change preview', 'Save a copy'],
+  },
+  {
+    id: 'coach',
+    tag: 'DEBRIEF',
+    label: 'Stint Coach',
+    title: 'Turn a lost tenth into a practice target',
+    caption:
+      'Review your stint score and corner breakdown. The coach picks a corner and gives you a target time to aim for on the next run.',
+    src: '/screens/coach.webp',
+    width: 1480,
+    height: 940,
+    highlights: ['Corner targets', 'Consistency', 'Stint score'],
+  },
+  {
+    id: 'profile',
+    tag: 'PROGRESS',
+    label: 'Driver Profile',
+    title: 'See how your driving changes',
+    caption:
+      'Follow braking, cornering and throttle control across your local recordings. Use the lap history and personal bests to choose your next practice goal.',
+    src: '/screens/profile.webp',
+    width: 1480,
+    height: 940,
+    highlights: ['Driving skills', 'Lap history', 'Practice goals'],
+  },
+  {
+    id: 'sprint',
+    tag: 'HUD LAYOUT',
+    label: 'Layout Editor',
+    title: 'Build your race HUD',
+    caption:
+      'Start with an LMU preset, position the widgets on your display and switch the overlay on when you are ready to drive.',
+    src: '/screens/sprint.webp',
+    width: 1480,
+    height: 940,
+    highlights: ['Sprint', 'Endurance', 'Hotlap'],
+  },
+  {
     id: 'library',
     tag: 'DESKTOP CONTROL',
     label: 'Widget Library',
     title: `${WIDGET_CATALOG.length} customizable HUD widgets`,
     caption:
       'Pick only the overlays you want on track: Inputs & Ghost look-ahead, Brake Coach, 360° Proximity Radar, Multiclass Relative & Standings, Live Track Map, Weather & Flags, LMU Track Limits & LiCo, Hybrid Energy and Electronics.',
-    src: '/screens/widget-library.png',
-    width: 2174,
-    height: 1381,
+    src: '/screens/library.webp',
+    width: 1480,
+    height: 940,
     highlights: ['Frameless HUD mode', 'Global F8 toggle in-sim', 'Per-discipline saved profiles'],
   },
 ];
@@ -387,22 +459,21 @@ export function AppScreenshotsShowcase({ initialIndex = 0 }: { initialIndex?: nu
               type="button"
               role="tab"
               aria-selected={active}
+              tabIndex={active ? 0 : -1}
+              onKeyDown={(event) => {
+                const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+                if (!step) return;
+                event.preventDefault();
+                const next = (idx + step + APP_SCREENS.length) % APP_SCREENS.length;
+                setActiveIdx(next);
+                document.getElementById('tab-' + APP_SCREENS[next].id)?.focus();
+              }}
               aria-controls={`panel-${item.id}`}
               className={`lp-showcase-tab${active ? ' active' : ''}`}
               onClick={() => setActiveIdx(idx)}
             >
-              <img
-                src={item.src}
-                alt={item.title}
-                width={item.width}
-                height={item.height}
-                loading="lazy"
-                className="lp-showcase-thumb"
-              />
-              <div className="lp-showcase-tab-meta">
-                <span className="lp-showcase-tab-tag">0{idx + 1} · {item.tag}</span>
-                <b>{item.label}</b>
-              </div>
+              <span className="lp-showcase-tab-tag" aria-hidden="true">0{idx + 1}</span>
+              <b>{item.label}</b>
             </button>
           );
         })}
@@ -440,11 +511,12 @@ export function AppScreenshotsShowcase({ initialIndex = 0 }: { initialIndex?: nu
             alt={current.title}
             width={current.width}
             height={current.height}
+            loading="lazy"
             className="lp-showcase-img"
           />
         </div>
 
-        {/* Render all three tabpanel captions in the DOM so search crawlers index every feature description. */}
+        {/* Render all tabpanel captions in the DOM so search crawlers index every feature description. */}
         {APP_SCREENS.map((item, idx) => {
           const active = idx === activeIdx;
           return (

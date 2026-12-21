@@ -36,12 +36,13 @@ export {
 
 /* =================== 4. DELTA (Esports Pro Delta Bar) =================== */
 export function DeltaWidget() {
-  const tel = useTelemetry(20);
-  const d = tel.delta;
+  const tel = useTelemetry(60);
+  const hasDelta = tel.hasDelta ?? tel.bestLap > 0;
+  const d = hasDelta ? tel.delta : 0;
   const ahead = d <= 0;
-  const mag = Math.min(1, Math.abs(d) / 1.0);
-  const barColor = ahead ? 'var(--good)' : 'var(--bad)';
-  const estLap = tel.bestLap > 0 ? Math.max(0, tel.bestLap + d) : null;
+  const mag = hasDelta ? Math.min(1, Math.abs(d) / 1.0) : 0;
+  const barColor = !hasDelta ? 'var(--tx-2)' : ahead ? 'var(--good)' : 'var(--bad)';
+  const estLap = hasDelta && tel.bestLap > 0 ? Math.max(0, tel.bestLap + d) : null;
 
   return (
     <WidgetFrame title="Delta" accentWord="LAP" tag={tel.lapInvalidated ? 'OFF TRACK' : `L${tel.lap}`}>
@@ -55,13 +56,14 @@ export function DeltaWidget() {
             letterSpacing: '-0.03em',
             color: barColor,
             lineHeight: 0.95,
-            textShadow: ahead
-              ? '0 0 14px rgba(46,230,160,0.32)'
-              : '0 0 14px rgba(255,59,70,0.32)',
+            textShadow: !hasDelta
+              ? 'none'
+              : ahead
+                ? '0 0 14px rgba(46,230,160,0.32)'
+                : '0 0 14px rgba(255,59,70,0.32)',
           }}
         >
-          {ahead ? '−' : '+'}
-          {Math.abs(d).toFixed(3)}
+          {hasDelta ? `${ahead ? '−' : '+'}${Math.abs(d).toFixed(3)}` : '---'}
         </div>
 
         <div style={{ textAlign: 'right' }}>
@@ -126,8 +128,11 @@ export function DeltaWidget() {
               ? 'linear-gradient(270deg, rgba(46,230,160,0.55), #2ee6a0)'
               : 'linear-gradient(90deg, rgba(255,59,70,0.55), #ff3b46)',
             boxShadow: ahead ? '0 0 10px rgba(46,230,160,0.5)' : '0 0 10px rgba(255,59,70,0.5)',
-            left: ahead ? `${50 - mag * 50}%` : '50%',
-            width: `${mag * 50}%`,
+            left: ahead ? '0%' : '50%',
+            width: '50%',
+            transformOrigin: ahead ? 'right' : 'left',
+            transform: `scaleX(${mag})`,
+            transition: 'none',
           }}
         />
         <div
@@ -155,10 +160,10 @@ export function DeltaWidget() {
         }}
       >
         <span>
-          BEST <b style={{ color: 'var(--accent)' }}>{fmtTime(tel.bestLap)}</b>
+          BEST <b style={{ color: 'var(--accent)' }}>{fmtTime(tel.bestLap > 0 ? tel.bestLap : null)}</b>
         </span>
         <span>
-          LAST <b style={{ color: 'var(--tx-0)' }}>{fmtTime(tel.lastLap)}</b>
+          LAST <b style={{ color: 'var(--tx-0)' }}>{fmtTime(tel.lastLap > 0 ? tel.lastLap : null)}</b>
         </span>
       </div>
     </WidgetFrame>
@@ -168,8 +173,10 @@ export function DeltaWidget() {
 /* =================== 5. FUEL =================== */
 export function FuelWidget() {
   const tel = useTelemetry(4);
-  const pct = Math.min(1, tel.fuel / 60);
-  const enough = tel.lapsLeft >= 8;
+  const pct = tel.fuelCapacity && tel.fuelCapacity > 0
+    ? Math.max(0, Math.min(1, tel.fuel / tel.fuelCapacity)) : null;
+  const calibrated = tel.fuelPerLap > 0;
+  const low = calibrated && tel.lapsLeft < 2;
   return (
     <WidgetFrame title="Calc" accentWord="FUEL" tag="STRATEGY">
       <div style={{ display: 'flex', gap: 12, alignItems: 'flex-end', marginBottom: 12 }}>
@@ -183,28 +190,28 @@ export function FuelWidget() {
         <div style={{ marginLeft: 'auto', textAlign: 'right' }}>
           <div
             className="mono"
-            style={{ fontSize: 22, fontWeight: 800, color: enough ? 'var(--good)' : 'var(--warn)', lineHeight: 1 }}
+            style={{ fontSize: 22, fontWeight: 800, color: low ? 'var(--warn)' : 'var(--tx-0)', lineHeight: 1 }}
           >
-            {tel.lapsLeft}
+            {calibrated ? tel.lapsLeft : '--'}
           </div>
           <div style={{ fontSize: 10, color: 'var(--tx-2)', letterSpacing: '0.1em' }}>LAPS LEFT</div>
         </div>
       </div>
-      <div className="bar-track" style={{ height: 8 }}>
+      {pct !== null && <div className="bar-track" style={{ height: 8 }}>
         <div
           className="bar-fill"
           style={{
             width: `${pct * 100}%`,
-            background: enough ? 'linear-gradient(90deg,var(--accent-dim),var(--accent))' : 'var(--warn)',
+            background: low ? 'var(--warn)' : 'var(--accent)',
           }}
         />
-      </div>
+      </div>}
       <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 10, fontSize: 11 }}>
         <span className="mono" style={{ color: 'var(--tx-2)' }}>
-          /LAP <b style={{ color: 'var(--tx-0)' }}>{tel.fuelPerLap.toFixed(2)}L</b>
+          /LAP <b style={{ color: 'var(--tx-0)' }}>{calibrated ? tel.fuelPerLap.toFixed(2) + 'L' : '--'}</b>
         </span>
         <span className="mono" style={{ color: 'var(--tx-2)' }}>
-          TO FINISH <b style={{ color: enough ? 'var(--good)' : 'var(--bad)' }}>{enough ? '+3.2L' : '−4.8L'}</b>
+          CAPACITY <b>{pct !== null ? tel.fuelCapacity?.toFixed(1) + 'L' : '--'}</b>
         </span>
       </div>
     </WidgetFrame>
@@ -214,8 +221,12 @@ export function FuelWidget() {
 /* =================== 6. ENERGY & HYBRID (LMU) =================== */
 export function EnergyWidget() {
   const tel = useTelemetry(8);
-  const ve = Math.max(0, Math.min(100, tel.virtualEnergyPct));
-  const soc = Math.max(0, Math.min(100, tel.socPct));
+  const hasVe = tel.hasVirtualEnergy ?? tel.virtualEnergyPct > 0;
+  const hasHybrid = tel.motorState !== 'unavailable' || tel.socPct > 0;
+  const hasMap =
+    tel.motorMap < 255 && (tel.motorMapMax != null ? tel.motorMapMax > 0 : tel.motorMap > 0);
+  const ve = hasVe ? Math.max(0, Math.min(100, tel.virtualEnergyPct)) : 0;
+  const soc = hasHybrid ? Math.max(0, Math.min(100, tel.socPct)) : 0;
   const modeMeta =
     tel.motorState === 'regen'
       ? { label: `REGEN ${Math.round(tel.regenKw)} kW`, color: 'var(--good)' }
@@ -229,16 +240,44 @@ export function EnergyWidget() {
       <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', marginBottom: 6 }}>
         <div>
           <div style={{ fontSize: 10, color: 'var(--tx-2)', letterSpacing: '0.1em', fontWeight: 700 }}>VIRTUAL ENERGY</div>
-          <div className="mono" style={{ fontSize: 32, fontWeight: 800, lineHeight: 1.05, color: ve < 15 ? 'var(--warn)' : '#f5b700' }}>
-            {ve.toFixed(1)}
-            <span style={{ fontSize: 14, color: 'var(--tx-2)' }}>%</span>
+          <div
+            className="mono"
+            style={{
+              fontSize: 32,
+              fontWeight: 800,
+              lineHeight: 1.05,
+              color: !hasVe ? 'var(--tx-2)' : ve < 15 ? 'var(--warn)' : '#f5b700',
+            }}
+          >
+            {hasVe ? (
+              <>
+                {ve.toFixed(1)}
+                <span style={{ fontSize: 14, color: 'var(--tx-2)' }}>%</span>
+              </>
+            ) : (
+              '--'
+            )}
           </div>
         </div>
         <div style={{ textAlign: 'right' }}>
           <div style={{ fontSize: 10, color: 'var(--tx-2)', letterSpacing: '0.1em', fontWeight: 700 }}>BATTERY SoC</div>
-          <div className="mono" style={{ fontSize: 22, fontWeight: 800, lineHeight: 1.05, color: modeMeta.color }}>
-            {Math.round(soc)}
-            <span style={{ fontSize: 12, color: 'var(--tx-2)' }}>%</span>
+          <div
+            className="mono"
+            style={{
+              fontSize: 22,
+              fontWeight: 800,
+              lineHeight: 1.05,
+              color: hasHybrid ? modeMeta.color : 'var(--tx-2)',
+            }}
+          >
+            {hasHybrid ? (
+              <>
+                {Math.round(soc)}
+                <span style={{ fontSize: 12, color: 'var(--tx-2)' }}>%</span>
+              </>
+            ) : (
+              '--'
+            )}
           </div>
         </div>
       </div>
@@ -247,7 +286,7 @@ export function EnergyWidget() {
         <div
           className="bar-fill"
           style={{
-            width: `${ve}%`,
+            width: `${hasVe ? ve : 0}%`,
             background: ve < 15 ? 'var(--warn)' : 'linear-gradient(90deg, #b58300, #f5b700)',
           }}
         />
@@ -257,7 +296,7 @@ export function EnergyWidget() {
         <div
           className="bar-fill"
           style={{
-            width: `${soc}%`,
+            width: `${hasHybrid ? soc : 0}%`,
             background: tel.motorState === 'regen' ? 'var(--good)' : 'linear-gradient(90deg, var(--accent-dim), var(--accent))',
           }}
         />
@@ -268,7 +307,7 @@ export function EnergyWidget() {
           FUEL <b style={{ color: 'var(--tx-0)' }}>{tel.fuel.toFixed(1)}L</b>
         </span>
         <span className="mono" style={{ color: 'var(--tx-2)' }}>
-          MAP <b style={{ color: 'var(--accent)' }}>M{tel.motorMap}</b>
+          MAP <b style={{ color: hasMap ? 'var(--accent)' : 'var(--tx-2)' }}>{hasMap ? `M${tel.motorMap}` : '--'}</b>
         </span>
       </div>
     </WidgetFrame>
@@ -278,26 +317,33 @@ export function EnergyWidget() {
 /* =================== 7. ELECTRONICS (TC / ABS / BB) =================== */
 export function ElectronicsWidget() {
   const tel = useTelemetry(12);
+  const avail = (val: number, max?: number) => val < 255 && (max == null || max > 0);
+  const tcOn = avail(tel.tc, tel.tcMax);
+  const tcSlipOn = avail(tel.tcSlip, tel.tcSlipMax);
+  const tcCutOn = avail(tel.tcCut, tel.tcCutMax);
+  const absOn = avail(tel.abs, tel.absMax);
+  const mapOn = avail(tel.motorMap, tel.motorMapMax);
+  const bbOn = tel.hasBrakeBias ?? true;
   const tiles = [
-    { label: 'TC', value: String(tel.tc), active: tel.tcActive, color: '#ffb020' },
-    { label: 'TC SLIP', value: String(tel.tcSlip), active: false, color: 'var(--tx-0)' },
-    { label: 'TC CUT', value: String(tel.tcCut), active: false, color: 'var(--tx-0)' },
-    { label: 'ABS', value: String(tel.abs), active: tel.absActive, color: '#ff3b46' },
-    { label: 'BIAS', value: `${tel.brakeBiasPct.toFixed(1)}%`, active: false, color: 'var(--accent)' },
-    { label: 'MAP', value: `M${tel.motorMap}`, active: false, color: 'var(--good)' },
+    { label: 'TC', value: tcOn ? String(tel.tc) : '--', active: tcOn && tel.tcActive, color: tcOn ? '#ffb020' : 'var(--tx-2)', activeBg: 'rgba(255,176,32,0.16)' },
+    { label: 'TC SLIP', value: tcSlipOn ? String(tel.tcSlip) : '--', active: false, color: tcSlipOn ? 'var(--tx-0)' : 'var(--tx-2)', activeBg: 'transparent' },
+    { label: 'TC CUT', value: tcCutOn ? String(tel.tcCut) : '--', active: false, color: tcCutOn ? 'var(--tx-0)' : 'var(--tx-2)', activeBg: 'transparent' },
+    { label: 'ABS', value: absOn ? String(tel.abs) : '--', active: absOn && tel.absActive, color: absOn ? '#ff3b46' : 'var(--tx-2)', activeBg: 'rgba(255,59,70,0.18)' },
+    { label: 'BIAS', value: bbOn ? `${tel.brakeBiasPct.toFixed(1)}%` : '--', active: false, color: bbOn ? 'var(--accent)' : 'var(--tx-2)', activeBg: 'transparent' },
+    { label: 'MAP', value: mapOn ? `M${tel.motorMap}` : '--', active: false, color: mapOn ? 'var(--good)' : 'var(--tx-2)', activeBg: 'transparent' },
   ];
   return (
     <WidgetFrame
       title="Electronics"
       accentWord="CAR"
-      tag={tel.absActive ? 'ABS' : tel.tcActive ? 'TC' : 'LIVE'}
+      tag={absOn && tel.absActive ? 'ABS' : tcOn && tel.tcActive ? 'TC' : 'LIVE'}
     >
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 7 }}>
         {tiles.map((t) => (
           <div
             key={t.label}
             style={{
-              background: t.active ? 'rgba(255,176,32,0.16)' : 'rgba(255,255,255,0.03)',
+              background: t.active ? t.activeBg : 'rgba(255,255,255,0.03)',
               border: `1px solid ${t.active ? t.color : 'rgba(255,255,255,0.06)'}`,
               borderRadius: 7,
               padding: '6px 8px',
@@ -338,7 +384,7 @@ export const WIDGET_CATALOG: WidgetCatalogEntry[] = [
   { id: 'tires', name: 'Tyres, Brakes & Damage', icon: 'tire', cat: 'Car', desc: 'Surface + carcass temps, brake disc heat, compound badge, wear & 8-zone damage.', Comp: TiresWidget, w: 276, popular: true },
   { id: 'weather', name: 'Weather & Flags', icon: 'weather', cat: 'Track', desc: 'Live rain, track wetness, grip level, wind & sector/FCY flag alerts.', Comp: WeatherFlagsWidget, w: 262, popular: false },
   { id: 'lmu_hud', name: 'LMU Track Limits & LiCo', icon: 'flag', cat: 'Strategy', desc: 'Track-limit penalty points counter, lift-and-coast meter & overheat/pit alerts.', Comp: LmuRaceCraftWidget, w: 268, popular: false },
-  { id: 'fuel', name: 'Fuel Calc', icon: 'fuel', cat: 'Strategy', desc: 'Tank level, per-lap burn & laps-to-finish margin.', Comp: FuelWidget, w: 248, popular: false },
+  { id: 'fuel', name: 'Fuel Calc', icon: 'fuel', cat: 'Strategy', desc: 'Tank level, per-lap burn & estimated laps left.', Comp: FuelWidget, w: 248, popular: false },
   { id: 'energy', name: 'Energy & Hybrid', icon: 'bolt', cat: 'Strategy', desc: 'LMU virtual energy, battery SoC & live hybrid deploy/regen.', Comp: EnergyWidget, w: 248, popular: false },
   { id: 'electronics', name: 'Electronics', icon: 'chip', cat: 'Car', desc: 'Live TC, TC Slip/Cut, ABS, brake bias & motor map.', Comp: ElectronicsWidget, w: 248, popular: false },
 ];

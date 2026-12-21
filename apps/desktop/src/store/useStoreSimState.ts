@@ -12,21 +12,26 @@ import type { SessionFrame, TelemetryFrame } from '@pitwall/telemetry';
 import { useTelemetryStore, type TelemetryState } from './telemetry';
 
 const KPA_TO_PSI = 0.1450377;
+// Empirical fit to a simultaneous four-wheel LMU HUD capture. This is a
+// display estimate only. Keep the recorded surface and carcass data intact.
+function estimateLmuTyre(surface: number, carcass?: number): number | null {
+  if (!Number.isFinite(surface) || surface <= 0 ||
+      carcass == null || !Number.isFinite(carcass) || carcass <= 0) return null;
+  return carcass + 0.13 * (surface - carcass);
+}
 /** Steering lock used to normalise radians into the widget's -1..1 range. */
 const STEER_LOCK_RAD = Math.PI / 2;
-/** Fallback per-lap burn when the sim doesn't report one (e.g. iRacing early). */
-const FALLBACK_FUEL_PER_LAP = 2.6;
 
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
 
 /** Map a canonical telemetry frame (+ session) onto the widgets' `SimState`. */
 export function toSimState(f: TelemetryFrame, s: SessionFrame | null): SimState {
-  const fuelPerLap = f.fuelPerLapL > 0 ? f.fuelPerLapL : FALLBACK_FUEL_PER_LAP;
+  const fuelPerLap = f.fuelPerLapL > 0 ? f.fuelPerLapL : 0;
   const end = f.endurance;
   return {
     t: f.timestamp / 1000,
     lap: f.lap.current,
-    lapPhase: clamp(f.lapDistPct, 0, 1),
+    lapPhase: clamp(f.displayLapDistPct ?? f.lapDistPct, 0, 1),
     lapTime: f.lap.currentMs / 1000,
     speed: f.speedMs * 3.6,
     rpm: f.rpm,
@@ -36,7 +41,13 @@ export function toSimState(f: TelemetryFrame, s: SessionFrame | null): SimState 
     brake: f.brake,
     clutch: f.clutch,
     steer: clamp(f.steeringAngle / STEER_LOCK_RAD, -1, 1),
+    steerDeg: Number.isFinite(f.steeringAngle) ? (f.steeringAngle * 180) / Math.PI : 0,
     tires: [...f.tyres.tempC],
+    tireEstimateC: f.source === 'lmu'
+      ? f.tyres.tempC.map((surface, i) => estimateLmuTyre(surface, f.tyres.carcassTempC?.[i]))
+      : undefined,
+    tirePressureKpa: f.source === 'lmu' ? f.tyres.pressureKpa : undefined,
+    tireOptimal: f.tyres.optimalTempC,
     tirePress: f.tyres.pressureKpa.map((kpa) => kpa * KPA_TO_PSI),
     tireWear: f.tyres.wearPct ? [...f.tyres.wearPct] : [100, 100, 100, 100],
     tireCarcass: f.tyres.carcassTempC ? [...f.tyres.carcassTempC] : undefined,
@@ -52,27 +63,42 @@ export function toSimState(f: TelemetryFrame, s: SessionFrame | null): SimState 
     liftAndCoastPct: end?.liftAndCoastPct,
     weather: f.weather,
     fuel: f.fuelLiters,
+    fuelCapacity: s?.fuelCapacityL,
     fuelPerLap,
     lapsLeft: fuelPerLap > 0 ? Math.floor(f.fuelLiters / fuelPerLap) : 0,
     delta: (f.lap.deltaMs ?? 0) / 1000,
+    hasDelta: f.lap.deltaMs != null && Number.isFinite(f.lap.deltaMs),
+    estimatedLapS:
+      f.lap.estimatedLapMs != null && f.lap.estimatedLapMs > 0
+        ? f.lap.estimatedLapMs / 1000
+        : undefined,
+    sessionType: s?.sessionType,
+    trackName: s?.trackName,
     lastLap: (f.lap.lastMs ?? 0) / 1000,
     bestLap: (f.lap.bestMs ?? 0) / 1000,
     trackTemp: Math.round(s?.trackTempC ?? 0),
     airTemp: Math.round(s?.airTempC ?? 0),
     virtualEnergyPct: end?.virtualEnergyPct ?? 0,
+    hasVirtualEnergy: end?.hasVirtualEnergy,
     socPct: end?.socPct ?? 0,
     regenKw: end?.regenKw ?? 0,
     motorState: end?.motorState ?? 'unavailable',
     brakeBiasPct: end?.brakeBiasPct ?? 50,
+    hasBrakeBias: end != null,
     tc: end?.tc ?? 0,
+    tcMax: end?.tcMax,
     tcSlip: end?.tcSlip ?? 0,
+    tcSlipMax: end?.tcSlipMax,
     tcCut: end?.tcCut ?? 0,
+    tcCutMax: end?.tcCutMax,
     abs: end?.abs ?? 0,
+    absMax: end?.absMax,
     motorMap: end?.motorMap ?? 0,
+    motorMapMax: end?.motorMapMax,
     tcActive: end?.tcActive ?? false,
     absActive: end?.absActive ?? false,
     speedLimiterActive: end?.speedLimiterActive ?? false,
-    lapInvalidated: end?.lapInvalidated ?? false,
+    lapInvalidated: end?.lapInvalidated,
     worldPos: f.worldPos,
     radar: f.radar,
     field: f.field,

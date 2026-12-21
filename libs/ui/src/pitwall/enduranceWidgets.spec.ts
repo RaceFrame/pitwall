@@ -3,6 +3,7 @@ import {
   compoundStyle,
   computeTrackLimitsSummary,
   gripLevelLabel,
+  skyLabel,
   wetnessLabel,
 } from './enduranceWidgets';
 
@@ -43,5 +44,13 @@ describe('enduranceWidgets helpers', () => {
     expect(wetnessLabel(0.15).label).toBe('DAMP');
     expect(wetnessLabel(0.45).label).toBe('WET');
     expect(wetnessLabel(0.8).label).toBe('SOAKED');
+  });
+
+  it('maps LMU cloud coverage enum codes to sky labels', () => {
+    expect(skyLabel(0)).toBe('CLEAR');
+    expect(skyLabel(1)).toBe('LIGHT CLOUDS');
+    expect(skyLabel(4)).toBe('OVERCAST');
+    expect(skyLabel(10)).toBe('STORM');
+    expect(skyLabel(42)).toBe('42%');
   });
 });

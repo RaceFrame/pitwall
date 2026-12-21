@@ -12,6 +12,12 @@ import { computeBrakeCue, detectBrakeZones, useOptionalReferenceLap } from './re
 
 const SEGMENTS = 5;
 
+function fmtGearLabel(g: number): string {
+  if (g < 0) return 'R';
+  if (g === 0) return 'N';
+  return `G${g}`;
+}
+
 function stageStyle(stage: ReturnType<typeof computeBrakeCue>['stage']) {
   switch (stage) {
     case 'brake_now':
@@ -28,7 +34,7 @@ function stageStyle(stage: ReturnType<typeof computeBrakeCue>['stage']) {
 }
 
 export function BrakeIndicatorWidget() {
-  const tel = useTelemetry(30);
+  const tel = useTelemetry(60);
   const refLap = useOptionalReferenceLap();
 
   const zones = useMemo(
@@ -71,7 +77,10 @@ export function BrakeIndicatorWidget() {
     );
   }
 
-  const cue = computeBrakeCue(zones, refLap.samples, tel.lapPhase, tel.speed, refLap.trackLengthM);
+  const rawCue = computeBrakeCue(zones, refLap.samples, tel.lapPhase, tel.speed, refLap.trackLengthM);
+  const cue = tel.speedLimiterActive
+    ? { ...rawCue, stage: 'idle' as const, countdownProgress: 0, timeToBrakeS: 99 }
+    : rawCue;
   const meta = stageStyle(cue.stage);
 
   const refSpd = cue.refNow?.spd ?? tel.speed;
@@ -156,7 +165,9 @@ export function BrakeIndicatorWidget() {
                 left: 0,
                 top: 0,
                 bottom: 0,
-                width: `${liveBrakePct}%`,
+                width: '100%',
+                transform: `scaleX(${liveBrakePct / 100})`,
+                transformOrigin: 'left',
                 background: 'linear-gradient(90deg, #b81d28, #ff3b46)',
               }}
             />
@@ -244,9 +255,9 @@ export function BrakeIndicatorWidget() {
               color: tel.gear === refGear ? 'var(--good)' : 'var(--warn)',
             }}
           >
-            G{Math.max(0, tel.gear)}
+            {fmtGearLabel(tel.gear)}
           </b>
-          <span style={{ color: 'var(--tx-2)' }}>/G{Math.max(0, refGear)}</span>
+          <span style={{ color: 'var(--tx-2)' }}>/{fmtGearLabel(refGear)}</span>
         </span>
       </div>
     </WidgetFrame>

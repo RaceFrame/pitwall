@@ -2,7 +2,7 @@
  * Pre-race fuel & LMU Virtual Energy stint strategy calculator + localStorage
  * persistence shared between the Dashboard and the Pre-Race Overlay HUD.
  */
-import type { RecordedSession, RecordedSessionSummary } from '@pitwall/analysis';
+import { isCompleteLap, type RecordedSession, type RecordedSessionSummary } from '@pitwall/analysis';
 import type { SessionFrame } from '@pitwall/telemetry';
 
 export type RaceLengthMode = 'timed' | 'laps';
@@ -144,7 +144,19 @@ export interface SessionBaseline {
  * session (ignoring 0-fuel out-laps and implausible laps).
  */
 export function deriveBaselineFromSession(session: RecordedSession): SessionBaseline | null {
-  const usable = session.laps.filter((l) => l.lapTimeMs >= 15_000 && l.fuelUsedL > 0.05);
+  const usable = session.laps.filter((lap) => {
+    if (lap.lapTimeMs < 15_000 || !Number.isFinite(lap.fuelUsedL) ||
+        lap.fuelUsedL <= 0.05 || !isCompleteLap(lap)) return false;
+
+    // A garage reset or refuel can leave a small positive net fuel drop.
+    // Compare against the running minimum to catch gradual fills too.
+    let minimum = Infinity;
+    for (const { fuel } of lap.samples) {
+      if (!Number.isFinite(fuel) || fuel > minimum + 0.1) return false;
+      minimum = Math.min(minimum, fuel);
+    }
+    return true;
+  });
   if (!usable.length) return null;
 
   const valid = usable.filter((l) => l.valid);

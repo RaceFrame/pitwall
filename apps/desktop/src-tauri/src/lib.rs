@@ -6,6 +6,9 @@
 //! F8 is a global shortcut that toggles the overlay's visibility.
 
 mod overlay;
+mod setups;
+mod setup_mcp;
+pub use setup_mcp::serve as serve_setup_mcp;
 mod telemetry;
 mod updater;
 
@@ -13,8 +16,16 @@ use telemetry::engine;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let logger = tauri_plugin_log::Builder::default();
+    #[cfg(debug_assertions)]
+    let logger = if std::env::var_os("PITWALL_LOG_STDOUT").is_some() {
+        use tauri_plugin_log::{Target, TargetKind};
+        logger.targets([Target::new(TargetKind::Stdout)])
+    } else {
+        logger
+    };
     tauri::Builder::default()
-        .plugin(tauri_plugin_log::Builder::default().build())
+        .plugin(logger.build())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .setup(|app| {
             // Install the telemetry engine into managed state. The frontend
@@ -51,6 +62,10 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            setups::setup_list,
+            setups::setup_read,
+            setups::setup_preview,
+            setups::setup_create,
             engine::start_telemetry,
             engine::subscribe_telemetry,
             engine::stop_telemetry,

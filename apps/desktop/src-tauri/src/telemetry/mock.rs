@@ -165,6 +165,7 @@ impl TelemetrySource for MockSource {
         };
         let endurance = Endurance {
             virtual_energy_pct: (82.0 - t * 0.03).clamp(0.0, 100.0),
+            has_virtual_energy: Some(true),
             soc_pct: (58.0 + (phase * std::f64::consts::TAU).sin() * 14.0).clamp(0.0, 100.0),
             regen_kw: if brake > 0.15 { brake * 200.0 } else { 0.0 },
             motor_state,
@@ -197,7 +198,7 @@ impl TelemetrySource for MockSource {
             avg_wetness: 0.0,
             min_wetness: 0.0,
             max_wetness: 0.0,
-            cloud_coverage: 35,
+            cloud_coverage: 2,
             track_grip_level: 3,
             track_temp_c: 31.0,
             air_temp_c: 22.0,
@@ -225,6 +226,7 @@ impl TelemetrySource for MockSource {
             steering_angle,
             fuel_liters,
             fuel_per_lap_l: 2.6,
+            display_lap_dist_pct: None,
             lap_dist_pct: phase,
             lap: Lap {
                 current: self.laps_completed + 1,
@@ -232,6 +234,7 @@ impl TelemetrySource for MockSource {
                 best_ms: self.best_ms,
                 current_ms,
                 delta_ms,
+                estimated_lap_ms: Some(92_000.0),
             },
             position: 4,
             tyres,
@@ -288,6 +291,8 @@ fn build_mock_multicar(phase: f64, t: f64, player_laps: i32) -> (Vec<NearbyCar>,
         };
         let p = (phase + d_off).rem_euclid(1.0);
         field.push(StandingsCar {
+            time_into_lap_s: None,
+            estimated_lap_s: None,
             id: *id,
             place: (idx + 1) as u32,
             class_place,

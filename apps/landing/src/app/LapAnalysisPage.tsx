@@ -103,8 +103,8 @@ export function LapAnalysisPage() {
           Inside the <b>Analysis &amp; Ghost Replay</b> views.
         </h2>
         <p className="lp-lead">
-          Real Windows desktop captures showing Porsche 911 RSR-19 LMU laps at Interlagos with
-          corner-by-corner breakdowns and the Track Delta Heatmap.
+          Compare Porsche 911 RSR-19 laps at Interlagos with
+          corner-by-corner breakdowns and the Track Delta Heatmap. Additional views use demo data.
         </p>
         <AppScreenshotsShowcase initialIndex={0} />
       </section>

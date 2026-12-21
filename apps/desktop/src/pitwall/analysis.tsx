@@ -4,7 +4,12 @@
    session storage, with explicit opt-in JSON export & cloud
    link sharing (/s/:id).
    ============================================================ */
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { DailyRaces, type Plan } from './DailyRaces';
+import { useTelemetryStore } from '../store/telemetry';
+import { CoachCard } from './CoachCard';
+import { DriverProfile } from './DriverProfile';
+import { comboHistory, comboKey, personalLap } from './driverMetrics';
 import { invoke } from '@tauri-apps/api/core';
 import {
   downloadSessionJson,
@@ -17,7 +22,8 @@ import {
   type RecordedSessionSummary,
 } from '@pitwall/analysis';
 
-const isTauri = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+const isTauri = () =>
+  typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 
 type ShareNotice = {
   tone: 'ok' | 'info' | 'err';
@@ -25,7 +31,19 @@ type ShareNotice = {
   url?: string;
 };
 
-export function Analysis() {
+export function Analysis({
+  initialSessionId,
+  profile = false,
+  race = false,
+  onAnalyze,
+}: {
+  initialSessionId?: string;
+  profile?: boolean;
+  race?: boolean;
+  onAnalyze?: () => void;
+}) {
+  const request = useRef(0);
+  const [plan, setPlan] = useState<Plan | null>(null);
   const demoSession = useMemo(() => generateDemoSession(), []);
   const demoSummary = useMemo<RecordedSessionSummary>(
     () => summarizeSession(demoSession),
@@ -33,7 +51,9 @@ export function Analysis() {
   );
   const shareConfig = useMemo(() => getShareConfigFromEnv(), []);
 
-  const [summaries, setSummaries] = useState<RecordedSessionSummary[]>([demoSummary]);
+  const [summaries, setSummaries] = useState<RecordedSessionSummary[]>([
+    demoSummary,
+  ]);
   const [selectedId, setSelectedId] = useState<string>(demoSummary.id);
   const [session, setSession] = useState<RecordedSession>(demoSession);
   const [isDemo, setIsDemo] = useState<boolean>(true);
@@ -42,81 +62,128 @@ export function Analysis() {
 
   const selectSession = useCallback(
     async (id: string) => {
-      setSelectedId(id);
+      const token = ++request.current;
       setNotice(null);
       if (id === demoSession.id || !isTauri()) {
+        setSelectedId(id);
         setSession(demoSession);
         setIsDemo(true);
         return;
       }
       try {
         const loaded = await invoke<RecordedSession>('load_session', { id });
+        if (token !== request.current) return;
+        setSelectedId(id);
         setSession(loaded);
         setIsDemo(false);
       } catch (err) {
+        if (token === request.current)
+          setNotice({ tone: 'err', text: 'Could not open this recording.' });
         console.error('load_session failed', err);
       }
     },
     [demoSession],
   );
 
-  const refreshSessions = useCallback(async () => {
-    if (!isTauri()) {
-      setSummaries([demoSummary]);
-      return;
-    }
-    try {
-      const list = await invoke<RecordedSessionSummary[]>('list_sessions');
-      if (list.length > 0) {
-        setSummaries(list);
-        if (!list.some((s) => s.id === selectedId)) {
-          await selectSession(list[0].id);
-        }
-      } else {
+  const refreshSessions = useCallback(
+    async (currentId?: string) => {
+      const token = ++request.current;
+      if (!isTauri()) {
         setSummaries([demoSummary]);
-        setSession(demoSession);
-        setIsDemo(true);
-        setSelectedId(demoSummary.id);
+        return;
       }
-    } catch (err) {
-      console.error('list_sessions failed', err);
-    }
-  }, [demoSession, demoSummary, selectedId, selectSession]);
+      try {
+        const list = await invoke<RecordedSessionSummary[]>('list_sessions');
+        if (token !== request.current) return;
+        if (list.length > 0 && currentId !== demoSession.id) {
+          setSummaries(list);
+          await selectSession(
+            list.find((s) => s.id === currentId)?.id ?? list[0].id,
+          );
+        } else {
+          setSummaries([demoSummary]);
+          setSession(demoSession);
+          setIsDemo(true);
+          setSelectedId(demoSummary.id);
+        }
+      } catch (err) {
+        console.error('list_sessions failed', err);
+      }
+    },
+    [demoSession, demoSummary, selectSession],
+  );
 
   useEffect(() => {
-    void refreshSessions();
-  }, [refreshSessions]);
+    void refreshSessions(initialSessionId);
+  }, [refreshSessions, initialSessionId]);
+
+  // A new stint can append laps to the same recording. Refresh even if the ID is unchanged.
+  const drivingLmu = useTelemetryStore(
+    (s) => s.source === 'lmu' && s.status === 'driving',
+  );
+  const wasDriving = useRef(drivingLmu);
+  useEffect(() => {
+    const returned = wasDriving.current && !drivingLmu;
+    wasDriving.current = drivingLmu;
+    if (returned && !race && useTelemetryStore.getState().source === 'lmu') {
+      void refreshSessions();
+    }
+  }, [drivingLmu, race, refreshSessions]);
+
+  const lmuSessions = useMemo(
+    () => summaries.filter((s) => s.source === 'lmu'),
+    [summaries],
+  );
+  useEffect(() => {
+    if (race && session.source !== 'lmu' && lmuSessions.length) {
+      void selectSession(lmuSessions[0].id);
+    }
+  }, [race, session.source, lmuSessions, selectSession]);
 
   const handleDelete = async (id: string) => {
     if (!isTauri() || id === demoSession.id) return;
     try {
       await invoke('delete_session', { id });
-      await refreshSessions();
+      await refreshSessions(selectedId);
     } catch (err) {
       console.error('delete_session failed', err);
     }
   };
 
-  const comboBestMs = useMemo(() => {
-    if (isDemo) return null;
-    const track = session.trackName.trim().toLowerCase();
-    const car = session.carName.trim().toLowerCase();
-    let best: number | null = null;
-    let matchingSessions = 0;
-    for (const s of summaries) {
-      if (
-        s.source === session.source &&
-        s.trackName.trim().toLowerCase() === track &&
-        s.carName.trim().toLowerCase() === car &&
-        s.bestLapMs != null &&
-        s.bestLapMs > 5_000
-      ) {
-        matchingSessions++;
-        best = best == null ? s.bestLapMs : Math.min(best, s.bestLapMs);
-      }
-    }
-    return matchingSessions >= 2 ? best : null;
-  }, [isDemo, session.source, session.trackName, session.carName, summaries]);
+  const { history, times, pb } = useMemo(
+    () => comboHistory(session, summaries),
+    [session, summaries],
+  );
+  const comboBestMs = pb?.referenceLapMs ?? null;
+  const activePlan = race && plan?.sessionId === session.id ? plan : null;
+  const [ghost, setGhost] = useState<{
+    row: RecordedSessionSummary;
+    lap?: RecordedSession['laps'][number];
+  }>();
+  useEffect(() => {
+    if (!pb || pb.id === session.id || isDemo || profile || race) return;
+    let cancelled = false;
+    void invoke<RecordedSession>('load_session', { id: pb.id })
+      .then((record) => {
+        if (cancelled) return;
+        const lap =
+          comboKey(record) === comboKey(session)
+            ? personalLap(record)
+            : undefined;
+        setGhost({
+          row: pb,
+          lap: lap?.lapTimeMs === pb.referenceLapMs ? lap : undefined,
+        });
+      })
+      .catch(() => {
+        if (!cancelled) setGhost({ row: pb });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [pb, session, isDemo, profile, race]);
+  const external = pb && pb.id !== session.id && !isDemo;
+  const reference = external && ghost?.row === pb ? ghost.lap : undefined;
 
   const handleExport = () => {
     downloadSessionJson(session);
@@ -138,7 +205,10 @@ export function Analysis() {
     setSharing(true);
     setNotice(null);
     try {
-      const receipt = await uploadSharedSession(session, { ...shareConfig, indexLaps: true });
+      const receipt = await uploadSharedSession(session, {
+        ...shareConfig,
+        indexLaps: true,
+      });
       let copied = false;
       if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
         try {
@@ -150,13 +220,18 @@ export function Analysis() {
       }
       setNotice({
         tone: 'ok',
-        text: copied ? 'Shareable link copied to clipboard:' : 'Shareable link created:',
+        text: copied
+          ? 'Shareable link copied to clipboard:'
+          : 'Shareable link created:',
         url: receipt.shareUrl,
       });
     } catch (err) {
       setNotice({
         tone: 'err',
-        text: err instanceof Error ? err.message : 'Failed to upload shared session.',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'Failed to upload shared session.',
       });
     } finally {
       setSharing(false);
@@ -175,7 +250,11 @@ export function Analysis() {
       </button>
       <button
         className="btn primary"
-        style={{ padding: '6px 12px', fontSize: 12, opacity: sharing ? 0.65 : 1 }}
+        style={{
+          padding: '6px 12px',
+          fontSize: 12,
+          opacity: sharing ? 0.65 : 1,
+        }}
         disabled={sharing}
         onClick={() => void handleShare()}
         title="Opt-in upload to generate a shareable app.pitwalloverlay.com/s/:id link"
@@ -216,7 +295,11 @@ export function Analysis() {
           target="_blank"
           rel="noreferrer"
           className="mono"
-          style={{ color: 'var(--accent)', textDecoration: 'underline', fontSize: 12 }}
+          style={{
+            color: 'var(--accent)',
+            textDecoration: 'underline',
+            fontSize: 12,
+          }}
         >
           {notice.url}
         </a>
@@ -233,21 +316,97 @@ export function Analysis() {
 
   return (
     <div className="scroll page-anim">
-      <SessionAnalysisView
-        session={session}
-        summaries={summaries}
-        selectedId={selectedId}
-        isDemo={isDemo}
-        sessionsSubtitle={
-          isDemo ? 'Sample LMU stint · drive to record' : `${summaries.length} saved locally`
-        }
-        onSelectSession={(id) => void selectSession(id)}
-        onDeleteSession={(id) => void handleDelete(id)}
-        onRefreshSessions={() => void refreshSessions()}
-        headerActions={headerActions}
-        banner={banner}
-        comboBestMs={comboBestMs}
-      />
+      {race && (
+        <DailyRaces
+          rows={isDemo ? [] : lmuSessions}
+          plan={activePlan}
+          onPlan={(next) => {
+            setPlan(next);
+            if (next && next.sessionId !== session.id)
+              void selectSession(next.sessionId);
+          }}
+        />
+      )}
+      {race && (session.source !== 'lmu' || !lmuSessions.length) ? (
+        <section className="card">
+          {banner}
+          <h3>Le Mans Ultimate</h3>
+          <p>
+            {lmuSessions.length
+              ? 'Opening LMU recording…'
+              : 'Complete a lap in LMU to plan your first race.'}
+          </p>
+          {lmuSessions.length > 0 && notice && (
+            <button
+              className="btn ghost"
+              onClick={() => void selectSession(lmuSessions[0].id)}
+            >
+              Retry
+            </button>
+          )}
+        </section>
+      ) : profile || race ? (
+        <>
+          {banner}
+          <DriverProfile
+            race={race}
+            plannedRace={activePlan?.race}
+            session={session}
+            history={history}
+            times={times}
+            summaries={race ? lmuSessions : summaries}
+            pbMs={comboBestMs}
+            demo={isDemo}
+            onSelect={(id) => {
+              setPlan(null);
+              void selectSession(id);
+            }}
+            onAnalyze={onAnalyze}
+          />
+        </>
+      ) : (
+        <>
+          {external && !reference && (
+            <p role="status">
+              {ghost?.row === pb
+                ? 'PB trace unavailable. Showing session laps.'
+                : 'Loading personal best…'}
+            </p>
+          )}
+          <SessionAnalysisView
+            key={session.id}
+            renderCoach={
+              session.source === 'lmu'
+                ? (replay) => (
+                    <CoachCard
+                      session={session}
+                      history={history}
+                      demo={isDemo}
+                      replay={replay}
+                    />
+                  )
+                : undefined
+            }
+            historicalLap={reference}
+            historicalDate={external ? pb.startedAtMs : undefined}
+            session={session}
+            summaries={summaries}
+            selectedId={selectedId}
+            isDemo={isDemo}
+            sessionsSubtitle={
+              isDemo
+                ? 'Sample LMU stint · drive to record'
+                : `${summaries.length} saved locally`
+            }
+            onSelectSession={(id) => void selectSession(id)}
+            onDeleteSession={(id) => void handleDelete(id)}
+            onRefreshSessions={() => void refreshSessions(selectedId)}
+            headerActions={headerActions}
+            banner={banner}
+            comboBestMs={comboBestMs}
+          />
+        </>
+      )}
     </div>
   );
 }
