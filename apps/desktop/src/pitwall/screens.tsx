@@ -19,6 +19,7 @@ import {
   useTelemetry,
 } from '@pitwall/ui';
 import type { SimSource } from '@pitwall/telemetry';
+import { VoiceSettings } from './VoiceSettings';
 import { DriverHome } from './DriverHome';
 import { formatRelativeTime, type RecordedSession, type RecordedSessionSummary } from '@pitwall/analysis';
 import { useTelemetryStore } from '../store/telemetry';
@@ -635,6 +636,7 @@ export function Settings({
         </div>
       </div>
 
+      <VoiceSettings />
       <div className="card" style={{ padding: 0, marginBottom: 22 }}>
         <SectionHead title={t('settings.connectionTitle')} sub={t('settings.connectionSub')} />
         <div style={{ padding: '0 16px 18px' }}>

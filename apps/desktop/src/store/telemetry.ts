@@ -60,7 +60,7 @@ export interface TelemetryState {
 
 const initialSource = loadSource();
 
-export const useTelemetryStore = create<TelemetryState>((set) => ({
+export const useTelemetryStore = create<TelemetryState>((set, get) => ({
   source: initialSource,
   status: 'offline',
   statusSource: null,
@@ -69,6 +69,7 @@ export const useTelemetryStore = create<TelemetryState>((set) => ({
   connected: false,
   lastFrameAt: 0,
   setSource: (source) => {
+    if (source === get().source) return;
     if (typeof localStorage !== 'undefined') localStorage.setItem(SOURCE_KEY, source);
     set({
       source,

@@ -10,6 +10,7 @@ import type { StandingsCar } from '@pitwall/telemetry';
 import { useT } from './i18n';
 import { WidgetFrame } from './WidgetFrame';
 import { fmtTime, useTelemetry, useTelemetryFeed, type SimState } from './telemetry';
+import { RadarMotion } from './radarMotion';
 import { MapMotion } from './mapMotion';
 import { useOptionalReferenceLap } from './referenceLap';
 import {
@@ -32,6 +33,18 @@ export function RadarWidget() {
   const alerts = evaluateBlindSpots(radar);
 
   const pxPerM = (RADAR_HALF - 10) / RADAR_MAX_M;
+  const group = useRef<SVGGElement>(null);
+  const [motion] = useState(() => new RadarMotion());
+  useLayoutEffect(() => {
+    const poses = motion.update(tel.radar ?? [], tel.t);
+    group.current?.querySelectorAll<SVGGElement>('[data-rival]').forEach(node => {
+      const car = poses.get(Number(node.dataset.rival))?.drawn;
+      if (!car) return;
+      const x = RADAR_HALF + car.dx * pxPerM;
+      const y = RADAR_HALF - car.dz * pxPerM;
+      node.setAttribute('transform', `translate(${x},${y}) rotate(${car.relYaw * 180 / Math.PI})`);
+    });
+  }, [motion, tel.radar, tel.t, pxPerM]);
   const carW = Math.max(8, 2.0 * pxPerM);
   const carH = Math.max(18, 4.7 * pxPerM);
 
@@ -121,40 +134,38 @@ export function RadarWidget() {
           )}
 
           {/* Nearby rival cars */}
-          {radar.map((c) => {
-            if (Math.abs(c.dx) > RADAR_MAX_M || Math.abs(c.dz) > RADAR_MAX_M) return null;
-            const sx = RADAR_HALF + c.dx * pxPerM;
-            const sy = RADAR_HALF - c.dz * pxPerM;
-            const dist = Math.hypot(c.dx, c.dz);
-            const fill =
-              dist < 5.0
-                ? '#ff3b46'
-                : dist < 9.5
-                  ? '#ffb020'
-                  : CLASS_META[c.carClass].color;
-            const rotDeg = (c.relYaw * 180) / Math.PI;
-            return (
-              <g
-                key={c.id}
-                transform={`translate(${sx.toFixed(1)}, ${sy.toFixed(1)}) rotate(${rotDeg.toFixed(1)})`}
-              >
-                <rect
-                  x={-carW / 2}
-                  y={-carH / 2}
-                  width={carW}
-                  height={carH}
-                  rx={2.5}
-                  fill={fill}
-                  fillOpacity={0.85}
-                  stroke="#ffffff"
-                  strokeOpacity={0.7}
-                  strokeWidth={1}
-                  style={{ filter: `drop-shadow(0 0 6px ${fill})` }}
-                />
-              </g>
-            );
-          })}
-
+          <g ref={group}>
+            {radar.map((c) => {
+              if (Math.abs(c.dx) > RADAR_MAX_M || Math.abs(c.dz) > RADAR_MAX_M) return null;
+              const dist = Math.hypot(c.dx, c.dz);
+              const fill =
+                dist < 5.0
+                  ? '#ff3b46'
+                  : dist < 9.5
+                    ? '#ffb020'
+                    : CLASS_META[c.carClass].color;
+              return (
+                <g
+                  key={c.id}
+                  data-rival={c.id}
+                >
+                  <rect
+                    x={-carW / 2}
+                    y={-carH / 2}
+                    width={carW}
+                    height={carH}
+                    rx={2.5}
+                    fill={fill}
+                    fillOpacity={0.85}
+                    stroke="#ffffff"
+                    strokeOpacity={0.7}
+                    strokeWidth={1}
+                    style={{ filter: `drop-shadow(0 0 6px ${fill})` }}
+                  />
+                </g>
+              );
+            })}
+          </g>
           {/* Player car centered */}
           <rect
             x={RADAR_HALF - carW / 2}

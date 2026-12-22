@@ -30,6 +30,7 @@ export interface ReferenceSample {
 }
 
 export interface ReferenceLap {
+  pinned?: boolean;
   id: string;
   label: string;
   trackName: string;

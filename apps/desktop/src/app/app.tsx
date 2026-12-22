@@ -13,6 +13,7 @@ import { useMemo } from 'react';
 import { ReferenceLapProvider, TelemetryProvider } from '@pitwall/ui';
 import { App as Pitwall } from '../pitwall/App';
 import { OverlayWindow } from '../pitwall/OverlayWindow';
+import { LiveVoice } from '../pitwall/VoiceSettings';
 import { useReferenceLapLoader } from '../pitwall/useReferenceLapLoader';
 import { useTelemetryStore } from '../store/telemetry';
 import { useTelemetryBridge } from '../store/useTelemetryBridge';
@@ -35,7 +36,7 @@ export function App() {
   return (
     <TelemetryProvider value={storeTelemetryFeed}>
       <ReferenceLapProvider value={referenceLap}>
-        {isOverlay ? <OverlayWindow /> : <Pitwall />}
+        {isOverlay ? <OverlayWindow /> : <><LiveVoice reference={referenceLap} /><Pitwall /></>}
       </ReferenceLapProvider>
     </TelemetryProvider>
   );

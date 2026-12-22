@@ -7,6 +7,7 @@ import type { TranslationKey } from '@pitwall/core';
 import { type IconName } from './icons';
 import { useT } from './i18n';
 import { WidgetFrame } from './WidgetFrame';
+import { sampleReferenceAt, useOptionalReferenceLap } from './referenceLap';
 import { fmtTime, useTelemetry } from './telemetry';
 import { InputsWidget } from './ProInputsWidget';
 import { BrakeIndicatorWidget } from './BrakeIndicatorWidget';
@@ -40,12 +41,18 @@ export {
 export function DeltaWidget() {
   const { t } = useT();
   const tel = useTelemetry(60);
-  const hasDelta = tel.hasDelta ?? tel.bestLap > 0;
-  const d = hasDelta ? tel.delta : 0;
+  const ref = useOptionalReferenceLap();
+  const pinned = ref?.pinned ? ref : null;
+  const target = pinned && tel.lapPhase >= pinned.samples[0]?.d &&
+    tel.lapPhase <= pinned.samples[pinned.samples.length - 1]?.d && tel.lapPhase < 1
+    ? sampleReferenceAt(pinned.samples, tel.lapPhase) : null;
+  const hasDelta = pinned ? !!target && tel.lapTime > 0 : tel.hasDelta ?? tel.bestLap > 0;
+  const d = hasDelta ? target ? tel.lapTime - target.t : tel.delta : 0;
+  const best = pinned ? pinned.lapTimeMs / 1000 : tel.bestLap;
   const ahead = d <= 0;
   const mag = hasDelta ? Math.min(1, Math.abs(d) / 1.0) : 0;
   const barColor = !hasDelta ? 'var(--tx-2)' : ahead ? 'var(--good)' : 'var(--bad)';
-  const estLap = hasDelta && tel.bestLap > 0 ? Math.max(0, tel.bestLap + d) : null;
+  const estLap = hasDelta && best > 0 ? Math.max(0, best + d) : null;
 
   return (
     <WidgetFrame
@@ -167,7 +174,7 @@ export function DeltaWidget() {
         }}
       >
         <span>
-          {t('widget.delta.best')} <b style={{ color: 'var(--accent)' }}>{fmtTime(tel.bestLap > 0 ? tel.bestLap : null)}</b>
+          {pinned?.label ?? t('widget.delta.best')} <b style={{ color: 'var(--accent)' }}>{fmtTime(best > 0 ? best : null)}</b>
         </span>
         <span>
           {t('widget.delta.last')} <b style={{ color: 'var(--tx-0)' }}>{fmtTime(tel.lastLap > 0 ? tel.lastLap : null)}</b>

@@ -8,6 +8,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useT } from '@pitwall/ui';
 import { DailyRaces, type Plan } from './DailyRaces';
 import { useTelemetryStore } from '../store/telemetry';
+import { ReferencePicker } from './ReferencePicker';
+import { clearDeletedReference } from './referenceChoice';
 import { CoachCard } from './CoachCard';
 import { DriverProfile } from './DriverProfile';
 import { comboHistory, comboKey, personalLap } from './driverMetrics';
@@ -97,7 +99,7 @@ export function Analysis({
       try {
         const list = await invoke<RecordedSessionSummary[]>('list_sessions');
         if (token !== request.current) return;
-        if (list.length > 0 && currentId !== demoSession.id) {
+        if (list.length > 0) {
           setSummaries(list);
           await selectSession(
             list.find((s) => s.id === currentId)?.id ?? list[0].id,
@@ -146,6 +148,8 @@ export function Analysis({
     if (!isTauri() || id === demoSession.id) return;
     try {
       await invoke('delete_session', { id });
+      const row = summaries.find(s => s.id === id);
+      if (row) clearDeletedReference(row);
       await refreshSessions(selectedId);
     } catch (err) {
       console.error('delete_session failed', err);
@@ -368,6 +372,7 @@ export function Analysis({
         </>
       ) : (
         <>
+          {!isDemo && <ReferencePicker session={session} />}
           {external && !reference && (
             <p role="status">
               {ghost?.row === pb

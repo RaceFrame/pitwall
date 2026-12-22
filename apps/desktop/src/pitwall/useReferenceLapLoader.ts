@@ -1,29 +1,25 @@
-/**
- * Automatically loads the fastest **complete** locally recorded lap matching
- * the active track (and preferably car) as a live {@link ReferenceLap} for
- * Ghost Look-Ahead, Brake Coach, and Live Track Map.
- *
- * Semantics:
- * - Outside Tauri or on the synthetic `mock` source: returns `undefined` so
- *   `ReferenceLapProvider` uses the built-in synthetic demo reference for UI previews.
- * - On a real sim (`lmu` / `iracing` / `acc`): NEVER loads a lap from a different
- *   track or falls back to a fake demo circuit! Returns `null` until a complete
- *   lap exists on this track, and refreshes automatically whenever `lap.current`
- *   advances so your own Lap 1 immediately becomes your live PB reference.
- */
+/** Load a pinned clean lap or the fastest clean lap for this sim, car and track. */
 import { useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import type { ReferenceLap, ReferenceSample } from '@pitwall/ui';
 import {
-  findBestLapIndex,
-  isCompleteLap,
+  detectCornerSegments,
   sanitizeLapSamples,
+  type CornerSegment,
   type RecordedSession,
   type RecordedSessionSummary,
 } from '@pitwall/analysis';
 import { useTelemetryStore } from '../store/telemetry';
+import { comboKey, personalLap } from './driverMetrics';
+import {
+  referenceKey,
+  referenceCandidates,
+  choiceId,
+  eligible,
+  usePreference,
+} from './referenceChoice';
 
-const isTauri = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+export type LiveReference = ReferenceLap & { corners: CornerSegment[] };
 
 function estimateTrackLengthM(samples: readonly ReferenceSample[]): number {
   let distM = 0;
@@ -36,78 +32,54 @@ function estimateTrackLengthM(samples: readonly ReferenceSample[]): number {
   return distM > 1000 ? Math.round(distM) : 5200;
 }
 
-export function useReferenceLapLoader(): ReferenceLap | null | undefined {
-  const source = useTelemetryStore((s) => s.session?.source ?? s.source);
-  const trackName = useTelemetryStore((s) => s.session?.trackName ?? '');
-  const carName = useTelemetryStore((s) => s.session?.carName ?? '');
+export function useReferenceLapLoader(): LiveReference | null | undefined {
+  const session = useTelemetryStore((s) => s.session);
+  const combo = session ? comboKey(session) : '';
+  const [pin] = usePreference(referenceKey(combo));
   const currentLap = useTelemetryStore((s) => s.frame.lap.current);
-  const [refLap, setRefLap] = useState<ReferenceLap | null | undefined>(() =>
-    isTauri() ? null : undefined,
-  );
+  const demo = !('__TAURI_INTERNALS__' in window) || session?.source === 'mock';
+  const [loaded, setLoaded] = useState<{
+    combo: string;
+    pin: string;
+    lap: LiveReference;
+  } | null>(null);
 
   useEffect(() => {
-    if (!isTauri() || source === 'mock') {
-      setRefLap(undefined);
+    if (demo || !combo) {
+      setLoaded(null);
       return;
     }
-
-    const norm = (s: string) => s.trim().toLowerCase();
-    const tNorm = norm(trackName);
-    const cNorm = norm(carName);
-    if (!tNorm) {
-      setRefLap(null);
-      return;
-    }
-
     let cancelled = false;
-
     const load = async () => {
       try {
-        const summaries = await invoke<RecordedSessionSummary[]>('list_sessions');
-        if (cancelled) return;
-
-        // STRICT: only consider sessions recorded on THIS exact track.
-        const sameTrack = summaries.filter((s) => norm(s.trackName) === tNorm);
-        if (!sameTrack.length) {
-          setRefLap(null);
-          return;
-        }
-
-        const sameCar = cNorm
-          ? sameTrack.filter((s) => norm(s.carName) === cNorm)
-          : [];
-        const candidates = [...(sameCar.length ? sameCar : sameTrack)].sort(
-          (a, b) => b.startedAtMs - a.startedAtMs,
-        );
-
-        let bestMatch: { session: RecordedSession; lapIdx: number; lapTimeMs: number } | null = null;
-
-        // Inspect recent sessions for this track and pick the fastest COMPLETE lap.
-        for (const summary of candidates.slice(0, 6)) {
-          const session = await invoke<RecordedSession>('load_session', { id: summary.id });
+        let record: RecordedSession;
+        let lap;
+        if (pin) {
+          const [id, index] = JSON.parse(pin);
+          record = await invoke<RecordedSession>('load_session', { id });
+          lap = record.laps[index];
+          if (!lap || choiceId(record, index) !== pin || !eligible(lap))
+            lap = undefined;
+        } else {
+          const rows = await invoke<RecordedSessionSummary[]>('list_sessions');
           if (cancelled) return;
-          const idx = findBestLapIndex(session.laps);
-          if (idx < 0) continue;
-          const lap = session.laps[idx];
-          if (!isCompleteLap(lap)) continue;
-          if (!bestMatch || lap.lapTimeMs < bestMatch.lapTimeMs) {
-            bestMatch = { session, lapIdx: idx, lapTimeMs: lap.lapTimeMs };
+          const best = referenceCandidates(rows, combo)[0];
+          if (!best) {
+            setLoaded(null);
+            return;
           }
+          record = await invoke<RecordedSession>('load_session', {
+            id: best.id,
+          });
+          lap = personalLap(record);
         }
-
-        if (!bestMatch) {
-          setRefLap(null);
+        if (cancelled) return;
+        if (!lap || comboKey(record) !== combo) {
+          setLoaded(null);
           return;
         }
-
-        const lap = bestMatch.session.laps[bestMatch.lapIdx];
         const clean = sanitizeLapSamples(lap.samples);
-        if (clean.length < 15) {
-          setRefLap(null);
-          return;
-        }
-
-        const samples: ReferenceSample[] = clean.map((s) => ({
+        const samples = clean.map((s) => ({
           d: s.d,
           t: s.t,
           spd: s.spd,
@@ -115,31 +87,37 @@ export function useReferenceLapLoader(): ReferenceLap | null | undefined {
           thr: s.thr,
           brk: s.brk,
           steer: Math.max(-1, Math.min(1, s.steer / 180)),
-          ...(s.x != null ? { x: s.x } : {}),
-          ...(s.z != null ? { z: s.z } : {}),
+          x: s.x,
+          z: s.z,
         }));
-
-        setRefLap({
-          id: `${bestMatch.session.id}_L${lap.lapNumber}`,
-          label: `PB L${lap.lapNumber}`,
-          trackName: bestMatch.session.trackName,
-          carName: bestMatch.session.carName,
-          lapTimeMs: lap.lapTimeMs,
-          trackLengthM: estimateTrackLengthM(samples),
-          samples,
+        setLoaded({
+          combo,
+          pin,
+          lap: {
+            id: record.id + '_L' + lap.lapNumber,
+            label: (pin ? 'REF' : 'PB') + ' L' + lap.lapNumber,
+            pinned: !!pin,
+            trackName: record.trackName,
+            carName: record.carName,
+            lapTimeMs: lap.lapTimeMs,
+            trackLengthM: estimateTrackLengthM(samples),
+            corners: detectCornerSegments(clean),
+            samples,
+          },
         });
       } catch {
-        setRefLap(null);
+        if (!cancelled) setLoaded(null);
       }
     };
-
-    // Slight delay when lap increments so the async recorder finishes writing to disk.
-    const timer = window.setTimeout(() => void load(), currentLap > 1 ? 350 : 0);
+    const timer = window.setTimeout(
+      () => void load(),
+      !pin && currentLap > 1 ? 350 : 0,
+    );
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [source, trackName, carName, currentLap]);
-
-  return refLap;
+  }, [demo, combo, pin, currentLap]);
+  if (demo) return undefined;
+  return loaded?.combo === combo && loaded.pin === pin ? loaded.lap : null;
 }

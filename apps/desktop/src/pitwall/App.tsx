@@ -214,7 +214,7 @@ export function App() {
   const [pt, ps] = titles[screen];
 
   return (
-    <div className={`app density-${DENSITY}`}>
+    <div className={`app density-${DENSITY} ${screen === "editor" ? "editing" : ""}`}>
       {/* ===== titlebar ===== */}
       <div className="titlebar">
         <div className="tb-brand">
@@ -402,11 +402,12 @@ export function App() {
           {screen === 'editor' && (
             <LayoutEditor
               layout={layout}
-              setLayout={setLayout}
               active={active}
-              onToggle={toggle}
-              onApplyPreset={applyPreset}
-              onGoLive={goLive}
+              monitorId={monitorId}
+              onChange={(next, ids) => {setLayout(next); setActive(ids);}}
+              armed={armed}
+              onClose={() => setScreen('dashboard')}
+              onGoLive={armed ? exitOverlay : goLive}
             />
           )}
           {screen === 'profiles' && (
@@ -436,7 +437,7 @@ export function App() {
       {live && <LiveOverlay layout={layout} active={active} onExit={() => setLive(false)} />}
 
       {/* Real overlay is live in its own transparent window (Tauri). */}
-      {armed && (
+      {armed && screen !== 'editor' && (
         <div
           style={{
             position: 'absolute',
