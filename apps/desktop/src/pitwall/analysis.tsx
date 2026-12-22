@@ -5,6 +5,7 @@
    link sharing (/s/:id).
    ============================================================ */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useT } from '@pitwall/ui';
 import { DailyRaces, type Plan } from './DailyRaces';
 import { useTelemetryStore } from '../store/telemetry';
 import { CoachCard } from './CoachCard';
@@ -42,6 +43,7 @@ export function Analysis({
   race?: boolean;
   onAnalyze?: () => void;
 }) {
+  const { t } = useT();
   const request = useRef(0);
   const [plan, setPlan] = useState<Plan | null>(null);
   const demoSession = useMemo(() => generateDemoSession(), []);
@@ -78,11 +80,11 @@ export function Analysis({
         setIsDemo(false);
       } catch (err) {
         if (token === request.current)
-          setNotice({ tone: 'err', text: 'Could not open this recording.' });
+          setNotice({ tone: 'err', text: t('analysis.loadError') });
         console.error('load_session failed', err);
       }
     },
-    [demoSession],
+    [demoSession, t],
   );
 
   const refreshSessions = useCallback(
@@ -189,7 +191,7 @@ export function Analysis({
     downloadSessionJson(session);
     setNotice({
       tone: 'ok',
-      text: 'Session exported as JSON — drop it on app.pitwalloverlay.com/analyze anytime.',
+      text: t('analysis.exportNotice'),
     });
   };
 
@@ -197,7 +199,7 @@ export function Analysis({
     if (!shareConfig) {
       setNotice({
         tone: 'info',
-        text: 'Link sharing is not configured in this build. Use Export JSON to open your session on app.pitwalloverlay.com/analyze.',
+        text: t('analysis.shareNotConfigured'),
       });
       return;
     }
@@ -221,8 +223,8 @@ export function Analysis({
       setNotice({
         tone: 'ok',
         text: copied
-          ? 'Shareable link copied to clipboard:'
-          : 'Shareable link created:',
+          ? t('analysis.shareCopied')
+          : t('analysis.shareCreated'),
         url: receipt.shareUrl,
       });
     } catch (err) {
@@ -231,7 +233,7 @@ export function Analysis({
         text:
           err instanceof Error
             ? err.message
-            : 'Failed to upload shared session.',
+            : t('analysis.shareFailed'),
       });
     } finally {
       setSharing(false);
@@ -244,9 +246,9 @@ export function Analysis({
         className="btn ghost"
         style={{ padding: '6px 11px', fontSize: 12 }}
         onClick={handleExport}
-        title="Download this session as a standalone JSON file"
+        title={t('analysis.exportJsonTitle')}
       >
-        Export JSON
+        {t('analysis.exportJson')}
       </button>
       <button
         className="btn primary"
@@ -257,9 +259,9 @@ export function Analysis({
         }}
         disabled={sharing}
         onClick={() => void handleShare()}
-        title="Opt-in upload to generate a shareable app.pitwalloverlay.com/s/:id link"
+        title={t('analysis.shareLinkTitle')}
       >
-        {sharing ? 'Uploading…' : 'Share Link'}
+        {sharing ? t('analysis.uploading') : t('analysis.shareLink')}
       </button>
     </>
   );
@@ -309,7 +311,7 @@ export function Analysis({
         style={{ marginLeft: 'auto', padding: '2px 8px', fontSize: 11.5 }}
         onClick={() => setNotice(null)}
       >
-        Dismiss
+        {t('common.dismiss')}
       </button>
     </div>
   ) : undefined;
@@ -333,15 +335,15 @@ export function Analysis({
           <h3>Le Mans Ultimate</h3>
           <p>
             {lmuSessions.length
-              ? 'Opening LMU recording…'
-              : 'Complete a lap in LMU to plan your first race.'}
+              ? t('analysis.openingLmu')
+              : t('analysis.completeLmuLap')}
           </p>
           {lmuSessions.length > 0 && notice && (
             <button
               className="btn ghost"
               onClick={() => void selectSession(lmuSessions[0].id)}
             >
-              Retry
+              {t('common.retry')}
             </button>
           )}
         </section>
@@ -369,8 +371,8 @@ export function Analysis({
           {external && !reference && (
             <p role="status">
               {ghost?.row === pb
-                ? 'PB trace unavailable. Showing session laps.'
-                : 'Loading personal best…'}
+                ? t('analysis.pbTraceUnavailable')
+                : t('analysis.loadingPb')}
             </p>
           )}
           <SessionAnalysisView
@@ -395,8 +397,8 @@ export function Analysis({
             isDemo={isDemo}
             sessionsSubtitle={
               isDemo
-                ? 'Sample LMU stint · drive to record'
-                : `${summaries.length} saved locally`
+                ? t('analysis.sampleSubtitle')
+                : t('analysis.savedLocally', { count: summaries.length })
             }
             onSelectSession={(id) => void selectSession(id)}
             onDeleteSession={(id) => void handleDelete(id)}

@@ -7,6 +7,7 @@
    ============================================================ */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { StandingsCar } from '@pitwall/telemetry';
+import { useT } from './i18n';
 import { WidgetFrame } from './WidgetFrame';
 import { fmtTime, useTelemetry, useTelemetryFeed, type SimState } from './telemetry';
 import { MapMotion } from './mapMotion';
@@ -25,6 +26,7 @@ const RADAR_HALF = RADAR_SIZE / 2;
 const RADAR_MAX_M = 20; // ±20m full viewport radius
 
 export function RadarWidget() {
+  const { t } = useT();
   const tel = useTelemetry(60);
   const radar = tel.radar ?? [];
   const alerts = evaluateBlindSpots(radar);
@@ -38,14 +40,14 @@ export function RadarWidget() {
 
   return (
     <WidgetFrame
-      title="Radar"
-      accentWord="360°"
+      title={t('widget.radar.title')}
+      accentWord={t('widget.radar.accent')}
       tag={
-        tel.radar == null ? 'NO DATA' : alerts.left === 'danger' || alerts.right === 'danger'
-          ? 'HOLD LINE'
+        tel.radar == null ? t('widget.radar.noData') : alerts.left === 'danger' || alerts.right === 'danger'
+          ? t('widget.radar.holdLine')
           : alerts.closestMetres != null && alerts.closestMetres < 15
             ? `${alerts.closestMetres.toFixed(1)}m`
-            : 'CLEAR'
+            : t('widget.radar.clear')
       }
       style={
         alerts.left === 'danger' || alerts.right === 'danger'
@@ -62,7 +64,7 @@ export function RadarWidget() {
           style={{ display: 'block', maxWidth: RADAR_SIZE, aspectRatio: '1 / 1' }}
         >
           {tel.radar == null && (
-            <text x={RADAR_HALF} y={38} textAnchor="middle" fill="#ffb020" fontSize={11}>NO DATA</text>
+            <text x={RADAR_HALF} y={38} textAnchor="middle" fill="#ffb020" fontSize={11}>{t('widget.radar.noData')}</text>
           )}
           {/* Range rings: 6m, 12m, 18m */}
           {[6, 12, 18].map((rM) => (
@@ -173,6 +175,7 @@ export function RadarWidget() {
 
 /* =================== 2. LIVE MULTICLASS RELATIVE =================== */
 export function RelativeWidget() {
+  const { t } = useT();
   const tel = useTelemetry(12);
   const field = tel.field ?? [];
   const fieldBestS = useMemo(() => {
@@ -200,10 +203,10 @@ export function RelativeWidget() {
   const playerIndex = rows.findIndex(row => row.car.isPlayer);
 
   return (
-    <WidgetFrame title="Relative" accentWord="MULTI" tag={`${field.length} CARS`}>
+    <WidgetFrame title={t('widget.relative.title')} accentWord={t('widget.relative.accent')} tag={t('widget.relative.carsTag', { count: field.length })}>
       {rows.length === 0 ? (
         <div style={{ fontSize: 11.5, color: 'var(--tx-2)', padding: '6px 2px' }}>
-          Waiting for live multi-car session data…
+          {t('widget.relative.waiting')}
         </div>
       ) : (
         <div style={{ display: 'grid', gridTemplateRows: 'repeat(7, 26px)', gap: 3 }}>
@@ -306,6 +309,7 @@ export function RelativeWidget() {
 
 /* =================== 3. LIVE MULTICLASS STANDINGS =================== */
 export function StandingsWidget() {
+  const { locale, t } = useT();
   const tel = useTelemetry(6);
   const field = tel.field ?? [];
 
@@ -321,10 +325,10 @@ export function StandingsWidget() {
   }, [field]);
 
   return (
-    <WidgetFrame title="Standings" accentWord="LIVE" tag={`${field.length} POS`}>
+    <WidgetFrame title={t('widget.standings.title')} accentWord={t('widget.standings.accent')} tag={t('widget.standings.posTag', { count: field.length })}>
       {visibleRows.length === 0 ? (
         <div style={{ fontSize: 11.5, color: 'var(--tx-2)', padding: '6px 2px' }}>
-          Waiting for race standings…
+          {t('widget.standings.waiting')}
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 2.5 }}>
@@ -395,7 +399,7 @@ export function StandingsWidget() {
                         : 'var(--tx-1)',
                   }}
                 >
-                  {formatStandingsGap(car, tel.sessionType === 'practice' || tel.sessionType === 'qualifying')}
+                  {formatStandingsGap(car, tel.sessionType === 'practice' || tel.sessionType === 'qualifying', locale)}
                 </span>
               </div>
             );
@@ -412,6 +416,7 @@ const MAP_H = 160;
 const MAP_PAD = 14;
 
 export function TrackMapWidget() {
+  const { t } = useT();
   // React handles the roster, legend and outline only. Markers consume every
   // telemetry sample and move together on the display refresh clock.
   const tel = useTelemetry(10);
@@ -553,9 +558,9 @@ export function TrackMapWidget() {
 
   return (
     <WidgetFrame
-      title="Map"
-      accentWord="TRACK"
-      tag={isMapping ? 'MAPPING L1…' : `L${tel.lap} · ${field.length || 1}C`}
+      title={t('widget.map.title')}
+      accentWord={t('widget.map.accent')}
+      tag={isMapping ? t('widget.map.mapping') : `L${tel.lap} · ${field.length || 1}C`}
     >
       <svg viewBox={`0 0 ${MAP_W} ${MAP_H}`} width="100%" style={{ display: 'block', aspectRatio: `${MAP_W} / ${MAP_H}` }}>
         {/* Circuit casing + racing line */}
@@ -619,7 +624,7 @@ export function TrackMapWidget() {
             {CLASS_META[k].short}
           </span>
         ))}
-        <span style={{ marginLeft: 'auto', color: 'var(--accent)' }}>● YOU</span>
+        <span style={{ marginLeft: 'auto', color: 'var(--accent)' }}>{t('widget.map.you')}</span>
       </div>
     </WidgetFrame>
   );

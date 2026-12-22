@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { fmtTime } from '@pitwall/ui';
+import { fmtTime, useT } from '@pitwall/ui';
 import { isCompleteLap, type RecordedSession } from '@pitwall/analysis';
 import {
   calculateFuelStrategy,
@@ -18,6 +18,7 @@ export function RaceCenter({
   pbMs: number | null;
   demo: boolean;
 }) {
+  const { t } = useT();
   const [minutes, setMinutes] = useState(String(plannedRace?.minutes ?? 30));
   const [tank, setTank] = useState('');
   const [margin, setMargin] = useState('1');
@@ -80,11 +81,14 @@ export function RaceCenter({
     <div className="dp-grid">
       <div className="dp-stack">
         <section className="card dp-coach">
-          <div className="dp-label">Practice target · local personal best</div>
+          <div className="dp-label">{t('race.practiceTarget')}</div>
           <h3>{session.trackName}</h3>
           <p>
-            {session.carName} · {session.trackTempC}°C track /{' '}
-            {session.airTempC}°C air
+            {t('race.tempSummary', {
+              car: session.carName,
+              trackTemp: session.trackTempC,
+              airTemp: session.airTempC,
+            })}
           </p>
           {limit != null && pbMs != null ? (
             <>
@@ -102,11 +106,13 @@ export function RaceCenter({
                   </button>
                 ))}
               </div>
-              <p>Run three consecutive clean laps at or below</p>
+              <p>{t('race.runThreeClean')}</p>
               <b className="mono dp-time">{fmtTime(limit / 1000)}</b>
               <p>
-                {target - 100}% slower than your personal best of{' '}
-                {fmtTime(pbMs / 1000)}.
+                {t('race.slowerThanPb', {
+                  pct: target - 100,
+                  pb: fmtTime(pbMs / 1000),
+                })}
               </p>
               <div className="dp-track">
                 <div
@@ -116,24 +122,26 @@ export function RaceCenter({
                 />
               </div>
               <p>
-                {met} of {laps.length} valid laps within target in this session.
+                {t('race.lapsWithinTarget', { met, total: laps.length })}
               </p>
               <div className="dp-row">
-                <strong>Best streak</strong>
+                <strong>{t('race.bestStreak')}</strong>
                 <b>
-                  {longest} consecutive {longest === 1 ? 'lap' : 'laps'}
+                  {longest === 1
+                    ? t('race.consecutiveLap', { n: longest })
+                    : t('race.consecutiveLaps', { n: longest })}
                 </b>
               </div>
               {longest >= 3 && (
                 <p>
                   {target > 101
-                    ? 'Target reached. Try the next faster pace.'
-                    : 'Target reached. Aim to repeat it over a full stint.'}
+                    ? t('race.targetNextPace')
+                    : t('race.targetFullStint')}
                 </p>
               )}
             </>
           ) : (
-            <p>Complete a valid lap to set a personal pace target.</p>
+            <p>{t('race.completeValidTarget')}</p>
           )}
         </section>
         <LmuBenchmark session={session} pbMs={pbMs} demo={demo} />
@@ -142,22 +150,22 @@ export function RaceCenter({
         <h3>
           {plannedRace
             ? plannedRace.name + ' · ' + plannedRace.minutes + ' min'
-            : 'Race estimate'}
+            : t('race.estimateTitle')}
         </h3>
         {plannedRace && duration !== plannedRace.minutes && (
-          <p>Custom duration overrides the scheduled race length.</p>
+          <p>{t('race.customDurationNotice')}</p>
         )}
         {baseline ? (
           <>
-            <p>Based on valid laps with fuel readings in this session.</p>
+            <p>{t('race.basedOnValid')}</p>
             {[
-              ['Average lap', fmtTime(baseline.lapTimeSec)],
-              ['Fuel per lap', baseline.fuelPerLapL.toFixed(2) + ' L'],
+              [t('race.avgLap'), fmtTime(baseline.lapTimeSec)],
+              [t('race.fuelPerLap'), baseline.fuelPerLapL.toFixed(2) + ' L'],
               [
-                'Virtual Energy per lap',
+                t('race.vePerLap'),
                 baseline.vePerLapPct
                   ? baseline.vePerLapPct.toFixed(1) + '%'
-                  : 'Unavailable',
+                  : t('common.unavailable'),
               ],
             ].map(([label, value]) => (
               <div key={label} className="dp-row dp-axis">
@@ -167,7 +175,7 @@ export function RaceCenter({
             ))}
             <div className="race-fields">
               <label>
-                Duration (min)
+                {t('race.durationMin')}
                 <input
                   type="number"
                   min="1"
@@ -177,7 +185,7 @@ export function RaceCenter({
                 />
               </label>
               <label>
-                Reserve (laps)
+                {t('race.reserveLaps')}
                 <input
                   type="number"
                   min="0"
@@ -188,12 +196,12 @@ export function RaceCenter({
                 />
               </label>
               <label>
-                Tank (L)
+                {t('race.tankL')}
                 <input
                   type="number"
                   min="5"
                   max="250"
-                  placeholder="Optional"
+                  placeholder={t('common.optional')}
                   value={tank}
                   onChange={(e) => setTank(e.target.value)}
                 />
@@ -202,8 +210,10 @@ export function RaceCenter({
             {estimate ? (
               <div aria-live="polite">
                 <div className="dp-label">
-                  Estimated fuel · {estimate.estimatedLaps} laps + {extra}{' '}
-                  reserve
+                  {t('race.estimatedFuelHeader', {
+                    laps: estimate.estimatedLaps,
+                    reserve: extra,
+                  })}
                 </div>
                 <b className="mono dp-time">
                   {estimate.totalFuelL.toFixed(1)} L
@@ -211,46 +221,34 @@ export function RaceCenter({
                 {validTank ? (
                   <>
                     <div className="dp-row dp-axis">
-                      <strong>Start fuel</strong>
+                      <strong>{t('race.startFuel')}</strong>
                       <b className="mono">
                         {estimate.startingFuelL.toFixed(1)} L
                       </b>
                     </div>
                     <div className="dp-row dp-axis">
-                      <strong>Estimated stops</strong>
+                      <strong>{t('race.estimatedStops')}</strong>
                       <b className="mono">{estimate.pitStops}</b>
                     </div>
                     {estimate.pitStops > 0 && (
                       <p>
-                        Up to {estimate.effectiveStintLaps} laps per stint,
-                        limited by{' '}
                         {estimate.limitingFactor === 'virtualEnergy'
-                          ? 'Virtual Energy'
-                          : 'tank capacity'}
-                        .
+                          ? t('race.stintLimitVe', { laps: estimate.effectiveStintLaps })
+                          : t('race.stintLimitTank', { laps: estimate.effectiveStintLaps })}
                       </p>
                     )}
                   </>
                 ) : (
-                  <p>
-                    Enter tank capacity (5–250 L) to estimate start fuel and
-                    stops.
-                  </p>
+                  <p>{t('race.enterTankHint')}</p>
                 )}
-                <p>
-                  Check your race rules and formation lap allowance. Pit time
-                  and mandatory stops are excluded.
-                </p>
+                <p>{t('race.rulesDisclaimer')}</p>
               </div>
             ) : (
-              <p>Enter 1–1,440 whole minutes and 0–5 reserve laps.</p>
+              <p>{t('race.invalidInputs')}</p>
             )}
           </>
         ) : (
-          <p>
-            Record a complete, valid lap with fuel consumption to estimate race
-            distance and fuel.
-          </p>
+          <p>{t('race.needFuelLap')}</p>
         )}
       </section>
     </div>

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { fmtTime, Icon } from '@pitwall/ui';
+import { fmtTime, Icon, useT } from '@pitwall/ui';
 import {
   computeDeltaCurve,
   computeTrackDeltaSegments,
@@ -90,7 +90,7 @@ export function SessionAnalysisView({
   summaries = [],
   selectedId = session.id,
   isDemo = false,
-  sessionsTitle = 'Recorded Sessions',
+  sessionsTitle,
   sessionsSubtitle,
   showSessionList = summaries.length > 0,
   onSelectSession,
@@ -105,6 +105,8 @@ export function SessionAnalysisView({
   historicalDate,
   defaultView = 'report',
 }: SessionAnalysisViewProps) {
+  const { locale, intlLocale, t } = useT();
+  const resolvedSessionsTitle = sessionsTitle ?? t('analysis.sessionsTitle');
   const [localRef, setRefIdx] = useState<number|null>(null);
   const bestIndex = useMemo(()=>Math.max(0,findBestLapIndex(session.laps)),[session.laps]);
   const refIdx = localRef ?? (historicalLap ? -1 : bestIndex);
@@ -234,10 +236,12 @@ export function SessionAnalysisView({
                 }}
               >
                 <div>
-                  <div style={{ fontSize: 14, fontWeight: 700 }}>{sessionsTitle}</div>
+                  <div style={{ fontSize: 14, fontWeight: 700 }}>{resolvedSessionsTitle}</div>
                   <div style={{ fontSize: 11.5, color: 'var(--tx-2)' }}>
                     {sessionsSubtitle ??
-                      (isDemo ? 'Sample LMU stint · drive to record' : `${summaries.length} saved`)}
+                      (isDemo
+                        ? t('analysis.sampleSubtitle')
+                        : t('analysis.savedCount', { count: summaries.length }))}
                   </div>
                 </div>
                 {onRefreshSessions && (
@@ -246,7 +250,7 @@ export function SessionAnalysisView({
                     style={{ marginLeft: 'auto', padding: '5px 9px', fontSize: 11.5 }}
                     onClick={onRefreshSessions}
                   >
-                    Refresh
+                    {t('common.refresh')}
                   </button>
                 )}
               </div>
@@ -307,14 +311,15 @@ export function SessionAnalysisView({
                             textOverflow: 'ellipsis',
                           }}
                         >
-                          {s.carName} · {s.lapCount} lap{s.lapCount === 1 ? '' : 's'} ·{' '}
-                          {formatRelativeTime(s.startedAtMs)}
+                          {s.carName} · {s.lapCount}{' '}
+                          {s.lapCount === 1 ? t('common.lap') : t('common.laps')} ·{' '}
+                          {formatRelativeTime(s.startedAtMs, Date.now(), locale)}
                         </div>
                       </div>
                       {canDelete && (
                         <button
                           className="btn ghost"
-                          title="Delete session"
+                          title={t('analysis.deleteSession')}
                           style={{ padding: 5 }}
                           onClick={(e) => {
                             e.stopPropagation();
@@ -344,11 +349,11 @@ export function SessionAnalysisView({
           {/* Lap selector (A vs B) */}
           <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
             <div style={{ padding: '14px 14px 10px', borderBottom: '1px solid var(--line)' }}>
-              <div style={{ fontSize: 14, fontWeight: 700 }}>Laps (A vs B)</div>
-              <div style={{ fontSize: 11.5, color: 'var(--tx-2)' }}>Pick Reference (A) and Compare (B)</div>
+              <div style={{ fontSize: 14, fontWeight: 700 }}>{t('analysis.lapsTitle')}</div>
+              <div style={{ fontSize: 11.5, color: 'var(--tx-2)' }}>{t('analysis.lapsSub')}</div>
               {historicalLap && <button className="btn ghost" style={{marginTop:8,fontSize:12}}
                 aria-pressed={refIdx===-1} onClick={()=>{setRefIdx(null);setCmpIdx(bestIndex);setReplayCornerIdx(null)}}>
-                {refIdx===-1?'A · Personal best':'Use personal best'} · {historicalDate && new Date(historicalDate).toLocaleDateString()}
+                {refIdx===-1 ? t('analysis.pbActive') : t('analysis.usePb')} · {historicalDate && new Date(historicalDate).toLocaleDateString(intlLocale)}
               </button>}
             </div>
             <div
@@ -401,8 +406,8 @@ export function SessionAnalysisView({
                       </div>
                       <div className="mono" style={{ fontSize: 10.5, color: 'var(--tx-2)' }}>
                         {lap.fuelUsedL.toFixed(1)}L · {Math.round(lap.maxSpeedKmh)} km/h{' '}
-                        {!isCompleteLap(lap) && '· PARTIAL'}
-                        {!lap.valid && ' · OFF'}
+                        {!isCompleteLap(lap) && `· ${t('analysis.partial')}`}
+                        {!lap.valid && ` · ${t('analysis.off')}`}
                         {idx !== refIdx && ` · ${fmtDelta(diff)}`}
                       </div>
                     </div>
@@ -469,11 +474,14 @@ export function SessionAnalysisView({
                     {simMeta.short}
                   </span>
                 )}
-                {isDemo && <span className="chip">DEMO DATA</span>}
+                {isDemo && <span className="chip">{t('analysis.demoData')}</span>}
               </div>
               <div style={{ fontSize: 12.5, color: 'var(--tx-2)', marginTop: 2 }}>
-                {session.trackName} · Track {Math.round(session.trackTempC)}°C / Air{' '}
-                {Math.round(session.airTempC)}°C
+                {session.trackName} ·{' '}
+                {t('analysis.trackAirTemps', {
+                  track: Math.round(session.trackTempC),
+                  air: Math.round(session.airTempC),
+                })}
               </div>
             </div>
 
@@ -496,7 +504,9 @@ export function SessionAnalysisView({
                       fontWeight: 700,
                     }}
                   >
-                    {refIdx===-1?'PB':'REF'} · LAP {refLap.lapNumber}
+                    {refIdx === -1
+                      ? t('analysis.pbLapLabel', { lap: refLap.lapNumber })
+                      : t('analysis.refLapLabel', { lap: refLap.lapNumber })}
                   </div>
                   <div className="mono" style={{ fontSize: 17, fontWeight: 800 }}>
                     {fmtTime(refLap.lapTimeMs / 1000)}
@@ -513,7 +523,7 @@ export function SessionAnalysisView({
                       fontWeight: 700,
                     }}
                   >
-                    CMP · LAP {cmpLap.lapNumber}
+                    {t('analysis.cmpLapLabel', { lap: cmpLap.lapNumber })}
                   </div>
                   <div className="mono" style={{ fontSize: 17, fontWeight: 800 }}>
                     {fmtTime(cmpLap.lapTimeMs / 1000)}{' '}
@@ -554,7 +564,7 @@ export function SessionAnalysisView({
                     color: viewMode === 'report' ? '#04141a' : 'var(--tx-1)',
                   }}
                 >
-                  Report
+                  {t('analysis.tab.report')}
                 </button>
                 <button
                   onClick={() => setViewMode('charts')}
@@ -567,7 +577,7 @@ export function SessionAnalysisView({
                     color: viewMode === 'charts' ? '#04141a' : 'var(--tx-1)',
                   }}
                 >
-                  Charts
+                  {t('analysis.tab.charts')}
                 </button>
                 <button
                   onClick={() => {
@@ -583,7 +593,7 @@ export function SessionAnalysisView({
                     color: viewMode === 'replay' ? '#04141a' : 'var(--tx-1)',
                   }}
                 >
-                  2D Replay
+                  {t('analysis.tab.replay')}
                 </button>
               </div>
             </div>
@@ -688,8 +698,7 @@ export function SessionAnalysisView({
               </>
             ) : (
               <span style={{ color: 'var(--tx-2)' }}>
-                Hover the track map or any chart to inspect synchronized distance, delta, speed,
-                pedal inputs &amp; energy.
+                {t('analysis.crosshairHint')}
               </span>
             )}
           </div>
@@ -697,8 +706,8 @@ export function SessionAnalysisView({
           {/* 1. Time Delta chart (only when comparing two distinct laps) */}
           {comparing && deltaCurve.length > 1 && (
             <SyncChart
-              title="Cumulative Time Delta (B vs A)"
-              unit="s · below 0 = B faster"
+              title={t('analysis.chart.deltaTitle')}
+              unit={t('analysis.chart.deltaUnit')}
               height={96}
               hoverDist={hoverDist}
               onHover={setHoverDist}
@@ -738,7 +747,7 @@ export function SessionAnalysisView({
           {/* 2. Speed trace */}
           {refLap && (
             <SyncChart
-              title="Speed"
+              title={t('analysis.chart.speedTitle')}
               unit="km/h"
               height={128}
               hoverDist={hoverDist}
@@ -773,12 +782,12 @@ export function SessionAnalysisView({
           {/* 3. Throttle & Brake */}
           {refLap && (
             <SyncChart
-              title="Pedals — Throttle & Brake"
+              title={t('analysis.chart.pedalsTitle')}
               unit="0–100%"
               height={110}
               hoverDist={hoverDist}
               onHover={setHoverDist}
-              rightTag="Green = THR · Red = BRK (dashed = B)"
+              rightTag={t('analysis.chart.pedalsLegend')}
             >
               {({ h, xOf }) => {
                 const yThr = (s: LapSample) => h - s.thr * (h - 8) - 4;
@@ -833,8 +842,8 @@ export function SessionAnalysisView({
               }}
             >
               <SyncChart
-                title="Steering Angle"
-                unit="deg"
+                title={t('analysis.chart.steeringTitle')}
+                unit={t('analysis.chart.steeringUnit')}
                 height={96}
                 hoverDist={hoverDist}
                 onHover={setHoverDist}
@@ -875,7 +884,13 @@ export function SessionAnalysisView({
               </SyncChart>
 
               <SyncChart
-                title={hasVe ? (hasSoc ? 'Virtual Energy & SoC' : 'Virtual Energy') : 'Avg Tyre Temp'}
+                title={
+                  hasVe
+                    ? hasSoc
+                      ? t('analysis.chart.veSocTitle')
+                      : t('analysis.chart.veTitle')
+                    : t('analysis.chart.avgTyreTempTitle')
+                }
                 unit={hasVe ? '%' : '°C'}
                 height={96}
                 hoverDist={hoverDist}

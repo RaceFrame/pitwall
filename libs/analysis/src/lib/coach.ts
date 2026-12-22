@@ -1,3 +1,4 @@
+import type { Locale } from '@pitwall/core';
 import {
   interpolateSample,
   isCompleteLap,
@@ -49,7 +50,7 @@ function split(samples: LapSample[], start: number, end: number) {
   return a && b && b.t > a.t ? Math.round((b.t - a.t) * 1000) : null;
 }
 
-export function buildCoaching(session: RecordedSession): Coaching {
+export function buildCoaching(session: RecordedSession, locale?: Locale): Coaching {
   const valid = traces(session)
     .filter((t): t is typeof t & { samples: LapSample[] } => !!t.samples)
     .sort((a, b) => a.lap.lapTimeMs - b.lap.lapTimeMs);
@@ -100,6 +101,7 @@ export function buildCoaching(session: RecordedSession): Coaching {
     session,
     ref.lap,
     candidate ? session.laps[candidate.exampleIndex] : undefined,
+    locale,
   );
   result.score = report.overallScore;
   const corner = report.corners.find((c) => c.index === candidate?.index);

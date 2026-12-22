@@ -7,6 +7,7 @@
    over real footage. The image lives in memory for the session.
    ============================================================ */
 import { useCallback, useRef, useState, type CSSProperties } from 'react';
+import { useT } from '@pitwall/ui';
 
 const ACCEPT = ['image/png', 'image/jpeg', 'image/webp', 'image/avif'];
 
@@ -17,7 +18,9 @@ export interface ImageSlotProps {
   style?: CSSProperties;
 }
 
-export function ImageSlot({ placeholder = 'Drop an image', fit = 'cover', style }: ImageSlotProps) {
+export function ImageSlot({ placeholder, fit = 'cover', style }: ImageSlotProps) {
+  const { t } = useT();
+  const resolvedPlaceholder = placeholder ?? t('imageSlot.placeholder');
   const [url, setUrl] = useState<string | null>(null);
   const [over, setOver] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -26,14 +29,14 @@ export function ImageSlot({ placeholder = 'Drop an image', fit = 'cover', style 
   const ingest = useCallback((file: File | undefined) => {
     setError(null);
     if (!file || ACCEPT.indexOf(file.type) < 0) {
-      setError('Drop a PNG, JPEG, WebP or AVIF image.');
+      setError(t('imageSlot.invalidType'));
       return;
     }
     const reader = new FileReader();
     reader.onload = () => setUrl(typeof reader.result === 'string' ? reader.result : null);
-    reader.onerror = () => setError('Could not read that image.');
+    reader.onerror = () => setError(t('imageSlot.readError'));
     reader.readAsDataURL(file);
-  }, []);
+  }, [t]);
 
   return (
     <div
@@ -86,9 +89,9 @@ export function ImageSlot({ placeholder = 'Drop an image', fit = 'cover', style 
             <circle cx="8.5" cy="8.5" r="1.5" />
             <path d="m21 15-5-5L5 21" />
           </svg>
-          <div style={{ fontWeight: 500, maxWidth: '90%' }}>{placeholder}</div>
+          <div style={{ fontWeight: 500, maxWidth: '90%' }}>{resolvedPlaceholder}</div>
           <div style={{ fontSize: 11 }}>
-            or <u>browse files</u>
+            {t('imageSlot.orBrowse')} <u>{t('imageSlot.browseFiles')}</u>
           </div>
         </div>
       )}
@@ -101,7 +104,7 @@ export function ImageSlot({ placeholder = 'Drop an image', fit = 'cover', style 
           }}
           style={{ position: 'absolute', top: 10, right: 10, padding: '5px 10px', fontSize: 11, background: 'rgba(5,8,12,0.78)' }}
         >
-          Remove
+          {t('common.remove')}
         </button>
       )}
       {error && (

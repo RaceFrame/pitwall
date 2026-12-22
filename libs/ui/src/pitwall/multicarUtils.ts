@@ -2,6 +2,7 @@
    PITWALL — Pure multi-car math helpers for Proximity Radar,
    Multiclass Relative, Standings, and Live Track Map.
    ============================================================ */
+import { t as translate, type Locale } from '@pitwall/core';
 import type { NearbyCar, StandingsCar, VehicleClass } from '@pitwall/telemetry';
 
 export interface ClassBadgeMeta {
@@ -250,10 +251,10 @@ export function evaluateBlindSpots(radar: readonly NearbyCar[]): BlindSpotAlert 
 }
 
 /** Format a race standings gap (`LEADER`, `+2.4s`, `+1L`). */
-export function formatStandingsGap(car: StandingsCar, timedSession = false): string {
-  if (car.inPits) return 'PIT';
+export function formatStandingsGap(car: StandingsCar, timedSession = false, locale?: Locale): string {
+  if (car.inPits) return translate('widget.standings.pit', undefined, locale);
   if (car.place === 0) return '—';
-  if (car.place === 1) return 'LEAD';
+  if (car.place === 1) return translate('widget.standings.lead', undefined, locale);
   if (timedSession) {
     return car.gapToLeaderS > 0 ? `+${car.gapToLeaderS.toFixed(3)}s` : '—';
   }

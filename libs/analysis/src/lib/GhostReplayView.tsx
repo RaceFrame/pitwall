@@ -6,7 +6,7 @@
    segmented mini-map, zoom, playback controls & Time/Dist sync.
    ============================================================ */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { fmtTime } from '@pitwall/ui';
+import { fmtTime, useT } from '@pitwall/ui';
 import {
   buildSmoothSvgPath,
   interpolateSample,
@@ -391,6 +391,7 @@ export function GhostReplayView({
   cmpSamples,
   initialCornerIndex = null,
 }: GhostReplayViewProps) {
+  const { t } = useT();
   const canRender = useMemo(() => hasTrackCoordinates(refSamples), [refSamples]);
 
   const refSpline = useMemo<TrackSpline | null>(
@@ -916,11 +917,10 @@ export function GhostReplayView({
     return (
       <div className="card" style={{ padding: 28, textAlign: 'center' }}>
         <div style={{ fontSize: 16, fontWeight: 700, marginBottom: 6 }}>
-          2D Ghost Replay unavailable for this session
+          {t('replay.unavailableTitle')}
         </div>
         <div style={{ fontSize: 13, color: 'var(--tx-2)' }}>
-          This session does not contain world `(x, z)` track coordinates. Record a new stint in LMU
-          (v1.2+) or open the Le Mans Demo to explore the 2D Ghost Replay.
+          {t('replay.unavailableDesc')}
         </div>
       </div>
     );
@@ -997,10 +997,12 @@ export function GhostReplayView({
         >
           <div style={{ display: 'flex', alignItems: 'center', marginBottom: 6 }}>
             <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.1em', color: 'var(--tx-1)' }}>
-              {activeCorner ? `CORNER ${activeCorner.index}` : 'CIRCUIT'}
+              {activeCorner
+                ? t('replay.cornerLabel', { index: activeCorner.index })
+                : t('replay.circuitLabel')}
             </span>
             <span className="mono" style={{ marginLeft: 'auto', fontSize: 10, color: 'var(--tx-2)' }}>
-              {corners.length} zones
+              {t('replay.zonesCount', { count: corners.length })}
             </span>
           </div>
 
@@ -1131,7 +1133,7 @@ export function GhostReplayView({
           }}
         >
           <span className="mono" style={{ fontSize: 11, color: 'var(--tx-2)' }}>
-            ZOOM
+            {t('replay.zoom')}
           </span>
           <input
             type="range"
@@ -1161,7 +1163,7 @@ export function GhostReplayView({
             style={{ padding: '5px 14px', fontSize: 12 }}
             onClick={() => setPlaying((p) => !p)}
           >
-            {playing ? 'Pause' : 'Play'}
+            {playing ? t('replay.pause') : t('replay.play')}
           </button>
 
           {/* Playback speed */}
@@ -1200,7 +1202,7 @@ export function GhostReplayView({
             {comparing && (
               <>
                 <span style={{ color: 'var(--tx-2)' }}>
-                  Delta{' '}
+                  {t('replay.delta')}{' '}
                   <b style={{ color: deltaS <= 0 ? 'var(--good)' : 'var(--bad)' }}>
                     {fmtSigned(deltaS)}
                   </b>
@@ -1218,7 +1220,7 @@ export function GhostReplayView({
             onClick={() => setHeadingUp((h) => !h)}
             style={{ cursor: 'pointer', color: headingUp ? 'var(--accent)' : 'var(--tx-2)' }}
           >
-            {headingUp ? 'Heading Up' : 'North Up'}
+            {headingUp ? t('replay.headingUp') : t('replay.northUp')}
           </button>
 
           <div style={{ display: 'flex', gap: 4 }}>
@@ -1234,7 +1236,7 @@ export function GhostReplayView({
                   fontWeight: 700,
                 }}
               >
-                {m === 'time' ? 'Time' : 'Dist'}
+                {m === 'time' ? t('replay.syncTime') : t('replay.syncDist')}
               </button>
             ))}
           </div>
@@ -1250,7 +1252,7 @@ export function GhostReplayView({
             return (
               <button
                 key={c.index}
-                title={`Jump to Corner ${c.index}`}
+                title={t('replay.jumpCorner', { index: c.index })}
                 onClick={() => jumpToCorner(c)}
                 style={{
                   position: 'absolute',

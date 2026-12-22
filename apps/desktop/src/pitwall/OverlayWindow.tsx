@@ -16,8 +16,15 @@
  * - `driving`: Briefing vanishes cleanly and the race HUD widgets take over.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  formatSessionTypeUpper,
+  isLocale,
+  setLocale,
+  type Locale,
+} from '@pitwall/core';
 import type { RecordedSession, RecordedSessionSummary } from '@pitwall/analysis';
-import type { SessionType, SimSource } from '@pitwall/telemetry';
+import type { SimSource } from '@pitwall/telemetry';
+import { useT } from '@pitwall/ui';
 import { useTelemetryStore } from '../store/telemetry';
 import { OverlayScene, DEFAULT_LAYOUT, type Layout } from './editor';
 import {
@@ -46,13 +53,6 @@ const SIM_NAMES: Record<SimSource, string> = {
   mock: 'Demo Sim',
 };
 
-const SESSION_LABELS: Record<SessionType, string> = {
-  practice: 'PRACTICE',
-  qualifying: 'QUALIFYING',
-  race: 'RACE',
-  unknown: 'SESSION',
-};
-
 /** Parse `layout` / `active` from the overlay window's URL query. */
 function readParams(): { layout: Layout; active: string[] } {
   const sp = new URLSearchParams(window.location.search);
@@ -78,6 +78,7 @@ interface GarageCalibration {
 }
 
 export function OverlayWindow() {
+  const { locale, t } = useT();
   const [{ layout, active }, setParams] = useState(readParams);
   const [preRace, setPreRace] = useState<{ cfg: FuelStrategyConfig; result: FuelStrategyResult }>(() => {
     const cfg = loadFuelConfig();
@@ -207,10 +208,16 @@ export function OverlayWindow() {
     };
   }, [session?.carName, session?.trackName, session?.fuelCapacityL, inGarage]);
 
-  // Pick up live layout/active & pre-race fuel edits pushed by the control window.
+  // Pick up initial ?lang= query param and live layout/active/locale/pre-race
+  // edits pushed by the control window.
   useEffect(() => {
+    const langParam = new URLSearchParams(window.location.search).get('lang');
+    if (isLocale(langParam)) {
+      setLocale(langParam, { persist: false });
+    }
     let unLayout: (() => void) | undefined;
     let unPreRace: (() => void) | undefined;
+    let unLocale: (() => void) | undefined;
     import('@tauri-apps/api/event')
       .then(async ({ listen }) => {
         unLayout = await listen<{ layout: Layout; active: string[] }>('overlay:layout', (e) =>
@@ -220,11 +227,17 @@ export function OverlayWindow() {
           'overlay:prerace',
           (e) => setPreRace(e.payload),
         );
+        unLocale = await listen<{ locale: Locale }>('overlay:locale', (e) => {
+          if (isLocale(e.payload?.locale)) {
+            setLocale(e.payload.locale, { persist: false });
+          }
+        });
       })
       .catch(() => undefined);
     return () => {
       unLayout?.();
       unPreRace?.();
+      unLocale?.();
     };
   }, []);
 
@@ -254,8 +267,8 @@ export function OverlayWindow() {
   }, []);
 
   const liveSessionLength = useMemo(
-    () => formatLiveSessionLength(session),
-    [session?.sessionType, session?.sessionDurationSec, session?.totalLaps],
+    () => formatLiveSessionLength(session, locale),
+    [session?.sessionType, session?.sessionDurationSec, session?.totalLaps, locale],
   );
   const hasLiveRaceLength = useMemo(
     () => deriveRaceLengthFromSession(session) !== null,
@@ -275,11 +288,13 @@ export function OverlayWindow() {
 
   const raceLabel = useMemo(() => {
     const { cfg } = preRace;
-    if (cfg.mode === 'laps') return `${cfg.raceLaps} laps`;
+    if (cfg.mode === 'laps') return t('overlay.raceLaps', { laps: cfg.raceLaps });
     return cfg.raceMinutes >= 120
-      ? `${(cfg.raceMinutes / 60).toFixed(cfg.raceMinutes % 60 === 0 ? 0 : 1)}h race`
-      : `${cfg.raceMinutes}m race`;
-  }, [preRace]);
+      ? t('overlay.raceHours', {
+          hours: (cfg.raceMinutes / 60).toFixed(cfg.raceMinutes % 60 === 0 ? 0 : 1),
+        })
+      : t('overlay.raceMins', { mins: cfg.raceMinutes });
+  }, [preRace, t]);
 
   const tankDiff = fuelLiters - preRace.result.startingFuelL;
   const tankStatusColor =
@@ -326,10 +341,10 @@ export function OverlayWindow() {
                 style={{ background: 'var(--accent)', boxShadow: '0 0 8px var(--accent)' }}
               />
               <span style={{ fontSize: 11, fontWeight: 800, letterSpacing: '0.15em', color: 'var(--accent)' }}>
-                PIT GARAGE
+                {t('overlay.pitGarage')}
               </span>
               <span className="mono" style={{ fontSize: 10.5, color: 'var(--tx-2)' }}>
-                {source.toUpperCase()} · {SESSION_LABELS[session.sessionType]} · F8 HIDE
+                {source.toUpperCase()} · {formatSessionTypeUpper(session.sessionType, locale)} · {t('overlay.f8Hide')}
               </span>
             </div>
             <div style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--tx-0)', marginTop: 4 }}>
@@ -338,16 +353,18 @@ export function OverlayWindow() {
             </div>
             {showFuelPrediction ? (
               <div className="mono" style={{ fontSize: 11, color: 'var(--tx-2)', marginTop: 3 }}>
-                {raceLabel} (~{preRace.result.estimatedLaps} laps) ·{' '}
-                <span style={{ color: 'var(--tx-1)' }}>{preRace.cfg.fuelPerLapL.toFixed(2)} L/lap</span>
+                {raceLabel} ({t('overlay.lapsShort', { laps: preRace.result.estimatedLaps })}) ·{' '}
+                <span style={{ color: 'var(--tx-1)' }}>
+                  {t('overlay.perLapUnit', { fuel: preRace.cfg.fuelPerLapL.toFixed(2) })}
+                </span>
                 {preRace.result.limitingFactor === 'virtualEnergy' && (
                   <span style={{ color: '#f5b700', marginLeft: 8 }}>
-                    VE limit: {preRace.result.stintLapsByVe} laps/stint
+                    {t('overlay.veLimit', { laps: preRace.result.stintLapsByVe ?? 0 })}
                   </span>
                 )}
                 {calibration.kind === 'track' && calibration.sourceCar && (
                   <span style={{ color: '#f5b700', marginLeft: 8 }}>
-                    est. ({calibration.sourceCar})
+                    {t('overlay.estCar', { car: calibration.sourceCar })}
                   </span>
                 )}
               </div>
@@ -356,16 +373,18 @@ export function OverlayWindow() {
                 {liveSessionLength}
                 {liveSessionLength && hasCalibration && ' · '}
                 {hasCalibration && (
-                  <span style={{ color: 'var(--tx-1)' }}>{preRace.cfg.fuelPerLapL.toFixed(2)} L/lap</span>
+                  <span style={{ color: 'var(--tx-1)' }}>
+                    {t('overlay.perLapUnit', { fuel: preRace.cfg.fuelPerLapL.toFixed(2) })}
+                  </span>
                 )}
                 {calibration.kind === 'track' && calibration.sourceCar && (
                   <span style={{ color: '#f5b700', marginLeft: 8 }}>
-                    est. ({calibration.sourceCar})
+                    {t('overlay.estCar', { car: calibration.sourceCar })}
                   </span>
                 )}
                 {!hasCalibration && (
                   <span style={{ color: '#f5b700', marginLeft: 8 }}>
-                    drive 1 lap to calibrate
+                    {t('overlay.driveToCalibrate')}
                   </span>
                 )}
               </div>
@@ -381,7 +400,7 @@ export function OverlayWindow() {
               }}
             >
               <div style={{ fontSize: 9.5, fontWeight: 700, letterSpacing: '0.14em', color: 'var(--tx-2)' }}>
-                LOAD FUEL
+                {t('overlay.loadFuel')}
               </div>
               <div className="mono" style={{ fontSize: 24, fontWeight: 800, color: 'var(--tx-0)', lineHeight: 1.05 }}>
                 {preRace.result.startingFuelL.toFixed(1)}
@@ -389,7 +408,7 @@ export function OverlayWindow() {
               </div>
               {fuelLiters > 0.1 && (
                 <div className="mono" style={{ fontSize: 10.5, color: tankStatusColor, marginTop: 2 }}>
-                  IN TANK {fuelLiters.toFixed(1)} L
+                  {t('overlay.inTankAmount', { fuel: fuelLiters.toFixed(1) })}
                 </div>
               )}
             </div>
@@ -402,7 +421,7 @@ export function OverlayWindow() {
               }}
             >
               <div style={{ fontSize: 9.5, fontWeight: 700, letterSpacing: '0.14em', color: 'var(--tx-2)' }}>
-                IN TANK
+                {t('overlay.inTank')}
               </div>
               <div className="mono" style={{ fontSize: 22, fontWeight: 800, color: 'var(--tx-0)', lineHeight: 1.05 }}>
                 {fuelLiters.toFixed(1)}
@@ -410,7 +429,7 @@ export function OverlayWindow() {
               </div>
               {tankRangeLaps !== null && (
                 <div className="mono" style={{ fontSize: 10.5, color: 'var(--tx-2)', marginTop: 2 }}>
-                  ~{tankRangeLaps} LAPS
+                  {t('overlay.approxLapsUpper', { laps: tankRangeLaps })}
                 </div>
               )}
             </div>
@@ -454,16 +473,18 @@ export function OverlayWindow() {
                 color: simStatus === 'menu' ? '#f5b700' : 'var(--tx-1)',
               }}
             >
-              {simStatus === 'menu' ? 'PITWALL ARMED' : 'PITWALL STANDBY'}
+              {simStatus === 'menu' ? t('overlay.armedTitle') : t('overlay.standbyTitle')}
             </span>
             <span className="mono" style={{ fontSize: 10.5, color: 'var(--tx-2)' }}>
-              {source.toUpperCase()} · {simStatus === 'menu' ? 'IN MENU' : 'OFFLINE'} · F8 HIDE
+              {source.toUpperCase()} · {simStatus === 'menu' ? t('overlay.inMenuUpper') : t('overlay.offlineUpper')} · {t('overlay.f8Hide')}
             </span>
           </div>
           <div style={{ fontSize: 11.5, color: 'var(--tx-2)', marginTop: 3 }}>
             {simStatus === 'menu'
-              ? 'Select a car & track — fuel briefing opens in Pit Garage'
-              : `Waiting for ${SIM_NAMES[source] ?? source.toUpperCase()} to launch…`}
+              ? t('overlay.menuHint')
+              : t('overlay.waitingForSim', {
+                  sim: source === 'mock' ? t('sim.source.mockShort') : (SIM_NAMES[source] ?? source.toUpperCase()),
+                })}
           </div>
         </div>
       )}

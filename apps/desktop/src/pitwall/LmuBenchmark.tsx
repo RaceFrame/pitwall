@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { fmtTime } from '@pitwall/ui';
+import { fmtTime, useT } from '@pitwall/ui';
 import type { RecordedSession } from '@pitwall/analysis';
 
 type Bands = {
@@ -33,6 +33,7 @@ export function LmuBenchmark({
   pbMs: number | null;
   demo: boolean;
 }) {
+  const { t } = useT();
   const [state, setState] = useState<State>('idle');
   const current = useRef<AbortController | null>(null);
   useEffect(() => () => current.current?.abort(), []);
@@ -77,38 +78,31 @@ export function LmuBenchmark({
   return (
     <section className="card">
       <div className="dp-row">
-        <h3>LMU community · Beta</h3>
+        <h3>{t('benchmark.title')}</h3>
         <button
           className="btn ghost"
           disabled={state === 'loading'}
           onClick={compare}
         >
-          {state === 'loading' ? 'Checking…' : 'Compare pace'}
+          {state === 'loading' ? t('benchmark.checking') : t('benchmark.compare')}
         </button>
       </div>
-      <p>
-        Only the track and car names are sent. Your lap stays on this device.
-      </p>
+      <p>{t('benchmark.privacy')}</p>
       {state === 'empty' && (
-        <p role="status">
-          Waiting for 20 distinct installations on this combination.
-        </p>
+        <p role="status">{t('benchmark.empty')}</p>
       )}
       {state === 'error' && (
-        <p role="status">Community times unavailable. Try again later.</p>
+        <p role="status">{t('benchmark.error')}</p>
       )}
       {typeof state === 'object' && (
         <>
-          <p>
-            {state.contributors} installations · one best lap each · mixed
-            conditions
-          </p>
+          <p>{t('benchmark.contributors', { count: state.contributors })}</p>
           {(
             [
-              ['Top 10%', state.p10],
-              ['Top 25%', state.p25],
-              ['Median', state.p50],
-              ['75th percentile', state.p75],
+              [t('benchmark.top10'), state.p10],
+              [t('benchmark.top25'), state.p25],
+              [t('benchmark.median'), state.p50],
+              [t('benchmark.p75'), state.p75],
             ] as const
           ).map(([label, ms]) => (
             <div key={label} className="dp-row dp-axis">
@@ -125,10 +119,7 @@ export function LmuBenchmark({
               )}
             </div>
           ))}
-          <p>
-            Gaps compare your personal best with rounded community times.
-            Negative means faster.
-          </p>
+          <p>{t('benchmark.footnote')}</p>
         </>
       )}
     </section>

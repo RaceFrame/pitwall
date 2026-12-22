@@ -2,6 +2,7 @@
  * Pre-race fuel & LMU Virtual Energy stint strategy calculator + localStorage
  * persistence shared between the Dashboard and the Pre-Race Overlay HUD.
  */
+import { formatSessionTypeLower, t as translate, type Locale } from '@pitwall/core';
 import { isCompleteLap, type RecordedSession, type RecordedSessionSummary } from '@pitwall/analysis';
 import type { SessionFrame } from '@pitwall/telemetry';
 
@@ -271,6 +272,7 @@ export function deriveRaceLengthFromSession(
  */
 export function formatLiveSessionLength(
   session: Pick<SessionFrame, 'sessionType' | 'totalLaps' | 'sessionDurationSec'> | null,
+  locale?: Locale,
 ): string | null {
   if (!session) return null;
 
@@ -279,7 +281,7 @@ export function formatLiveSessionLength(
     Number.isFinite(session.totalLaps) &&
     session.totalLaps > 0
   ) {
-    return `${Math.round(session.totalLaps)} laps`;
+    return translate('overlay.raceLaps', { laps: Math.round(session.totalLaps) }, locale);
   }
 
   if (
@@ -292,14 +294,7 @@ export function formatLiveSessionLength(
       mins >= 120
         ? `${(mins / 60).toFixed(mins % 60 === 0 ? 0 : 1)}h`
         : `${mins}m`;
-    const suffix =
-      session.sessionType === 'race'
-        ? 'race'
-        : session.sessionType === 'qualifying'
-          ? 'qualifying'
-          : session.sessionType === 'practice'
-            ? 'practice'
-            : 'session';
+    const suffix = formatSessionTypeLower(session.sessionType, locale);
     return `${dur} ${suffix}`;
   }
 

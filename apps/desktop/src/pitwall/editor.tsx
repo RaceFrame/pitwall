@@ -2,7 +2,7 @@
    PITWALL — OverlayScene, Layout Editor, Profiles, Live overlay.
    ============================================================ */
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { HudStyleProvider, Icon, WIDGET_CATALOG, type WidgetCatalogEntry } from '@pitwall/ui';
+import { HudStyleProvider, Icon, useT, WIDGET_CATALOG, type WidgetCatalogEntry } from '@pitwall/ui';
 import { SIMS, StatTile, Toggle, PreviewTelemetry } from './screens';
 import { ImageSlot } from './ImageSlot';
 import {
@@ -128,6 +128,7 @@ export function LayoutEditor({
   onApplyPreset,
   onGoLive,
 }: LayoutEditorProps) {
+  const { t } = useT();
   const canvasRef = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(0.5);
   const [selected, setSelected] = useState<string | null>('inputs');
@@ -191,10 +192,10 @@ export function LayoutEditor({
             style={{ cursor: 'pointer', color: snap ? 'var(--accent)' : 'var(--tx-1)', borderColor: snap ? 'var(--accent-dim)' : 'var(--line)' }}
           >
             <span className={`dot ${snap ? 'live' : 'off'}`} />
-            Snap
+            {t('editor.snap')}
           </button>
           <span style={{ width: 1, height: 18, background: 'var(--line)', margin: '0 2px' }} />
-          <span style={{ fontSize: 10.5, letterSpacing: '0.12em', color: 'var(--tx-2)', fontWeight: 700 }}>PRESETS</span>
+          <span style={{ fontSize: 10.5, letterSpacing: '0.12em', color: 'var(--tx-2)', fontWeight: 700 }}>{t('editor.presets')}</span>
           {LAYOUT_PRESETS.map((preset) => {
             const isCurrent = activePresetId === preset.id;
             return (
@@ -202,7 +203,7 @@ export function LayoutEditor({
                 key={preset.id}
                 type="button"
                 className="chip"
-                title={preset.tagline}
+                title={t(preset.taglineKey)}
                 onClick={() => {
                   onApplyPreset(preset);
                   setSelected(preset.active[0] ?? null);
@@ -215,13 +216,13 @@ export function LayoutEditor({
                   fontWeight: isCurrent ? 700 : 500,
                 }}
               >
-                {preset.name}
+                {t(preset.nameKey)}
               </button>
             );
           })}
           <button className="btn primary" style={{ marginLeft: 'auto' }} onClick={onGoLive}>
             <Icon name="play" size={16} fill />
-            Arm overlay
+            {t('dashboard.armOverlay')}
           </button>
         </div>
         <div style={{ flex: 1, display: 'grid', placeItems: 'center', minHeight: 0 }}>
@@ -255,7 +256,7 @@ export function LayoutEditor({
       </div>
       {/* inspector */}
       <div style={{ width: 280, flex: '0 0 280px', borderLeft: '1px solid var(--line)', background: 'var(--bg-0)', padding: 18, overflowY: 'auto' }}>
-        <div style={{ fontSize: 11, letterSpacing: '0.16em', color: 'var(--tx-2)', fontWeight: 700, marginBottom: 12 }}>WIDGETS ON CANVAS</div>
+        <div style={{ fontSize: 11, letterSpacing: '0.16em', color: 'var(--tx-2)', fontWeight: 700, marginBottom: 12 }}>{t('editor.widgetsOnCanvas')}</div>
         {WIDGET_CATALOG.map((w) => {
           const on = active.includes(w.id);
           return (
@@ -279,19 +280,19 @@ export function LayoutEditor({
                 <Icon name={w.icon} size={15} />
               </div>
               <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontSize: 13, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{w.name}</div>
-                <div style={{ fontSize: 10.5, color: 'var(--tx-2)' }}>{on ? `x ${(layout[w.id] ?? DEFAULT_LAYOUT[w.id])?.x.toFixed(0)} · y ${(layout[w.id] ?? DEFAULT_LAYOUT[w.id])?.y.toFixed(0)}` : 'Hidden'}</div>
+                <div style={{ fontSize: 13, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{t(w.nameKey)}</div>
+                <div style={{ fontSize: 10.5, color: 'var(--tx-2)' }}>{on ? `x ${(layout[w.id] ?? DEFAULT_LAYOUT[w.id])?.x.toFixed(0)} · y ${(layout[w.id] ?? DEFAULT_LAYOUT[w.id])?.y.toFixed(0)}` : t('common.hidden')}</div>
               </div>
               <Toggle on={on} onClick={() => onToggle(w.id)} />
             </div>
           );
         })}
         <div style={{ marginTop: 18, paddingTop: 18, borderTop: '1px solid var(--line)' }}>
-          <div style={{ fontSize: 11, letterSpacing: '0.16em', color: 'var(--tx-2)', fontWeight: 700, marginBottom: 10 }}>SELECTED</div>
+          <div style={{ fontSize: 11, letterSpacing: '0.16em', color: 'var(--tx-2)', fontWeight: 700, marginBottom: 10 }}>{t('editor.selected')}</div>
           {selected ? (
             <InspectorBody id={selected} pos={layout[selected] ?? DEFAULT_LAYOUT[selected]} setLayout={setLayout} />
           ) : (
-            <div style={{ fontSize: 12.5, color: 'var(--tx-2)' }}>Select a widget on the canvas to fine-tune its position.</div>
+            <div style={{ fontSize: 12.5, color: 'var(--tx-2)' }}>{t('editor.selectHint')}</div>
           )}
         </div>
       </div>
@@ -308,6 +309,7 @@ function InspectorBody({
   pos?: { x: number; y: number; scale?: number; opacity?: number; frameless?: boolean };
   setLayout: React.Dispatch<React.SetStateAction<Layout>>;
 }) {
+  const { t } = useT();
   const w = CATALOG_BY_ID[id];
   if (!pos || !w) return null;
   const patch = (next: Partial<Layout[string]>) =>
@@ -327,12 +329,12 @@ function InspectorBody({
         <div style={{ width: 30, height: 30, borderRadius: 7, background: 'var(--bg-3)', display: 'grid', placeItems: 'center', color: 'var(--accent)' }}>
           <Icon name={w.icon} size={16} />
         </div>
-        <div style={{ fontSize: 14, fontWeight: 700 }}>{w.name}</div>
+        <div style={{ fontSize: 14, fontWeight: 700 }}>{t(w.nameKey)}</div>
       </div>
       {(['x', 'y'] as const).map((k) => (
         <div key={k} style={{ marginBottom: 12 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, color: 'var(--tx-1)', marginBottom: 5 }}>
-            <span>{k === 'x' ? 'Horizontal' : 'Vertical'}</span>
+            <span>{k === 'x' ? t('editor.horizontal') : t('editor.vertical')}</span>
             <span className="mono" style={{ color: 'var(--accent)' }}>{pos[k].toFixed(0)}%</span>
           </div>
           <input type="range" min="0" max="95" value={pos[k]} onChange={(e) => set(k, +e.target.value)} style={{ width: '100%', accentColor: 'var(--accent)' }} />
@@ -340,7 +342,7 @@ function InspectorBody({
       ))}
       <div style={{ marginBottom: 12 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, color: 'var(--tx-1)', marginBottom: 5 }}>
-          <span>Scale</span>
+          <span>{t('editor.scale')}</span>
           <span className="mono" style={{ color: 'var(--accent)' }}>{scalePct}%</span>
         </div>
         <input
@@ -354,7 +356,7 @@ function InspectorBody({
       </div>
       <div style={{ marginBottom: 14 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, color: 'var(--tx-1)', marginBottom: 5 }}>
-          <span>Background opacity</span>
+          <span>{t('editor.bgOpacity')}</span>
           <span className="mono" style={{ color: 'var(--accent)' }}>{opacityPct}%</span>
         </div>
         <input
@@ -368,8 +370,8 @@ function InspectorBody({
       </div>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingTop: 10, borderTop: '1px solid var(--line)' }}>
         <div>
-          <div style={{ fontSize: 12, fontWeight: 600 }}>Frameless Pro HUD</div>
-          <div style={{ fontSize: 10.5, color: 'var(--tx-2)' }}>Hide card header on track</div>
+          <div style={{ fontSize: 12, fontWeight: 600 }}>{t('editor.framelessTitle')}</div>
+          <div style={{ fontSize: 10.5, color: 'var(--tx-2)' }}>{t('editor.framelessSub')}</div>
         </div>
         <Toggle on={frameless} onClick={() => patch({ frameless: !frameless })} />
       </div>
@@ -391,6 +393,7 @@ interface ProfilesProps {
 }
 
 export function Profiles({ layout, active, onApply, onApplyPreset, onEditor }: ProfilesProps) {
+  const { locale, t } = useT();
   const profiles = useProfilesStore((s) => s.profiles);
   const save = useProfilesStore((s) => s.save);
   const remove = useProfilesStore((s) => s.remove);
@@ -422,7 +425,9 @@ export function Profiles({ layout, active, onApply, onApplyPreset, onEditor }: P
   /** Snapshot the current layout / widgets / sim as a new saved profile. */
   const handleNew = () => {
     const simName = SIMS.find((s) => s.id === source)?.name ?? 'Overlay';
-    const name = session?.trackName ? `${simName} · ${session.trackName}` : `${simName} layout`;
+    const name = session?.trackName
+      ? `${simName} · ${session.trackName}`
+      : t('profiles.defaultName', { sim: simName });
     const created = save({ name, source, layout, active });
     setSelId(created.id);
   };
@@ -432,16 +437,16 @@ export function Profiles({ layout, active, onApply, onApplyPreset, onEditor }: P
       <div style={{ width: 360, flex: '0 0 360px', borderRight: '1px solid var(--line)', overflowY: 'auto', padding: 22 }}>
         <button className="btn primary" style={{ width: '100%', justifyContent: 'center', marginBottom: 16 }} onClick={handleNew}>
           <Icon name="plus" size={16} />
-          Save current layout
+          {t('profiles.saveCurrent')}
         </button>
 
         <div style={{ fontSize: 11, letterSpacing: '0.14em', color: 'var(--tx-2)', fontWeight: 700, marginBottom: 10 }}>
-          SAVED PROFILES
+          {t('profiles.savedHeading')}
         </div>
         {profiles.length === 0 ? (
           <div style={{ fontSize: 12.5, color: 'var(--tx-2)', lineHeight: 1.55, padding: '2px 2px 16px' }}>
-            No custom profiles yet. Pick a starter preset below or arrange your own layout, then hit
-            <b style={{ color: 'var(--tx-1)' }}> Save current layout</b>.
+            {t('profiles.emptyStart')}{' '}
+            <b style={{ color: 'var(--tx-1)' }}>{t('profiles.saveCurrent')}</b>.
           </div>
         ) : (
           <div className="stagger" style={{ marginBottom: 18 }}>
@@ -464,7 +469,7 @@ export function Profiles({ layout, active, onApply, onApplyPreset, onEditor }: P
                     <button
                       className="btn ghost"
                       style={{ padding: 6 }}
-                      title="Delete profile"
+                      title={t('profiles.deleteProfile')}
                       onClick={(e) => {
                         e.stopPropagation();
                         remove(p.id);
@@ -477,9 +482,9 @@ export function Profiles({ layout, active, onApply, onApplyPreset, onEditor }: P
                   <div style={{ display: 'flex', gap: 8, marginTop: 11 }}>
                     <span className="chip">
                       <Icon name="grid" size={12} />
-                      {p.active.length} widgets
+                      {t('profiles.widgetsCount', { count: p.active.length })}
                     </span>
-                    <span className="chip" style={{ marginLeft: 'auto', color: 'var(--tx-2)' }}>{formatRelative(p.savedAt)}</span>
+                    <span className="chip" style={{ marginLeft: 'auto', color: 'var(--tx-2)' }}>{formatRelative(p.savedAt, Date.now(), locale)}</span>
                   </div>
                 </div>
               );
@@ -488,7 +493,7 @@ export function Profiles({ layout, active, onApply, onApplyPreset, onEditor }: P
         )}
 
         <div style={{ fontSize: 11, letterSpacing: '0.14em', color: 'var(--tx-2)', fontWeight: 700, marginBottom: 10, marginTop: 6 }}>
-          STARTER PRESETS
+          {t('profiles.starterPresets')}
         </div>
         <div>
           {LAYOUT_PRESETS.map((preset) => {
@@ -512,8 +517,8 @@ export function Profiles({ layout, active, onApply, onApplyPreset, onEditor }: P
                     LMU
                   </div>
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontSize: 14, fontWeight: 700 }}>{preset.name}</div>
-                    <div style={{ fontSize: 11.5, color: 'var(--tx-2)' }}>{preset.active.length} widgets · built-in</div>
+                    <div style={{ fontSize: 14, fontWeight: 700 }}>{t(preset.nameKey)}</div>
+                    <div style={{ fontSize: 11.5, color: 'var(--tx-2)' }}>{t('profiles.builtIn', { count: preset.active.length })}</div>
                   </div>
                   <button
                     type="button"
@@ -524,7 +529,7 @@ export function Profiles({ layout, active, onApply, onApplyPreset, onEditor }: P
                       onApplyPreset(preset);
                     }}
                   >
-                    Apply
+                    {t('common.apply')}
                   </button>
                 </div>
               </div>
@@ -539,12 +544,12 @@ export function Profiles({ layout, active, onApply, onApplyPreset, onEditor }: P
               <div>
                 <div style={{ fontSize: 24, fontWeight: 700 }}>{selProfile.name}</div>
                 <div style={{ fontSize: 14, color: 'var(--tx-1)', marginTop: 3 }}>
-                  {selProfile.active.length} widgets · <span style={{ color: sim.color }}>{sim.name}</span> · saved {formatRelative(selProfile.savedAt)}
+                  {t('profiles.widgetsCount', { count: selProfile.active.length })} · <span style={{ color: sim.color }}>{sim.name}</span> · {t('profiles.savedMeta', { when: formatRelative(selProfile.savedAt, Date.now(), locale) })}
                 </div>
               </div>
               <button className="btn" style={{ marginLeft: 'auto' }} onClick={() => { onApply(selProfile); onEditor(); }}>
                 <Icon name="layout" size={16} />
-                Open in editor
+                {t('profiles.openInEditor')}
               </button>
             </div>
             <div ref={prevRef} style={{ marginTop: 20, width: '100%', aspectRatio: '16/9', position: 'relative', borderRadius: 12, overflow: 'hidden', border: '1px solid var(--line-2)', boxShadow: 'var(--shadow-2)' }}>
@@ -558,13 +563,13 @@ export function Profiles({ layout, active, onApply, onApplyPreset, onEditor }: P
                 onClick={() => onApply(selProfile)}
               >
                 <Icon name="check" size={13} />
-                Apply to overlay
+                {t('profiles.applyToOverlay')}
               </button>
             </div>
             <div className="grid" style={{ gridTemplateColumns: 'repeat(3,1fr)', marginTop: 20 }}>
-              <StatTile label="Widgets" value={selProfile.active.length} sub="On this layout" />
-              <StatTile label="Resolution" value={screenW} unit={`× ${screenH}`} sub="This display" />
-              <StatTile label="Saved" value={formatRelative(selProfile.savedAt)} />
+              <StatTile label={t('profiles.statWidgets')} value={selProfile.active.length} sub={t('profiles.statOnLayout')} />
+              <StatTile label={t('profiles.statResolution')} value={screenW} unit={`× ${screenH}`} sub={t('profiles.statThisDisplay')} />
+              <StatTile label={t('profiles.statSaved')} value={formatRelative(selProfile.savedAt, Date.now(), locale)} />
             </div>
           </>
         ) : selPreset ? (
@@ -572,14 +577,14 @@ export function Profiles({ layout, active, onApply, onApplyPreset, onEditor }: P
             <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 6 }}>
               <div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <span style={{ fontSize: 24, fontWeight: 700 }}>{selPreset.name}</span>
-                  <span className="chip" style={{ color: 'var(--accent)', borderColor: 'var(--accent-dim)' }}>Starter preset</span>
+                  <span style={{ fontSize: 24, fontWeight: 700 }}>{t(selPreset.nameKey)}</span>
+                  <span className="chip" style={{ color: 'var(--accent)', borderColor: 'var(--accent-dim)' }}>{t('profiles.starterPresetBadge')}</span>
                 </div>
-                <div style={{ fontSize: 13.5, color: 'var(--tx-1)', marginTop: 4 }}>{selPreset.tagline}</div>
+                <div style={{ fontSize: 13.5, color: 'var(--tx-1)', marginTop: 4 }}>{t(selPreset.taglineKey)}</div>
               </div>
               <button className="btn primary" style={{ marginLeft: 'auto', flexShrink: 0 }} onClick={() => { onApplyPreset(selPreset); onEditor(); }}>
                 <Icon name="layout" size={16} />
-                Load in editor
+                {t('profiles.loadInEditor')}
               </button>
             </div>
             <div ref={prevRef} style={{ marginTop: 20, width: '100%', aspectRatio: '16/9', position: 'relative', borderRadius: 12, overflow: 'hidden', border: '1px solid var(--line-2)', boxShadow: 'var(--shadow-2)' }}>
@@ -593,21 +598,21 @@ export function Profiles({ layout, active, onApply, onApplyPreset, onEditor }: P
                 onClick={() => onApplyPreset(selPreset)}
               >
                 <Icon name="check" size={13} />
-                Apply preset now
+                {t('profiles.applyPresetNow')}
               </button>
             </div>
             <div className="grid" style={{ gridTemplateColumns: 'repeat(3,1fr)', marginTop: 20 }}>
-              <StatTile label="Widgets" value={selPreset.active.length} sub="Pre-arranged Pro HUD" />
-              <StatTile label="Resolution" value={screenW} unit={`× ${screenH}`} sub="Auto-scaled" />
-              <StatTile label="Mode" value="Frameless" sub="Editable per widget" />
+              <StatTile label={t('profiles.statWidgets')} value={selPreset.active.length} sub={t('profiles.statPreArranged')} />
+              <StatTile label={t('profiles.statResolution')} value={screenW} unit={`× ${screenH}`} sub={t('profiles.statAutoScaled')} />
+              <StatTile label={t('profiles.statMode')} value={t('profiles.statFrameless')} sub={t('profiles.statEditablePerWidget')} />
             </div>
           </>
         ) : (
           <div style={{ display: 'grid', placeItems: 'center', height: '100%', color: 'var(--tx-2)', fontSize: 14, textAlign: 'center' }}>
             <div>
               <Icon name="profile" size={32} style={{ color: 'var(--tx-2)', marginBottom: 12 }} />
-              <div>No profile selected.</div>
-              <div style={{ fontSize: 12.5, marginTop: 4 }}>Save your current layout to get started.</div>
+              <div>{t('profiles.noneSelected')}</div>
+              <div style={{ fontSize: 12.5, marginTop: 4 }}>{t('profiles.noneSelectedSub')}</div>
             </div>
           </div>
         )}
@@ -618,6 +623,7 @@ export function Profiles({ layout, active, onApply, onApplyPreset, onEditor }: P
 
 /* =================== LIVE OVERLAY =================== */
 export function LiveOverlay({ layout, active, onExit }: { layout: Layout; active: string[]; onExit: () => void }) {
+  const { t } = useT();
   const [scale, setScale] = useState(1);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -631,7 +637,7 @@ export function LiveOverlay({ layout, active, onExit }: { layout: Layout; active
   return (
     <div ref={ref} style={{ position: 'absolute', inset: 0, background: '#05070a', overflow: 'hidden', zIndex: 60 }} className="page-anim">
       <SceneBackdrop />
-      <ImageSlot style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }} fit="cover" placeholder="Drop your iRacing / ACC screenshot here" />
+      <ImageSlot style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }} fit="cover" placeholder={t('liveOverlay.dropScreenshot')} />
       <OverlayScene layout={layout} active={active} scale={scale} editable={false} />
       {/* armed status bar */}
       <div
@@ -653,17 +659,17 @@ export function LiveOverlay({ layout, active, onExit }: { layout: Layout; active
       >
         <span className="tb-logo" style={{ width: 18, height: 18 }} />
         <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: '0.16em' }}>
-          PITWALL <b style={{ color: 'var(--good)' }}>ARMED</b>
+          PITWALL <b style={{ color: 'var(--good)' }}>{t('liveOverlay.armed')}</b>
         </span>
         <span className="dot live" />
-        <span style={{ fontSize: 11.5, color: 'var(--tx-2)', fontFamily: 'var(--mono)' }}>F8 toggle</span>
+        <span style={{ fontSize: 11.5, color: 'var(--tx-2)', fontFamily: 'var(--mono)' }}>{t('liveOverlay.hotkey')}</span>
       </div>
       <button className="btn" onClick={onExit} style={{ position: 'absolute', top: 16, right: 16, zIndex: 70, background: 'rgba(5,8,12,0.78)', backdropFilter: 'blur(8px)' }}>
         <Icon name="close" size={16} />
-        Exit overlay
+        {t('overlayBar.exit')}
       </button>
       <div style={{ position: 'absolute', bottom: 16, left: 16, zIndex: 70, fontSize: 11.5, color: 'var(--tx-2)', fontFamily: 'var(--mono)', background: 'rgba(5,8,12,0.6)', padding: '6px 12px', borderRadius: 8 }}>
-        Drop a gameplay screenshot to see your real HUD →
+        {t('liveOverlay.dropHint')}
       </div>
     </div>
   );

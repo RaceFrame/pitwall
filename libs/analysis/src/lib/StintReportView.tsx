@@ -6,7 +6,8 @@
    1-click jump to 2D Ghost Replay or synchronized telemetry traces.
    ============================================================ */
 import { useMemo } from 'react';
-import { fmtTime, Icon } from '@pitwall/ui';
+import { t as translate, type Locale, type TranslationKey } from '@pitwall/core';
+import { fmtTime, Icon, useT } from '@pitwall/ui';
 import type { RecordedLap, RecordedSession } from './analysisUtils';
 import {
   buildStintReport,
@@ -30,30 +31,30 @@ export interface StintReportViewProps {
   onHoverDist?: (dist: number | null) => void;
 }
 
-const GRADE_STYLE: Record<StintGrade, { color: string; bg: string; border: string; label: string }> = {
+const GRADE_STYLE: Record<StintGrade, { color: string; bg: string; border: string; labelKey: TranslationKey }> = {
   S: {
     color: '#00e5ff',
     bg: 'rgba(0, 229, 255, 0.14)',
     border: 'rgba(0, 229, 255, 0.55)',
-    label: 'RACE READY',
+    labelKey: 'stint.grade.S',
   },
   A: {
     color: '#2ee6a0',
     bg: 'rgba(46, 230, 160, 0.14)',
     border: 'rgba(46, 230, 160, 0.5)',
-    label: 'STRONG STINT',
+    labelKey: 'stint.grade.A',
   },
   B: {
     color: '#ffb020',
     bg: 'rgba(255, 176, 32, 0.14)',
     border: 'rgba(255, 176, 32, 0.5)',
-    label: 'SOLID BASE',
+    labelKey: 'stint.grade.B',
   },
   C: {
     color: '#ff3b46',
     bg: 'rgba(255, 59, 70, 0.14)',
     border: 'rgba(255, 59, 70, 0.5)',
-    label: 'BUILDING PACE',
+    labelKey: 'stint.grade.C',
   },
 };
 
@@ -64,11 +65,11 @@ const TONE_COLOR: Record<StintScoreAxis['tone'], string> = {
   bad: '#ff3b46',
 };
 
-const FOCUS_META: Record<CornerFocus, { label: string; color: string; bg: string }> = {
-  braking: { label: 'BRAKING', color: '#ff3b46', bg: 'rgba(255, 59, 70, 0.16)' },
-  apex: { label: 'APEX SPEED', color: '#ffb020', bg: 'rgba(255, 176, 32, 0.16)' },
-  exit: { label: 'CORNER EXIT', color: '#00e5ff', bg: 'rgba(0, 229, 255, 0.15)' },
-  clean: { label: 'CLEAN', color: '#2ee6a0', bg: 'rgba(46, 230, 160, 0.14)' },
+const FOCUS_META: Record<CornerFocus, { labelKey: TranslationKey; color: string; bg: string }> = {
+  braking: { labelKey: 'stint.focus.braking', color: '#ff3b46', bg: 'rgba(255, 59, 70, 0.16)' },
+  apex: { labelKey: 'stint.focus.apex', color: '#ffb020', bg: 'rgba(255, 176, 32, 0.16)' },
+  exit: { labelKey: 'stint.focus.exit', color: '#00e5ff', bg: 'rgba(0, 229, 255, 0.15)' },
+  clean: { labelKey: 'stint.focus.clean', color: '#2ee6a0', bg: 'rgba(46, 230, 160, 0.14)' },
 };
 
 function fmtSigned(sec: number, digits = 3): string {
@@ -76,10 +77,12 @@ function fmtSigned(sec: number, digits = 3): string {
   return `${sign}${Math.abs(sec).toFixed(digits)}s`;
 }
 
-function fmtBrakeDelta(m: number | null): string {
+function fmtBrakeDelta(m: number | null, locale: Locale): string {
   if (m == null) return '—';
-  if (Math.abs(m) < 2) return 'Match';
-  return m > 0 ? `+${Math.round(m)}m early` : `${Math.round(Math.abs(m))}m late`;
+  if (Math.abs(m) < 2) return translate('stint.brakeMatch', undefined, locale);
+  return m > 0
+    ? translate('stint.brakeEarly', { m: Math.round(m) }, locale)
+    : translate('stint.brakeLate', { m: Math.round(Math.abs(m)) }, locale);
 }
 
 function fmtSpeedDelta(kmh: number): string {
@@ -101,6 +104,7 @@ function CornerFocusCard({
   onTraces?: () => void;
   onHover?: (d: number | null) => void;
 }) {
+  const { locale, t } = useT();
   const f = FOCUS_META[corner.focus];
   return (
     <div
@@ -145,7 +149,7 @@ function CornerFocusCard({
             background: f.bg,
           }}
         >
-          {f.label}
+          {t(f.labelKey)}
         </span>
         <span
           className="mono"
@@ -178,13 +182,13 @@ function CornerFocusCard({
         }}
       >
         <div>
-          <div style={{ fontSize: 9, color: 'var(--tx-2)', letterSpacing: '0.08em' }}>BRAKE</div>
+          <div style={{ fontSize: 9, color: 'var(--tx-2)', letterSpacing: '0.08em' }}>{t('stint.card.brake')}</div>
           <div style={{ color: 'var(--tx-0)', fontWeight: 700, marginTop: 2 }}>
-            {fmtBrakeDelta(corner.brakeDiffM)}
+            {fmtBrakeDelta(corner.brakeDiffM, locale)}
           </div>
         </div>
         <div>
-          <div style={{ fontSize: 9, color: 'var(--tx-2)', letterSpacing: '0.08em' }}>APEX</div>
+          <div style={{ fontSize: 9, color: 'var(--tx-2)', letterSpacing: '0.08em' }}>{t('stint.card.apex')}</div>
           <div
             style={{
               color: corner.apexSpeedDeltaKmh < -2 ? 'var(--bad)' : 'var(--tx-0)',
@@ -196,7 +200,7 @@ function CornerFocusCard({
           </div>
         </div>
         <div>
-          <div style={{ fontSize: 9, color: 'var(--tx-2)', letterSpacing: '0.08em' }}>EXIT</div>
+          <div style={{ fontSize: 9, color: 'var(--tx-2)', letterSpacing: '0.08em' }}>{t('stint.card.exit')}</div>
           <div
             style={{
               color: corner.exitSpeedDeltaKmh < -2 ? 'var(--bad)' : 'var(--tx-0)',
@@ -218,7 +222,7 @@ function CornerFocusCard({
             style={{ flex: 1, justifyContent: 'center', padding: '6px 10px', fontSize: 12 }}
           >
             <Icon name="play" size={13} fill />
-            2D Replay T{corner.index}
+            {t('stint.card.replayCorner', { corner: corner.index })}
           </button>
         )}
         {onTraces && (
@@ -228,7 +232,7 @@ function CornerFocusCard({
             onClick={onTraces}
             style={{ padding: '6px 10px', fontSize: 12 }}
           >
-            Traces
+            {t('stint.card.traces')}
           </button>
         )}
       </div>
@@ -247,9 +251,10 @@ export function StintReportView({
   onInspectCornerTraces,
   onHoverDist,
 }: StintReportViewProps) {
+  const { locale, t } = useT();
   const report = useMemo(
-    () => buildStintReport(session, refLap, cmpLap),
-    [session, refLap, cmpLap],
+    () => buildStintReport(session, refLap, cmpLap, locale),
+    [session, refLap, cmpLap, locale],
   );
 
   const gStyle = GRADE_STYLE[report.grade];
@@ -321,10 +326,13 @@ export function StintReportView({
                 color: gStyle.color,
               }}
             >
-              STINT DEBRIEF · {gStyle.label}
+              {t('stint.heroEyebrow', { grade: t(gStyle.labelKey) })}
             </span>
             <span className="chip" style={{ fontSize: 11 }}>
-              {(report.trackLengthM / 1000).toFixed(2)} km · {report.corners.length} corners
+              {t('stint.trackCorners', {
+                km: (report.trackLengthM / 1000).toFixed(2),
+                count: report.corners.length,
+              })}
             </span>
             {comboGapS != null && (
               <span
@@ -336,8 +344,11 @@ export function StintReportView({
                 }}
               >
                 {comboGapS <= 0.002
-                  ? '★ NEW LOCAL PB ON THIS COMBO'
-                  : `+${comboGapS.toFixed(3)}s off your local PB (${fmtTime(comboBestMs! / 1000)})`}
+                  ? t('stint.newPb')
+                  : t('stint.offPb', {
+                      gap: comboGapS.toFixed(3),
+                      pb: fmtTime(comboBestMs! / 1000),
+                    })}
               </span>
             )}
           </div>
@@ -351,61 +362,64 @@ export function StintReportView({
           >
             <div style={{ padding: '10px 12px', borderRadius: 9, background: 'rgba(255,255,255,0.03)', border: '1px solid var(--line)' }}>
               <div style={{ fontSize: 10, color: 'var(--tx-2)', letterSpacing: '0.1em', fontWeight: 700 }}>
-                BEST VALID LAP
+                {t('stint.kpi.bestValid')}
               </div>
               <div className="mono" style={{ fontSize: 18, fontWeight: 800, color: REF_COLOR, marginTop: 3 }}>
                 {report.bestValidLapMs != null ? fmtTime(report.bestValidLapMs / 1000) : '—'}
               </div>
               <div style={{ fontSize: 11, color: 'var(--tx-2)', marginTop: 2 }}>
-                {report.validCompleteCount}/{report.completeLapCount} clean laps
+                {t('stint.kpi.cleanLaps', {
+                  valid: report.validCompleteCount,
+                  complete: report.completeLapCount,
+                })}
               </div>
             </div>
 
             <div style={{ padding: '10px 12px', borderRadius: 9, background: 'rgba(255,255,255,0.03)', border: '1px solid var(--line)' }}>
               <div style={{ fontSize: 10, color: 'var(--tx-2)', letterSpacing: '0.1em', fontWeight: 700 }}>
-                THEORETICAL BEST
+                {t('stint.kpi.theoretical')}
               </div>
               <div className="mono" style={{ fontSize: 18, fontWeight: 800, color: '#2ee6a0', marginTop: 3 }}>
                 {report.theoreticalBestMs != null ? fmtTime(report.theoreticalBestMs / 1000) : '—'}
               </div>
               <div className="mono" style={{ fontSize: 11, color: report.potentialGainS >= 0.05 ? '#2ee6a0' : 'var(--tx-2)', marginTop: 2 }}>
                 {report.potentialGainS >= 0.02
-                  ? `−${report.potentialGainS.toFixed(3)}s unlocked in stint`
-                  : 'Near your stint limit'}
+                  ? t('stint.kpi.unlocked', { gain: report.potentialGainS.toFixed(3) })
+                  : t('stint.kpi.nearLimit')}
               </div>
             </div>
 
             <div style={{ padding: '10px 12px', borderRadius: 9, background: 'rgba(255,255,255,0.03)', border: '1px solid var(--line)' }}>
               <div style={{ fontSize: 10, color: 'var(--tx-2)', letterSpacing: '0.1em', fontWeight: 700 }}>
-                CONSISTENCY (σ)
+                {t('stint.kpi.consistency')}
               </div>
               <div className="mono" style={{ fontSize: 18, fontWeight: 800, color: 'var(--tx-0)', marginTop: 3 }}>
                 {report.stdDevMs != null ? `±${(report.stdDevMs / 1000).toFixed(2)}s` : '—'}
               </div>
               <div style={{ fontSize: 11, color: report.paceTrendS != null && report.paceTrendS < -0.1 ? '#2ee6a0' : report.paceTrendS != null && report.paceTrendS > 0.2 ? '#ffb020' : 'var(--tx-2)', marginTop: 2 }}>
                 {report.paceTrendS == null
-                  ? 'Need 4+ clean laps for trend'
+                  ? t('stint.kpi.need4Laps')
                   : report.paceTrendS <= -0.1
-                    ? `Improving (${fmtSigned(report.paceTrendS, 2)})`
+                    ? t('stint.kpi.improving', { delta: fmtSigned(report.paceTrendS, 2) })
                     : report.paceTrendS >= 0.2
-                      ? `Drop-off (${fmtSigned(report.paceTrendS, 2)})`
-                      : `Steady (${fmtSigned(report.paceTrendS, 2)})`}
+                      ? t('stint.kpi.dropoff', { delta: fmtSigned(report.paceTrendS, 2) })
+                      : t('stint.kpi.steady', { delta: fmtSigned(report.paceTrendS, 2) })}
               </div>
             </div>
 
             <div style={{ padding: '10px 12px', borderRadius: 9, background: 'rgba(255,255,255,0.03)', border: '1px solid var(--line)' }}>
               <div style={{ fontSize: 10, color: 'var(--tx-2)', letterSpacing: '0.1em', fontWeight: 700 }}>
-                STINT BURN / LAP
+                {t('stint.kpi.burnPerLap')}
               </div>
               <div className="mono" style={{ fontSize: 18, fontWeight: 800, color: 'var(--tx-0)', marginTop: 3 }}>
                 {report.avgFuelPerLapL != null ? `${report.avgFuelPerLapL.toFixed(2)} L` : '—'}
               </div>
               <div className="mono" style={{ fontSize: 11, color: report.avgVePerLapPct != null ? '#f5b700' : 'var(--tx-2)', marginTop: 2 }}>
                 {report.avgVePerLapPct != null
-                  ? `VE ${report.avgVePerLapPct.toFixed(1)}%/lap`
+                  ? t('stint.kpi.vePerLap', { ve: report.avgVePerLapPct.toFixed(1) })
                   : report.brakeSpreadM != null
-                    ? `Brake ±${report.brakeSpreadM.toFixed(1)}m`
-                    : 'Local stint avg'}
+                    ? t('stint.kpi.brakeSpread', { m: report.brakeSpreadM.toFixed(1) })
+                    : t('stint.kpi.localAvg')}
               </div>
             </div>
           </div>
@@ -423,9 +437,9 @@ export function StintReportView({
         {/* Driver Scorecard (4 transparent telemetry axes) */}
         <div className="card" style={{ padding: '15px 16px', display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <div style={{ fontSize: 13.5, fontWeight: 700 }}>Driver Scorecard</div>
+            <div style={{ fontSize: 13.5, fontWeight: 700 }}>{t('stint.scorecardTitle')}</div>
             <span className="mono" style={{ fontSize: 10.5, color: 'var(--tx-2)' }}>
-              PERSONAL STINT METRICS
+              {t('stint.scorecardTag')}
             </span>
           </div>
 
@@ -478,7 +492,7 @@ export function StintReportView({
               }}
             >
               <div style={{ fontSize: 10, letterSpacing: '0.12em', color: 'var(--accent)', fontWeight: 800 }}>
-                NEXT STINT FOCUS
+                {t('stint.nextFocus')}
               </div>
               {report.takeaways.map((tip, i) => (
                 <div key={i} style={{ fontSize: 12, color: 'var(--tx-1)', lineHeight: 1.45, display: 'flex', gap: 7 }}>
@@ -494,15 +508,15 @@ export function StintReportView({
         <div className="card" style={{ padding: '15px 16px', display: 'flex', flexDirection: 'column', gap: 10 }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
             <div>
-              <div style={{ fontSize: 13.5, fontWeight: 700 }}>Stint Pace Progression</div>
+              <div style={{ fontSize: 13.5, fontWeight: 700 }}>{t('stint.progressionTitle')}</div>
               <div style={{ fontSize: 11, color: 'var(--tx-2)', marginTop: 1 }}>
-                Click any complete lap to compare it against Ref (L{refLap?.lapNumber ?? '—'})
+                {t('stint.progressionSub', { lap: refLap?.lapNumber ?? '—' })}
               </div>
             </div>
             <div className="mono" style={{ display: 'flex', gap: 8, fontSize: 10, color: 'var(--tx-2)' }}>
-              <span><b style={{ color: REF_COLOR }}>●</b> Best</span>
-              <span><b style={{ color: CMP_COLOR }}>●</b> Cmp</span>
-              <span><b style={{ color: '#ff3b46' }}>●</b> Inv</span>
+              <span><b style={{ color: REF_COLOR }}>●</b> {t('stint.legendBest')}</span>
+              <span><b style={{ color: CMP_COLOR }}>●</b> {t('stint.legendCmp')}</span>
+              <span><b style={{ color: '#ff3b46' }}>●</b> {t('stint.legendInv')}</span>
             </div>
           </div>
 
@@ -541,7 +555,12 @@ export function StintReportView({
                     key={pt.lapNumber}
                     type="button"
                     onClick={() => onSelectCompareLapIndex?.(pt.lapIndex)}
-                    title={`Lap ${pt.lapNumber}: ${fmtTime(pt.lapTimeMs / 1000)}${pt.valid ? '' : ' (invalid)'}${pt.deltaToBestS != null ? ` (${fmtSigned(pt.deltaToBestS)})` : ''}`}
+                    title={t('stint.lapTooltip', {
+                      lap: pt.lapNumber,
+                      time: fmtTime(pt.lapTimeMs / 1000),
+                      invalid: pt.valid ? '' : t('stint.invalidSuffix'),
+                      delta: pt.deltaToBestS != null ? ` (${fmtSigned(pt.deltaToBestS)})` : '',
+                    })}
                     style={{
                       flex: '1 1 28px',
                       minWidth: 28,
@@ -587,7 +606,7 @@ export function StintReportView({
             </div>
           ) : (
             <div style={{ fontSize: 12.5, color: 'var(--tx-2)', padding: '24px 0', textAlign: 'center' }}>
-              Complete at least 1 full lap to plot your stint pace progression.
+              {t('stint.needOneFullLap')}
             </div>
           )}
         </div>
@@ -599,13 +618,15 @@ export function StintReportView({
           <div>
             <div style={{ fontSize: 14.5, fontWeight: 700 }}>
               {comparing && refLap && cmpLap
-                ? `Top Time Losses — Lap ${cmpLap.lapNumber} vs ${session.laps.includes(refLap) ? 'Ref' : 'PB'} Lap ${refLap.lapNumber}`
-                : 'Corner Breakdown'}
+                ? session.laps.includes(refLap)
+                  ? t('stint.topLossesTitleRef', { cmp: cmpLap.lapNumber, ref: refLap.lapNumber })
+                  : t('stint.topLossesTitlePb', { cmp: cmpLap.lapNumber, ref: refLap.lapNumber })
+                : t('stint.cornerBreakdownTitle')}
             </div>
             <div style={{ fontSize: 11.5, color: 'var(--tx-2)' }}>
               {comparing
-                ? 'Hover a corner to highlight it on the Track Map, or jump straight into 2D Ghost Replay.'
-                : 'Select a second lap (B) on the left to compare braking points, apex speed and exit throttle.'}
+                ? t('stint.topLossesSubCompare')
+                : t('stint.topLossesSubSingle')}
             </div>
           </div>
         </div>
@@ -632,8 +653,11 @@ export function StintReportView({
         ) : (
           <div className="card" style={{ padding: '16px 18px', fontSize: 13, color: 'var(--tx-1)' }}>
             {comparing
-              ? `Lap ${cmpLap?.lapNumber} matched or beat Reference Lap ${refLap?.lapNumber} across every detected corner!`
-              : 'Pick a Compare lap (B) in the lap list to see your top 3 corner time losses.'}
+              ? t('stint.matchedAllCorners', {
+                  cmp: cmpLap?.lapNumber ?? '',
+                  ref: refLap?.lapNumber ?? '',
+                })
+              : t('stint.pickLapBHint')}
           </div>
         )}
 
@@ -652,7 +676,7 @@ export function StintReportView({
             }}
           >
             <span className="mono" style={{ fontSize: 10.5, fontWeight: 800, color: '#2ee6a0', letterSpacing: '0.1em' }}>
-              FASTEST SECTORS ON LAP {cmpLap?.lapNumber}
+              {t('stint.fastestSectors', { lap: cmpLap?.lapNumber ?? '' })}
             </span>
             {report.topGains.map((c) => (
               <button
@@ -689,10 +713,10 @@ export function StintReportView({
             }}
           >
             <div style={{ fontSize: 13.5, fontWeight: 700 }}>
-              All Corners (T1–T{report.corners.length})
+              {t('stint.allCorners', { count: report.corners.length })}
             </div>
             <span className="mono" style={{ fontSize: 10.5, color: 'var(--tx-2)' }}>
-              SYNCED WITH 2D GHOST REPLAY
+              {t('stint.syncedReplay')}
             </span>
           </div>
           <div style={{ overflowX: 'auto' }}>
@@ -707,14 +731,14 @@ export function StintReportView({
             >
               <thead>
                 <tr style={{ color: 'var(--tx-2)', fontSize: 10, letterSpacing: '0.1em', borderBottom: '1px solid var(--line)' }}>
-                  <th style={{ padding: '9px 14px' }}>CORNER</th>
-                  <th style={{ padding: '9px 10px' }}>REF APEX</th>
-                  <th style={{ padding: '9px 10px' }}>BRAKE Δ</th>
-                  <th style={{ padding: '9px 10px' }}>APEX Δ</th>
-                  <th style={{ padding: '9px 10px' }}>EXIT Δ</th>
-                  <th style={{ padding: '9px 10px' }}>TIME Δ</th>
-                  <th style={{ padding: '9px 10px' }}>FOCUS</th>
-                  <th style={{ padding: '9px 14px', textAlign: 'right' }}>INSPECT</th>
+                  <th style={{ padding: '9px 14px' }}>{t('stint.col.corner')}</th>
+                  <th style={{ padding: '9px 10px' }}>{t('stint.col.refApex')}</th>
+                  <th style={{ padding: '9px 10px' }}>{t('stint.col.brakeDelta')}</th>
+                  <th style={{ padding: '9px 10px' }}>{t('stint.col.apexDelta')}</th>
+                  <th style={{ padding: '9px 10px' }}>{t('stint.col.exitDelta')}</th>
+                  <th style={{ padding: '9px 10px' }}>{t('stint.col.timeDelta')}</th>
+                  <th style={{ padding: '9px 10px' }}>{t('stint.col.focus')}</th>
+                  <th style={{ padding: '9px 14px', textAlign: 'right' }}>{t('stint.col.inspect')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -736,7 +760,7 @@ export function StintReportView({
                         {c.refMinSpeedKmh} km/h
                       </td>
                       <td style={{ padding: '9px 10px', color: 'var(--tx-1)' }}>
-                        {comparing ? fmtBrakeDelta(c.brakeDiffM) : '—'}
+                        {comparing ? fmtBrakeDelta(c.brakeDiffM, locale) : '—'}
                       </td>
                       <td
                         style={{
@@ -769,7 +793,7 @@ export function StintReportView({
                             background: fm.bg,
                           }}
                         >
-                          {fm.label}
+                          {t(fm.labelKey)}
                         </span>
                       </td>
                       <td style={{ padding: '9px 14px', textAlign: 'right', whiteSpace: 'nowrap' }}>
@@ -790,7 +814,7 @@ export function StintReportView({
                             onClick={() => onInspectCornerTraces(c.apexD)}
                             style={{ padding: '3px 8px', fontSize: 11 }}
                           >
-                            Traces
+                            {t('stint.card.traces')}
                           </button>
                         )}
                       </td>

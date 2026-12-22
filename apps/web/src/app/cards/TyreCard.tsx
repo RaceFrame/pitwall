@@ -1,4 +1,4 @@
-import { TyreTempGrid, Widget } from '@pitwall/ui';
+import { TyreTempGrid, useT, Widget } from '@pitwall/ui';
 import { TYRE_LABELS } from '@pitwall/core';
 import type { TelemetryFrame } from '@pitwall/telemetry';
 
@@ -8,10 +8,11 @@ export interface TyreCardProps {
 
 /** Tyre temperatures (colour-coded) plus the matching pressure readouts. */
 export function TyreCard({ frame }: TyreCardProps) {
+  const { t } = useT();
   const { tempC, pressureKpa } = frame.tyres;
 
   return (
-    <Widget title="Tyres" className="h-full">
+    <Widget title={t('web.hud.tyres')} className="h-full">
       <div className="flex flex-col gap-4">
         <TyreTempGrid tempC={tempC} />
 

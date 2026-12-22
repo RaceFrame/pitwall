@@ -53,4 +53,13 @@ describe('enduranceWidgets helpers', () => {
     expect(skyLabel(10)).toBe('STORM');
     expect(skyLabel(42)).toBe('42%');
   });
+
+  it('localizes weather, grip and wetness labels in French', () => {
+    expect(gripLevelLabel(0, 'fr')).toBe('VERTE');
+    expect(gripLevelLabel(3, 'fr')).toBe('ÉLEVÉ');
+    expect(wetnessLabel(0.01, 'fr').label).toBe('SEC');
+    expect(wetnessLabel(0.8, 'fr').label).toBe('DÉTREMPÉ');
+    expect(skyLabel(0, 'fr')).toBe('DÉGAGÉ');
+    expect(skyLabel(10, 'fr')).toBe('ORAGE');
+  });
 });

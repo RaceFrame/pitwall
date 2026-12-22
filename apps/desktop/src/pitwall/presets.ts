@@ -4,13 +4,16 @@
    Ultimate (Sprint, Endurance, Quali / Hotlap) that also work
    cleanly across iRacing and ACC.
    ============================================================ */
+import type { TranslationKey } from '@pitwall/core';
 import type { ProfileLayout } from '../store/profiles';
 
 export interface LayoutPreset {
   id: string;
   name: string;
+  nameKey: TranslationKey;
   short: string;
   tagline: string;
+  taglineKey: TranslationKey;
   active: string[];
   layout: ProfileLayout;
 }
@@ -44,8 +47,10 @@ export const LAYOUT_PRESETS: LayoutPreset[] = [
   {
     id: 'lmu_sprint',
     name: 'LMU Sprint',
+    nameKey: 'preset.lmu_sprint.name',
     short: 'Sprint',
     tagline: 'Clean racing HUD for 20–40 min Daily Races: inputs, delta, radar, relative, tyres & track limits.',
+    taglineKey: 'preset.lmu_sprint.tagline',
     active: ['inputs', 'delta', 'radar', 'relative', 'tires', 'lmu_hud'],
     layout: withOverrides({
       lmu_hud: { x: 84, y: 78, frameless: true, opacity: 0.84 },
@@ -54,8 +59,10 @@ export const LAYOUT_PRESETS: LayoutPreset[] = [
   {
     id: 'lmu_endurance',
     name: 'LMU Endurance',
+    nameKey: 'preset.lmu_endurance.name',
     short: 'Endurance',
     tagline: 'Full WEC pit-wall HUD with Virtual Energy, Fuel Calc, Weather, Standings & Track Limits.',
+    taglineKey: 'preset.lmu_endurance.tagline',
     active: [
       'inputs',
       'delta',
@@ -73,8 +80,10 @@ export const LAYOUT_PRESETS: LayoutPreset[] = [
   {
     id: 'quali_hotlap',
     name: 'Quali / Hotlap',
+    nameKey: 'preset.quali_hotlap.name',
     short: 'Hotlap',
     tagline: 'Zero-distraction pace setup with Brake Coach, Ghost Inputs, Delta, Tyres & Electronics.',
+    taglineKey: 'preset.quali_hotlap.tagline',
     active: ['inputs', 'brake', 'delta', 'tires', 'electronics'],
     layout: withOverrides({
       electronics: { x: 1.5, y: 74, frameless: true, opacity: 0.82 },

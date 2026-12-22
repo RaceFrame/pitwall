@@ -6,6 +6,7 @@
  * deltas against the driver's own reference/best lap) strictly offline from
  * local recorded telemetry.
  */
+import { t as translate, type Locale } from '@pitwall/core';
 import {
   hasVirtualEnergyData,
   interpolateSample,
@@ -226,33 +227,48 @@ function buildCornerSummary(
   apexDeltaKmh: number,
   exitDeltaKmh: number,
   throttleDelayM: number | null,
+  locale?: Locale,
 ): { focus: CornerFocus; summary: string } {
   const parts: string[] = [];
 
   if (brakeDiffM !== null && Math.abs(brakeDiffM) >= 3) {
     parts.push(
       brakeDiffM > 0
-        ? `Braked ${Math.round(brakeDiffM)}m earlier`
-        : `Braked ${Math.round(Math.abs(brakeDiffM))}m later`,
+        ? translate('stintEngine.brakedEarlier', { m: Math.round(brakeDiffM) }, locale)
+        : translate('stintEngine.brakedLater', { m: Math.round(Math.abs(brakeDiffM)) }, locale),
     );
   }
   if (Math.abs(apexDeltaKmh) >= 2) {
-    parts.push(`${apexDeltaKmh > 0 ? '+' : ''}${Math.round(apexDeltaKmh)} km/h apex`);
+    parts.push(
+      translate(
+        'stintEngine.apexSpeed',
+        { delta: `${apexDeltaKmh > 0 ? '+' : ''}${Math.round(apexDeltaKmh)}` },
+        locale,
+      ),
+    );
   }
   if (throttleDelayM !== null && Math.abs(throttleDelayM) >= 3) {
     parts.push(
       throttleDelayM > 0
-        ? `full gas ${Math.round(throttleDelayM)}m later`
-        : `full gas ${Math.round(Math.abs(throttleDelayM))}m earlier`,
+        ? translate('stintEngine.fullGasLater', { m: Math.round(throttleDelayM) }, locale)
+        : translate('stintEngine.fullGasEarlier', { m: Math.round(Math.abs(throttleDelayM)) }, locale),
     );
   } else if (Math.abs(exitDeltaKmh) >= 2) {
-    parts.push(`${exitDeltaKmh > 0 ? '+' : ''}${Math.round(exitDeltaKmh)} km/h exit`);
+    parts.push(
+      translate(
+        'stintEngine.exitSpeed',
+        { delta: `${exitDeltaKmh > 0 ? '+' : ''}${Math.round(exitDeltaKmh)}` },
+        locale,
+      ),
+    );
   }
 
   if (Math.abs(deltaS) < 0.025) {
     return {
       focus: 'clean',
-      summary: parts.length ? parts.join(' · ') : 'Matched your reference pace cleanly',
+      summary: parts.length
+        ? parts.join(' · ')
+        : translate('stintEngine.matchedCleanly', undefined, locale),
     };
   }
 
@@ -276,8 +292,8 @@ function buildCornerSummary(
       focus,
       summary:
         deltaS > 0
-          ? 'Slightly slower line through the corner'
-          : 'Carried stronger momentum through the corner',
+          ? translate('stintEngine.slowerLine', undefined, locale)
+          : translate('stintEngine.strongerMomentum', undefined, locale),
     };
   }
 
@@ -292,6 +308,7 @@ export function buildStintReport(
   session: RecordedSession,
   refLap: RecordedLap | undefined,
   cmpLap: RecordedLap | undefined,
+  locale?: Locale,
 ): StintReport {
   const refSamples = refLap ? sanitizeLapSamples(refLap.samples) : [];
   const comparing = Boolean(refLap && cmpLap && refLap !== cmpLap);
@@ -376,8 +393,11 @@ export function buildStintReport(
         : null;
 
     const { focus, summary } = comparing
-      ? buildCornerSummary(deltaS, brakeDiffM, apexSpeedDeltaKmh, exitSpeedDeltaKmh, throttleDelayM)
-      : { focus: 'clean' as CornerFocus, summary: `Apex ${Math.round(seg.refMinSpeedKmh)} km/h` };
+      ? buildCornerSummary(deltaS, brakeDiffM, apexSpeedDeltaKmh, exitSpeedDeltaKmh, throttleDelayM, locale)
+      : {
+          focus: 'clean' as CornerFocus,
+          summary: translate('stintEngine.apexOnly', { kmh: Math.round(seg.refMinSpeedKmh) }, locale),
+        };
 
     return {
       index: seg.index,
@@ -491,42 +511,58 @@ export function buildStintReport(
   const axes: StintScoreAxis[] = [
     {
       id: 'cleanliness',
-      label: 'Track Limits',
+      label: translate('stintEngine.axis.cleanliness', undefined, locale),
       score: cleanlinessScore,
       detail:
         completeLaps.length > 0
-          ? `${validComplete.length}/${completeLaps.length} valid complete laps`
-          : 'No complete laps yet',
+          ? translate(
+              'stintEngine.axis.cleanlinessDetail',
+              { valid: validComplete.length, complete: completeLaps.length },
+              locale,
+            )
+          : translate('stintEngine.axis.cleanlinessEmpty', undefined, locale),
       tone: scoreTone(cleanlinessScore),
     },
     {
       id: 'consistency',
-      label: 'Consistency',
+      label: translate('stintEngine.axis.consistency', undefined, locale),
       score: consistencyScore,
       detail:
         stdDevMs != null
-          ? `±${(stdDevMs / 1000).toFixed(2)}s σ across ${paceTimes.length} laps`
-          : 'Drive 2+ valid laps to measure σ',
+          ? translate(
+              'stintEngine.axis.consistencyDetail',
+              { sec: (stdDevMs / 1000).toFixed(2), laps: paceTimes.length },
+              locale,
+            )
+          : translate('stintEngine.axis.consistencyEmpty', undefined, locale),
       tone: scoreTone(consistencyScore),
     },
     {
       id: 'braking',
-      label: 'Brake Repeatability',
+      label: translate('stintEngine.axis.braking', undefined, locale),
       score: brakingScore,
       detail:
         brakeSpreadM != null
-          ? `±${brakeSpreadM.toFixed(1)}m avg brake marker spread`
-          : 'Drive 2+ valid laps to track markers',
+          ? translate(
+              'stintEngine.axis.brakingDetail',
+              { m: brakeSpreadM.toFixed(1) },
+              locale,
+            )
+          : translate('stintEngine.axis.brakingEmpty', undefined, locale),
       tone: scoreTone(brakingScore),
     },
     {
       id: 'execution',
-      label: 'Pace Execution',
+      label: translate('stintEngine.axis.execution', undefined, locale),
       score: executionScore,
       detail:
         avgValidLapMs != null && bestValidLapMs != null
-          ? `+${avgGapToBestS.toFixed(2)}s avg pace vs best lap`
-          : 'Baseline lap recorded',
+          ? translate(
+              'stintEngine.axis.executionDetail',
+              { sec: avgGapToBestS.toFixed(2) },
+              locale,
+            )
+          : translate('stintEngine.axis.executionEmpty', undefined, locale),
       tone: scoreTone(executionScore),
     },
   ];
@@ -564,34 +600,51 @@ export function buildStintReport(
     const worst = topLosses[0];
     const focusLabel =
       worst.focus === 'braking'
-        ? 'braking point'
+        ? translate('stintEngine.focusPhrase.braking', undefined, locale)
         : worst.focus === 'apex'
-          ? 'minimum apex speed'
-          : 'corner exit throttle';
+          ? translate('stintEngine.focusPhrase.apex', undefined, locale)
+          : translate('stintEngine.focusPhrase.exit', undefined, locale);
     takeaways.push(
-      `Priority corner: T${worst.index} (+${worst.deltaS.toFixed(3)}s) — focus on ${focusLabel} (${worst.summary.toLowerCase()}).`,
+      translate(
+        'stintEngine.takeaway.priorityCorner',
+        {
+          corner: worst.index,
+          delta: worst.deltaS.toFixed(3),
+          focus: focusLabel,
+          summary: worst.summary.toLowerCase(),
+        },
+        locale,
+      ),
     );
   }
   if (potentialGainS >= 0.08 && theoreticalBestMs != null) {
     takeaways.push(
-      `Your best individual corners in this stint already unlock −${potentialGainS.toFixed(3)}s of pace without changing setup.`,
+      translate('stintEngine.takeaway.potential', { gain: potentialGainS.toFixed(3) }, locale),
     );
   }
   if (brakeSpreadM != null && brakeSpreadM >= 6.5) {
     takeaways.push(
-      `Braking points varied by ±${brakeSpreadM.toFixed(1)}m across laps — picking a fixed visual marker will tighten lap times immediately.`,
+      translate('stintEngine.takeaway.brakeSpread', { m: brakeSpreadM.toFixed(1) }, locale),
     );
   } else if (invalidCompleteCount > 0 && cleanRatio < 0.75) {
     takeaways.push(
-      `${invalidCompleteCount} of ${completeLaps.length} complete laps were invalidated — keep a margin on exit kerbs to protect LMU track-limit points.`,
+      translate(
+        'stintEngine.takeaway.invalidLaps',
+        { invalid: invalidCompleteCount, complete: completeLaps.length },
+        locale,
+      ),
     );
   } else if (paceTrendS != null && paceTrendS <= -0.15) {
     takeaways.push(
-      `Strong progression: your second half of the stint averaged ${Math.abs(paceTrendS).toFixed(2)}s/lap faster than your opening laps.`,
+      translate(
+        'stintEngine.takeaway.improving',
+        { sec: Math.abs(paceTrendS).toFixed(2) },
+        locale,
+      ),
     );
   } else if (paceTrendS != null && paceTrendS >= 0.25) {
     takeaways.push(
-      `Pace dropped by +${paceTrendS.toFixed(2)}s/lap in the second half — watch front tyre temps and trail-braking scrub on longer stints.`,
+      translate('stintEngine.takeaway.dropoff', { sec: paceTrendS.toFixed(2) }, locale),
     );
   }
 

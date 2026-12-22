@@ -1,4 +1,5 @@
 import { useMemo, type MouseEvent } from 'react';
+import { useT } from '@pitwall/ui';
 import {
   buildSmoothSvgPath,
   findNearestTrackPoint,
@@ -50,8 +51,10 @@ export function TrackMapCard({
   deltaMap,
   hoverDist,
   onHover,
-  emptyHint = 'No track coordinates saved in this session. Drive a new lap in LMU to record the real circuit map and delta heatmap.',
+  emptyHint,
 }: TrackMapCardProps) {
+  const { t } = useT();
+  const resolvedEmptyHint = emptyHint ?? t('trackMap.emptyHint');
   const activePoints = comparing && deltaMap.points.length > 1 ? deltaMap.points : singlePoints;
   const hasMap = activePoints.length >= 10;
 
@@ -104,9 +107,9 @@ export function TrackMapCard({
         }}
       >
         <div>
-          <div style={{ fontSize: 14, fontWeight: 700 }}>Track Map</div>
+          <div style={{ fontSize: 14, fontWeight: 700 }}>{t('trackMap.title')}</div>
           <div style={{ fontSize: 11, color: 'var(--tx-2)' }}>
-            {comparing ? 'Delta heatmap · B vs A' : 'Recorded circuit line'}
+            {comparing ? t('trackMap.subCompare') : t('trackMap.subSingle')}
           </div>
         </div>
         {hoverDist !== null && hasMap && (
@@ -211,28 +214,28 @@ export function TrackMapCard({
               <>
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                   <span style={{ width: 8, height: 8, borderRadius: 99, background: '#2ee6a0' }} />
-                  B faster
+                  {t('trackMap.bFaster')}
                 </span>
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                   <span style={{ width: 8, height: 8, borderRadius: 99, background: '#ff3b46' }} />
-                  B slower
+                  {t('trackMap.bSlower')}
                 </span>
-                <span style={{ marginLeft: 'auto' }}>S/F white</span>
+                <span style={{ marginLeft: 'auto' }}>{t('trackMap.sfWhite')}</span>
               </>
             ) : (
               <>
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                   <span style={{ width: 8, height: 8, borderRadius: 99, background: REF_COLOR }} />
-                  Lap A
+                  {t('trackMap.lapA')}
                 </span>
-                <span style={{ marginLeft: 'auto' }}>Pick Lap B for heatmap</span>
+                <span style={{ marginLeft: 'auto' }}>{t('trackMap.pickLapB')}</span>
               </>
             )}
           </div>
         </div>
       ) : (
         <div style={{ padding: '18px 14px', fontSize: 12, color: 'var(--tx-2)', lineHeight: 1.5 }}>
-          {emptyHint}
+          {resolvedEmptyHint}
         </div>
       )}
     </div>

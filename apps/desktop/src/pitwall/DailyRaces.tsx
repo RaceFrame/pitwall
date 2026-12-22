@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useT } from '@pitwall/ui';
 import type { RecordedSessionSummary as Row } from '@pitwall/analysis';
 import {
   cacheKey,
@@ -12,8 +13,8 @@ import {
 } from './dailySchedule';
 import './driverProfile.css';
 
-const stamp = (at: number) =>
-  new Date(at).toLocaleString(undefined, {
+const stamp = (at: number, intlLocale: string) =>
+  new Date(at).toLocaleString(intlLocale, {
     weekday: 'short',
     day: 'numeric',
     month: 'short',
@@ -31,6 +32,7 @@ export function DailyRaces({
   plan: Plan | null;
   onPlan: (plan: Plan | null) => void;
 }) {
+  const { intlLocale, t } = useT();
   const [schedule, setSchedule] = useState(readSchedule);
   const [custom, setCustom] = useState(readCustom);
   const [now, setNow] = useState(Date.now);
@@ -83,9 +85,9 @@ export function DailyRaces({
       setSchedule(data);
       setSeries('');
       choose('');
-      setMessage('Calendar checked.');
+      setMessage(t('daily.calendarChecked'));
     } catch {
-      setMessage('No verified update available. Keeping saved races.');
+      setMessage(t('daily.noVerifiedUpdate'));
     } finally {
       setBusy(false);
     }
@@ -96,55 +98,50 @@ export function DailyRaces({
       localStorage.setItem(customKey, JSON.stringify(list));
       setMessage('');
     } catch {
-      setMessage(
-        'Local storage unavailable. Changes last until you leave this screen.',
-      );
+      setMessage(t('daily.storageUnavailable'));
     }
   }
   return (
     <section className="card dp daily">
       <div className="dp-row">
-        <h3>Daily Races</h3>
+        <h3>{t('daily.title')}</h3>
         <button className="btn ghost" onClick={refresh} disabled={busy}>
-          {busy ? 'Checking…' : 'Check for updates'}
+          {busy ? t('daily.checking') : t('daily.checkUpdates')}
         </button>
       </div>
       <span>
-        Community schedule · LMU Tools / LMU Schedule ·{' '}
-        {Intl.DateTimeFormat().resolvedOptions().timeZone} · Confirm session
-        times in RaceControl.
+        {t('daily.scheduleNote', {
+          tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        })}
       </span>
       {Date.parse(schedule.until) <= now && (
-        <span role="status">
-          The published schedule has expired. Check for updates or add a session
-          below.
-        </span>
+        <span role="status">{t('daily.expired')}</span>
       )}
       {race && (
         <>
           <div className="dp-select">
             <select
-              aria-label="Filter series"
+              aria-label={t('daily.filterSeriesAria')}
               value={filter}
               onChange={(e) => {
                 setSeries(e.target.value);
                 choose('');
               }}
             >
-              <option value="">All series</option>
+              <option value="">{t('daily.allSeries')}</option>
               {names.map((name) => (
                 <option key={name}>{name}</option>
               ))}
             </select>
             <select
-              aria-label="Daily race"
+              aria-label={t('daily.dailyRaceAria')}
               value={id(race)}
               onChange={(e) => choose(e.target.value)}
             >
               {options.map((s) => (
                 <option key={id(s)} value={id(s)}>
-                  {stamp(s.at)} · {s.name} · {s.track} ({s.layout}) ·{' '}
-                  {s.minutes} min{s.custom ? ' · Saved' : ''}
+                  {stamp(s.at, intlLocale)} · {s.name} · {s.track} ({s.layout}) ·{' '}
+                  {s.minutes} min{s.custom ? t('daily.savedTag') : ''}
                 </option>
               ))}
             </select>
@@ -156,16 +153,17 @@ export function DailyRaces({
               </div>
               <h3>{race.name}</h3>
             </div>
-            <b className="mono">In {Math.ceil((race.at - now) / 60000)} min</b>
+            <b className="mono">
+              {t('daily.startsInMin', {
+                min: Math.ceil((race.at - now) / 60000),
+              })}
+            </b>
           </div>
           {selected ? (
             <>
-              <span>
-                Choose your recording and check the car class and layout before
-                planning.
-              </span>
+              <span>{t('daily.chooseRecording')}</span>
               <select
-                aria-label="Practice recording"
+                aria-label={t('daily.practiceRecordingAria')}
                 value={selected.id}
                 onChange={(e) => {
                   setRecord(e.target.value);
@@ -174,7 +172,7 @@ export function DailyRaces({
               >
                 {candidates.map((s) => (
                   <option value={s.id} key={s.id}>
-                    {s.carName} · {s.trackName} · {stamp(s.startedAtMs)}
+                    {s.carName} · {s.trackName} · {stamp(s.startedAtMs, intlLocale)}
                   </option>
                 ))}
               </select>
@@ -187,14 +185,11 @@ export function DailyRaces({
                   } else setNow(Date.now());
                 }}
               >
-                Prepare {race.minutes} min race
+                {t('daily.prepareRace', { min: race.minutes })}
               </button>
             </>
           ) : (
-            <span>
-              Record a lap at {race.track} in an eligible car to personalize
-              this race.
-            </span>
+            <span>{t('daily.recordToPersonalize', { track: race.track })}</span>
           )}
           {race.custom && (
             <button
@@ -204,13 +199,13 @@ export function DailyRaces({
                 choose('');
               }}
             >
-              Remove saved race
+              {t('daily.removeSaved')}
             </button>
           )}
         </>
       )}
       <details>
-        <summary>Add a race from RaceControl</summary>
+        <summary>{t('daily.addFromRaceControl')}</summary>
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -235,14 +230,14 @@ export function DailyRaces({
               !entry.cars ||
               !entry.layout
             ) {
-              setMessage('Enter all fields and choose a future local time.');
+              setMessage(t('daily.fillAllFields'));
               return;
             }
             const list = custom.filter(
               (s) => s.at > Date.now() && id(s) !== id(entry),
             );
             if (list.length >= 50) {
-              setMessage('Remove a saved race first.');
+              setMessage(t('daily.removeFirst'));
               return;
             }
             save([...list, entry]);
@@ -254,39 +249,39 @@ export function DailyRaces({
         >
           <div className="race-fields">
             <label>
-              Series
+              {t('daily.field.series')}
               <input name="name" required maxLength={100} />
             </label>
             <label>
-              Track
+              {t('daily.field.track')}
               <input list="dailyTracks" name="track" required maxLength={100} />
             </label>
             <datalist id="dailyTracks">
-              {[...new Set(rows.map((s) => s.trackName))].map((t) => (
-                <option value={t} key={t} />
+              {[...new Set(rows.map((s) => s.trackName))].map((tr) => (
+                <option value={tr} key={tr} />
               ))}
             </datalist>
             <label>
-              Layout
+              {t('daily.field.layout')}
               <input name="layout" placeholder="WEC" required maxLength={100} />
             </label>
             <label>
-              Classes
+              {t('daily.field.classes')}
               <input name="cars" required maxLength={100} />
             </label>
             <label>
-              Race minutes
+              {t('daily.field.minutes')}
               <input name="minutes" type="number" min={1} max={1440} required />
             </label>
           </div>
           <div className="race-fields">
             <label>
-              Session start · local time
+              {t('daily.field.start')}
               <input type="datetime-local" name="time" required />
             </label>
           </div>
           <button className="btn primary" type="submit">
-            Save locally
+            {t('daily.saveLocally')}
           </button>
         </form>
       </details>
@@ -294,11 +289,14 @@ export function DailyRaces({
       {plan && (
         <div className="dp-row">
           <strong>
-            Plan · {plan.race.name} · {stamp(plan.race.at)}{' '}
-            {plan.race.at <= now ? '· Started' : ''}
+            {t('daily.planPrefix', {
+              name: plan.race.name,
+              time: stamp(plan.race.at, intlLocale),
+            })}
+            {plan.race.at <= now ? t('daily.startedTag') : ''}
           </strong>
           <button className="btn ghost" onClick={() => onPlan(null)}>
-            Clear plan
+            {t('daily.clearPlan')}
           </button>
         </div>
       )}

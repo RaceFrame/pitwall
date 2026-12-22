@@ -4,6 +4,7 @@
  *
  * Types mirror `apps/desktop/src-tauri/src/telemetry/recorder.rs` (serde camelCase).
  */
+import { formatRelativeTimeLocalized, type Locale } from '@pitwall/core';
 import type { SessionType, SimSource } from '@pitwall/telemetry';
 
 export interface LapSample {
@@ -155,20 +156,8 @@ const VALID_SESSION_TYPES = new Set<SessionType>(['practice', 'qualifying', 'rac
 const lerp = (a: number, b: number, f: number) => a + (b - a) * f;
 
 /** Human-readable "time since" label for a saved-at timestamp (epoch ms). */
-export function formatRelativeTime(ts: number, now = Date.now()): string {
-  const sec = Math.max(0, Math.floor((now - ts) / 1000));
-  if (sec < 60) return 'Just now';
-  const min = Math.floor(sec / 60);
-  if (min < 60) return `${min} min ago`;
-  const hr = Math.floor(min / 60);
-  if (hr < 24) return `${hr}h ago`;
-  const day = Math.floor(hr / 24);
-  if (day === 1) return 'Yesterday';
-  if (day < 7) return `${day} days ago`;
-  const wk = Math.floor(day / 7);
-  if (wk < 5) return `${wk} week${wk > 1 ? 's' : ''} ago`;
-  const mo = Math.floor(day / 30);
-  return `${mo} month${mo > 1 ? 's' : ''} ago`;
+export function formatRelativeTime(ts: number, now = Date.now(), locale?: Locale): string {
+  return formatRelativeTimeLocalized(ts, now, locale);
 }
 
 /** Build a lightweight summary card model from a full recorded session. */

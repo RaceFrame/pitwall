@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { fmtTime } from '@pitwall/ui';
+import { t as translate, type Locale } from '@pitwall/core';
+import { fmtTime, useT } from '@pitwall/ui';
 import {
   buildCoaching,
   evaluateGoal,
@@ -11,34 +12,39 @@ import {
 import { comboKey } from './driverMetrics';
 import './coach.css';
 
-function objective(goal: Coaching) {
+function objective(goal: Coaching, locale: Locale) {
   if (goal.exercise)
-    return (
-      'T' +
-      goal.exercise.corner.index +
-      ' in ' +
-      (goal.exercise.targetMs / 1000).toFixed(3) +
-      ' s or less'
+    return translate(
+      'coach.cornerObjective',
+      {
+        corner: goal.exercise.corner.index,
+        sec: (goal.exercise.targetMs / 1000).toFixed(3),
+      },
+      locale,
     );
   return goal.targetLapMs == null
-    ? 'Complete three clean laps'
-    : 'Lap time ≤ ' + fmtTime(goal.targetLapMs / 1000);
+    ? translate('coach.completeThreeClean', undefined, locale)
+    : translate(
+        'coach.lapTimeUnder',
+        { time: fmtTime(goal.targetLapMs / 1000) },
+        locale,
+      );
 }
-function instruction(goal: Coaching) {
+function instruction(goal: Coaching, locale: Locale) {
   const corner = goal.exercise?.corner;
   if (!corner)
     return goal.targetLapMs == null
-      ? 'Set a baseline before working on individual corners.'
-      : 'Stay within 1% of your best lap from this session.';
+      ? translate('coach.instr.baseline', undefined, locale)
+      : translate('coach.instr.stayWithin1', undefined, locale);
   if (corner.focus === 'braking')
-    return 'Compare brake onset in the replay. Use the same trackside marker each lap.';
+    return translate('coach.instr.braking', undefined, locale);
   if (corner.focus === 'apex')
-    return 'Compare the line at turn-in and the minimum speed at the apex.';
+    return translate('coach.instr.apex', undefined, locale);
   if ((corner.throttleDelayM ?? 0) >= 5)
-    return 'Check when you unwind the steering and return to full throttle.';
+    return translate('coach.instr.throttle', undefined, locale);
   if (corner.exitSpeedDeltaKmh <= -4)
-    return 'Compare your exit line and speed as the steering straightens.';
-  return 'Compare the entry and exit lines in the replay. Aim to halve the gap.';
+    return translate('coach.instr.exit', undefined, locale);
+  return translate('coach.instr.default', undefined, locale);
 }
 interface Props {
   session: RecordedSession;
@@ -47,7 +53,8 @@ interface Props {
   replay?: (ref: number, cmp: number, corner: number) => void;
 }
 export function CoachCard({ session, history, demo = false, replay }: Props) {
-  const goal = useMemo(() => buildCoaching(session), [session]);
+  const { locale, intlLocale, t } = useT();
+  const goal = useMemo(() => buildCoaching(session, locale), [session, locale]);
   const previous = demo
     ? undefined
     : history
@@ -73,7 +80,7 @@ export function CoachCard({ session, history, demo = false, replay }: Props) {
           comboKey(record) === comboKey(session);
         setLoaded({
           row: previous,
-          goal: matches ? buildCoaching(record) : null,
+          goal: matches ? buildCoaching(record, locale) : null,
         });
       })
       .catch(() => {
@@ -82,7 +89,7 @@ export function CoachCard({ session, history, demo = false, replay }: Props) {
     return () => {
       active = false;
     };
-  }, [previous, session]);
+  }, [previous, session, locale]);
   const prior = previous && loaded?.row === previous ? loaded.goal : undefined;
   const progress = useMemo(
     () => (prior ? evaluateGoal(prior, session) : null),
@@ -98,14 +105,15 @@ export function CoachCard({ session, history, demo = false, replay }: Props) {
       : null;
   const drill = goal.exercise;
   return (
-    <section className="card stint-coach" aria-label="PITWALL Coach">
+    <section className="card stint-coach" aria-label={t('coach.aria')}>
       <div className="coach-line">
         <strong className="coach-label">
-          PITWALL COACH{demo ? ' · DEMO' : ''}
+          {t('coach.label')}
+          {demo ? t('coach.demoSuffix') : ''}
         </strong>
         {goal.score != null && (
           <strong className="mono">
-            Stint {goal.score}/100{' '}
+            {t('coach.stintScore', { score: goal.score })}{' '}
             {delta != null && (
               <span
                 style={{
@@ -117,8 +125,7 @@ export function CoachCard({ session, history, demo = false, replay }: Props) {
                         : 'var(--tx-1)',
                 }}
               >
-                {delta > 0 ? '+' : ''}
-                {delta} pts
+                {t('coach.pts', { delta: `${delta > 0 ? '+' : ''}${delta}` })}
               </span>
             )}
           </strong>
@@ -129,13 +136,13 @@ export function CoachCard({ session, history, demo = false, replay }: Props) {
           <div className="coach-line">
             <strong>
               {progress.achieved
-                ? 'Goal reached'
+                ? t('coach.goalReached')
                 : progress.measured
-                  ? 'Previous goal'
-                  : 'No comparable laps'}{' '}
-              · {objective(prior)}
+                  ? t('coach.previousGoal')
+                  : t('coach.noComparableLaps')}{' '}
+              · {objective(prior, locale)}
             </strong>
-            <span>{new Date(previous.startedAtMs).toLocaleDateString()}</span>
+            <span>{new Date(previous.startedAtMs).toLocaleDateString(intlLocale)}</span>
           </div>
           <div className="coach-track">
             <div
@@ -148,25 +155,30 @@ export function CoachCard({ session, history, demo = false, replay }: Props) {
           </div>
           <div className="coach-line">
             <span>
-              Best run {progress.bestRun} / {prior.repetitions} consecutive laps
-              · {progress.hits} of {progress.measured} measured laps on target
+              {t('coach.bestRun', {
+                bestRun: progress.bestRun,
+                reps: prior.repetitions,
+                hits: progress.hits,
+                measured: progress.measured,
+              })}
             </span>
             {pace != null && (
               <span className="mono">
-                Best lap {pace > 0 ? '+' : ''}
-                {pace.toFixed(3)} s
+                {t('coach.bestLapDelta', {
+                  delta: `${pace > 0 ? '+' : ''}${pace.toFixed(3)}`,
+                })}
               </span>
             )}
           </div>
         </div>
       )}
-      {prior === null && <span>Previous recording unavailable.</span>}
+      {prior === null && <span>{t('coach.prevUnavailable')}</span>}
       <div className="coach-line">
         <div>
           <div className="coach-label">
-            Next session · {goal.repetitions} consecutive valid laps
+            {t('coach.nextSessionReps', { reps: goal.repetitions })}
           </div>
-          <h3>{objective(goal)}</h3>
+          <h3>{objective(goal, locale)}</h3>
         </div>
         {drill && replay && (
           <button
@@ -175,19 +187,22 @@ export function CoachCard({ session, history, demo = false, replay }: Props) {
               replay(drill.refIndex, drill.exampleIndex, drill.corner.index)
             }
           >
-            Replay T{drill.corner.index}
+            {t('coach.replayCorner', { corner: drill.corner.index })}
           </button>
         )}
       </div>
       {drill && (
         <p>
-          Lost at least 0.050 s on {drill.occurrences} laps versus this
-          session’s best (L{session.laps[drill.refIndex].lapNumber}). Example L
-          {session.laps[drill.exampleIndex].lapNumber} · +
-          {(drill.typicalLossMs / 1000).toFixed(3)} s · {drill.corner.summary}
+          {t('coach.drillSummary', {
+            count: drill.occurrences,
+            refLap: session.laps[drill.refIndex].lapNumber,
+            exampleLap: session.laps[drill.exampleIndex].lapNumber,
+            loss: (drill.typicalLossMs / 1000).toFixed(3),
+            summary: drill.corner.summary,
+          })}
         </p>
       )}
-      <p>{instruction(goal)}</p>
+      <p>{instruction(goal, locale)}</p>
     </section>
   );
 }

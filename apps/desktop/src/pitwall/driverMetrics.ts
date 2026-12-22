@@ -1,3 +1,4 @@
+import { t as translate, type Locale } from '@pitwall/core';
 import {
   buildStintReport,
   isCompleteLap,
@@ -52,9 +53,9 @@ function variation(values: number[]) {
   );
 }
 
-export function driverMetrics(session: RecordedSession, pbMs: number | null) {
+export function driverMetrics(session: RecordedSession, pbMs: number | null, locale?: Locale) {
   const best = personalLap(session);
-  const report = buildStintReport(session, best, undefined);
+  const report = buildStintReport(session, best, undefined, locale);
   const valid = session.laps.filter(
     (l) => l.valid && l.lapTimeMs >= 5000 && isCompleteLap(l),
   );
@@ -80,34 +81,34 @@ export function driverMetrics(session: RecordedSession, pbMs: number | null) {
     best && pbMs ? (Math.max(0, best.lapTimeMs - pbMs) / pbMs) * 100 : null;
   const axes = [
     {
-      label: 'Pace',
+      label: translate('metrics.axis.pace', undefined, locale),
       score: gap == null ? null : score(100 - gap * 10),
       detail:
         gap == null
-          ? 'Set a valid lap'
-          : '+' + gap.toFixed(2) + '% vs personal best',
-      goal: 'Aim for three clean laps within 1% of your personal best.',
+          ? translate('metrics.pace.setValid', undefined, locale)
+          : translate('metrics.pace.gap', { gap: gap.toFixed(2) }, locale),
+      goal: translate('metrics.pace.goal', undefined, locale),
     },
     {
-      label: 'Braking',
+      label: translate('metrics.axis.braking', undefined, locale),
       score: report.brakeSpreadM == null ? null : axis('braking').score,
       detail:
         report.brakeSpreadM == null
-          ? 'Repeat a braking zone'
+          ? translate('metrics.braking.repeat', undefined, locale)
           : axis('braking').detail,
-      goal: 'Use one fixed brake marker for three laps. Aim for less than 5 m of spread.',
+      goal: translate('metrics.braking.goal', undefined, locale),
     },
     {
-      label: 'Consistency',
+      label: translate('metrics.axis.consistency', undefined, locale),
       score: report.stdDevMs == null ? null : axis('consistency').score,
       detail:
         report.stdDevMs == null
-          ? 'Record two valid laps'
+          ? translate('metrics.consistency.recordTwo', undefined, locale)
           : axis('consistency').detail,
-      goal: 'Run a five-lap stint and keep the lap time spread below 0.5 s.',
+      goal: translate('metrics.consistency.goal', undefined, locale),
     },
     {
-      label: 'Management',
+      label: translate('metrics.axis.management', undefined, locale),
       score: management.length
         ? score(
             100 - (5 * management.reduce((a, b) => a + b)) / management.length,
@@ -116,21 +117,35 @@ export function driverMetrics(session: RecordedSession, pbMs: number | null) {
       detail:
         [
           burn != null &&
-            (energy != null ? 'VE' : 'Fuel') + ' ±' + burn.toFixed(1) + '%',
-          temp != null && 'Tyre temp ±' + temp.toFixed(1) + '%',
+            (energy != null
+              ? 'VE'
+              : translate('metrics.management.fuel', undefined, locale)) +
+              ' ±' +
+              burn.toFixed(1) +
+              '%',
+          temp != null &&
+            translate(
+              'metrics.management.tyreTemp',
+              { pct: temp.toFixed(1) },
+              locale,
+            ),
         ]
           .filter(Boolean)
-          .join(' · ') || 'Need repeated sensor readings',
-      goal: 'Repeat the same lift points for three laps and compare consumption and tyre temperatures.',
+          .join(' · ') ||
+        translate('metrics.management.needSensors', undefined, locale),
+      goal: translate('metrics.management.goal', undefined, locale),
     },
     {
-      label: 'Clean laps',
+      label: translate('metrics.axis.cleanLaps', undefined, locale),
       score: report.completeLapCount
         ? score((100 * valid.length) / report.completeLapCount)
         : null,
-      detail:
-        valid.length + ' / ' + report.completeLapCount + ' complete laps valid',
-      goal: 'Bank three valid laps in a row before pushing the limits.',
+      detail: translate(
+        'metrics.clean.detail',
+        { valid: valid.length, complete: report.completeLapCount },
+        locale,
+      ),
+      goal: translate('metrics.clean.goal', undefined, locale),
     },
   ];
   const ranked = axes

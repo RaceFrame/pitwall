@@ -12,6 +12,9 @@ export type { WidgetFrameProps } from './pitwall/WidgetFrame';
 export { HudStyleProvider, useHudStyle } from './pitwall/hudStyle';
 export type { HudStyle } from './pitwall/hudStyle';
 
+export { LanguageSwitcher, useLocale, useT } from './pitwall/i18n';
+export type { LanguageSwitcherProps } from './pitwall/i18n';
+
 export {
   buildSyntheticReferenceLap,
   computeBrakeCue,

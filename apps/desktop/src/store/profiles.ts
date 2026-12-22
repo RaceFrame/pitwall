@@ -7,6 +7,7 @@
  * the Profiles screen shows real data the user created rather than placeholders.
  */
 import { create } from 'zustand';
+import { formatRelativeTimeLocalized, type Locale } from '@pitwall/core';
 import type { SimSource } from '@pitwall/telemetry';
 
 /** Widget placement (mirrors editor `Layout`): position as percentages of the
@@ -81,18 +82,6 @@ export const useProfilesStore = create<ProfilesState>((set, get) => ({
 }));
 
 /** Human-readable "time since" label for a saved-at timestamp. */
-export function formatRelative(ts: number, now = Date.now()): string {
-  const sec = Math.max(0, Math.floor((now - ts) / 1000));
-  if (sec < 60) return 'Just now';
-  const min = Math.floor(sec / 60);
-  if (min < 60) return `${min} min ago`;
-  const hr = Math.floor(min / 60);
-  if (hr < 24) return `${hr}h ago`;
-  const day = Math.floor(hr / 24);
-  if (day === 1) return 'Yesterday';
-  if (day < 7) return `${day} days ago`;
-  const wk = Math.floor(day / 7);
-  if (wk < 5) return `${wk} week${wk > 1 ? 's' : ''} ago`;
-  const mo = Math.floor(day / 30);
-  return `${mo} month${mo > 1 ? 's' : ''} ago`;
+export function formatRelative(ts: number, now = Date.now(), locale?: Locale): string {
+  return formatRelativeTimeLocalized(ts, now, locale);
 }

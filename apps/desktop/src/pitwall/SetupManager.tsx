@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
+import { useT } from '@pitwall/ui';
 import './setupManager.css';
 
 type Item = { track: string; file: string; vehicle: string | null };
@@ -21,6 +22,7 @@ const title = (id: string) =>
   id.replace(/Setting$/, '').replace(/([a-z])([A-Z])/g, '$1 $2');
 
 export function SetupManager() {
+  const { t } = useT();
   const [generation, setGeneration] = useState(0);
   const [library, setLibrary] = useState<Library>();
   const [filter, setFilter] = useState('');
@@ -47,11 +49,7 @@ export function SetupManager() {
         setSource(lib.items.find((item) => item.vehicle));
       setMessage(
         created
-          ? 'Saved ' +
-              created.track +
-              ' / ' +
-              created.file +
-              '. Load the new setup in the LMU garage.'
+          ? t('setup.savedNotice', { track: created.track, file: created.file })
           : '',
       );
     } catch (e) {
@@ -71,39 +69,37 @@ export function SetupManager() {
   return (
     <div className="scroll page-anim setup-page">
       <div className="setup-header">
-        <h2>Setup library</h2>
+        <h2>{t('setup.libraryTitle')}</h2>
         {desktop && (
           <button
             className="btn"
             disabled={loading}
             onClick={() => void refresh()}
           >
-            Refresh
+            {t('common.refresh')}
           </button>
         )}
       </div>
       {!desktop && (
-        <div className="card">
-          Open PITWALL Desktop to read and create local LMU setups. Browser
-          previews cannot access your Steam files.
-        </div>
+        <div className="card">{t('setup.desktopOnly')}</div>
       )}
       {message && <p role="status">{message}</p>}
       {library && (
         <div className="setup-layout">
           <aside className="card">
             <input
-              aria-label="Filter setups"
-              placeholder="Circuit, car or filename"
+              aria-label={t('setup.filterAria')}
+              placeholder={t('setup.filterPlaceholder')}
               value={filter}
               onChange={(e) => setFilter(e.target.value)}
             />
             <p>
-              {visible?.length} of {library.items.length} setups
+              {t('setup.countOf', {
+                visible: visible?.length ?? 0,
+                total: library.items.length,
+              })}
             </p>
-            {!library.items.length && (
-              <p>Save a base setup in the LMU garage and refresh.</p>
-            )}
+            {!library.items.length && <p>{t('setup.emptyHint')}</p>}
             {visible?.map((row) => (
               <button
                 className="setup-source"
@@ -116,7 +112,7 @@ export function SetupManager() {
               >
                 <b>{row.track}</b>
                 <strong>{row.file}</strong>
-                <span>{row.vehicle ?? 'Unsupported format'}</span>
+                <span>{row.vehicle ?? t('setup.unsupported')}</span>
               </button>
             ))}
           </aside>
@@ -143,6 +139,7 @@ function Editor({
   tracks: string[];
   onSaved: (p: Preview) => Promise<void>;
 }) {
+  const { t } = useT();
   const [setup, setSetup] = useState<Setup>();
   const [error, setError] = useState('');
   const [name, setName] = useState(row.file.slice(0, -4) + '_v2');
@@ -166,7 +163,7 @@ function Editor({
     };
   }, [row.track, row.file]);
   if (!setup)
-    return <section className="card">{error || 'Reading setup…'}</section>;
+    return <section className="card">{error || t('setup.reading')}</section>;
   const fields = Object.entries(setup.settings);
   const sections = Array.from(new Set(fields.map(([id]) => id.split('.')[0])));
   const selected = fields.filter(
@@ -203,18 +200,15 @@ function Editor({
   return (
     <section className="card setup-editor">
       <h3>{setup.vehicle}</h3>
+      <p>{t('setup.base', { track: row.track, file: row.file })}</p>
       <p>
-        Base · {row.track} / {row.file}
-      </p>
-      <p>
-        Edit game indices. Labels show the original setting. Check limits and
-        units in LMU before driving.{' '}
-        {setup.symmetric ? 'Left and right changes are mirrored.' : ''}
+        {t('setup.editHint')}{' '}
+        {setup.symmetric ? t('setup.symmetricHint') : ''}
       </p>
       <fieldset disabled={busy}>
         <div className="setup-line">
           <label>
-            New setup name
+            {t('setup.newName')}
             <input
               value={name}
               onChange={(e) => {
@@ -224,7 +218,7 @@ function Editor({
             />
           </label>
           <label>
-            Save to
+            {t('setup.saveTo')}
             <select
               value={destination}
               onChange={(e) => {
@@ -238,23 +232,21 @@ function Editor({
             </select>
           </label>
         </div>
-        {destination !== row.track && (
-          <p>Track changed. Check the car, aero package and gearing in LMU.</p>
-        )}
+        {destination !== row.track && <p>{t('setup.trackChanged')}</p>}
         <div className="setup-line">
           <select
-            aria-label="Section"
+            aria-label={t('setup.sectionAria')}
             value={section}
             onChange={(e) => setSection(e.target.value)}
           >
-            <option value="">All sections</option>
+            <option value="">{t('setup.allSections')}</option>
             {sections.map((s) => (
               <option key={s}>{s}</option>
             ))}
           </select>
           <input
-            aria-label="Search parameters"
-            placeholder="Find a parameter"
+            aria-label={t('setup.searchAria')}
+            placeholder={t('setup.searchPlaceholder')}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
@@ -290,7 +282,7 @@ function Editor({
               />
             </div>
           ))}
-          {!selected.length && <p>No matching settings.</p>}
+          {!selected.length && <p>{t('setup.noMatches')}</p>}
         </div>
         {error && <p role="alert">{error}</p>}
         {preview && (
@@ -303,7 +295,9 @@ function Editor({
                 {title(id)}　{from} → {to}
               </div>
             ))}
-            {!Object.keys(preview.changes).length && <div>Exact copy</div>}
+            {!Object.keys(preview.changes).length && (
+              <div>{t('setup.exactCopy')}</div>
+            )}
           </div>
         )}
         <div className="setup-header">
@@ -315,7 +309,7 @@ function Editor({
               setError('');
             }}
           >
-            Reset edits
+            {t('setup.resetEdits')}
           </button>
           <button
             className="btn primary"
@@ -327,7 +321,7 @@ function Editor({
             }
             onClick={() => void run(!!preview)}
           >
-            {preview ? 'Save new setup' : 'Preview changes'}
+            {preview ? t('setup.saveNew') : t('setup.previewChanges')}
           </button>
         </div>
       </fieldset>

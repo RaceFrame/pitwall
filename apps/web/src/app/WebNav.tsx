@@ -1,6 +1,8 @@
 import { Link, useLocation } from 'react-router-dom';
+import { LanguageSwitcher, useT } from '@pitwall/ui';
 
 export function WebNav() {
+  const { t } = useT();
   const { pathname } = useLocation();
   const isAnalyze = pathname.startsWith('/analyze') || pathname.startsWith('/s/');
   const isDashboard = pathname.startsWith('/dashboard');
@@ -68,7 +70,7 @@ export function WebNav() {
               borderColor: isAnalyze ? 'var(--line-2)' : 'transparent',
             }}
           >
-            Lap Analysis
+            {t('web.nav.lapAnalysis')}
           </Link>
           <Link
             to="/dashboard"
@@ -82,11 +84,12 @@ export function WebNav() {
               borderColor: isDashboard ? 'var(--line-2)' : 'transparent',
             }}
           >
-            Live HUD Demo
+            {t('web.nav.liveHudDemo')}
           </Link>
         </nav>
 
         <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 10 }}>
+          <LanguageSwitcher variant="compact" />
           <a
             href="https://pitwalloverlay.com"
             target="_blank"
@@ -94,7 +97,7 @@ export function WebNav() {
             className="btn"
             style={{ padding: '6px 12px', fontSize: 12.5, textDecoration: 'none' }}
           >
-            Download Desktop
+            {t('web.nav.downloadDesktop')}
           </a>
         </div>
       </div>

@@ -6,6 +6,7 @@
    a live rotating GT/LMH steering wheel, and vertical pedal bars.
    ============================================================ */
 import { useEffect, useRef } from 'react';
+import { useT } from './i18n';
 import { WidgetFrame } from './WidgetFrame';
 import { useTelemetry, useTelemetryFeed } from './telemetry';
 import { sampleReferenceWindow, useOptionalReferenceLap } from './referenceLap';
@@ -120,6 +121,7 @@ export interface InputsWidgetProps {
 }
 
 export function InputsWidget({ compact = false, showGhost = true }: InputsWidgetProps = {}) {
+  const { t } = useT();
   // Surrounding gauges (RPM LEDs, gear, bars, steering wheel) refresh on display frames;
   // the pedal trace canvas reads every incoming sample directly on rAF at native refresh.
   const tel = useTelemetry(60);
@@ -488,8 +490,8 @@ export function InputsWidget({ compact = false, showGhost = true }: InputsWidget
 
   return (
     <WidgetFrame
-      title="Inputs"
-      accentWord="PRO"
+      title={t('widget.inputs.title')}
+      accentWord={t('widget.inputs.accent')}
       tag={
         tel.speedLimiterActive
           ? 'PIT'
@@ -498,7 +500,7 @@ export function InputsWidget({ compact = false, showGhost = true }: InputsWidget
             : tel.tcActive
               ? 'TC'
               : hasGhost
-                ? 'GHOST'
+                ? t('widget.inputs.ghost')
                 : `G${formatGear(tel.gear)}`
       }
     >
@@ -596,7 +598,7 @@ export function InputsWidget({ compact = false, showGhost = true }: InputsWidget
                 pointerEvents: 'none',
               }}
             >
-              {refLap?.label ?? 'GHOST'} →
+              {refLap?.label ?? t('widget.inputs.ghost')} →
             </span>
           )}
         </div>
