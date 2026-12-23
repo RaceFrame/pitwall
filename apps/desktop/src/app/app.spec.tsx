@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render } from '@testing-library/react';
+import { cleanup, fireEvent, render, within } from '@testing-library/react';
 import { LOCALE_STORAGE_KEY, setLocale } from '@pitwall/core';
 
 import App from './app';
@@ -15,9 +15,27 @@ describe('App', () => {
     expect(baseElement).toBeTruthy();
   });
 
-  it('should render the PITWALL navigation', () => {
-    const { getByText } = render(<App />);
-    expect(getByText('Widget Library')).toBeTruthy();
+  it('groups the sidebar by task and keeps one active page and one launch button', () => {
+    const view = render(<App />);
+    const group = (name: string) =>
+      within(view.getByRole('navigation', { name }));
+    expect(
+      group('Driving').getByRole('button', { current: 'page' }).textContent,
+    ).toBe('Dashboard');
+    expect(
+      group('Race prep · LMU').getByRole('button', { name: 'Race Center' }),
+    ).toBeTruthy();
+    expect(
+      group('Overlay').getByRole('button', { name: 'Widget Library' }),
+    ).toBeTruthy();
+    expect(view.getByRole('button', { name: 'Go Live' })).toBeTruthy();
+    fireEvent.click(group('Driving').getByRole('button', { name: 'Analysis' }));
+    expect(view.getByRole('button', { current: 'page' }).textContent).toBe(
+      'Analysis',
+    );
+    expect(
+      view.getByRole('button', { name: 'Report', pressed: true }),
+    ).toBeTruthy();
   });
 
   it('switches the desktop app between English and French via the topbar and Settings switcher', () => {

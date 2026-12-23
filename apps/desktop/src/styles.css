@@ -87,6 +87,8 @@
   gap: 6px;
   overflow-y: auto;
 }
+.sidebar nav { display: grid; gap: 3px; }
+.sidebar > .nav-item { margin-top: 12px; }
 .side-label {
   font-size: 10px;
   letter-spacing: 0.2em;
@@ -97,6 +99,7 @@
 }
 .nav-item {
   display: flex;
+  text-align: left;
   align-items: center;
   gap: 13px;
   padding: 11px 12px;
@@ -110,8 +113,10 @@
 }
 .nav-item svg { width: 19px; height: 19px; flex: 0 0 19px; }
 .nav-item:hover { background: var(--bg-2); color: var(--tx-0); }
-.nav-item.active { background: var(--bg-3); color: #fff; }
-.nav-item.active::before {
+.nav-item:focus-visible { outline: 2px solid var(--accent); }
+.nav-item[aria-current] { background: var(--bg-3); color: #fff; }
+.nav-item[aria-current] svg { color: var(--accent); }
+.nav-item[aria-current]::before {
   content: '';
   position: absolute;
   left: -14px;
@@ -122,15 +127,6 @@
   border-radius: 0 3px 3px 0;
   background: var(--accent);
   box-shadow: 0 0 10px var(--accent-glow);
-}
-.nav-item .badge {
-  margin-left: auto;
-  font-size: 11px;
-  font-family: var(--mono);
-  background: var(--bg-4);
-  color: var(--tx-1);
-  padding: 1px 7px;
-  border-radius: 20px;
 }
 
 /* sim switcher */
@@ -231,7 +227,7 @@
 .race-plan [role=status], .fuel-settings-grid [role=alert] {color:var(--warn)}
 @media(max-width:1100px){
   .app .scroll {padding:16px}
-  .app .page-sub,.nav-item .badge { display:none }
+  .app .page-sub { display:none }
   .hud-profiles {flex-direction:column;overflow:auto}
   .hud-profiles > div {flex:auto!important;width:100%!important;padding:14px!important;overflow:visible!important}
   .hud-profiles > div:last-child > div:first-child {flex-wrap:wrap;gap:8px}
@@ -240,10 +236,19 @@
 @media(max-width:850px){
   .app .sidebar { --sidebar-w:175px; padding:8px }
   .app .nav-item {font-size:14px;gap:8px;padding:8px}
+  .app .nav-item[aria-current]::before {left:-8px}
   .app .page-title {font-size:19px}
   .app .topbar {height:auto;min-height:60px;flex-basis:auto;gap:8px;flex-wrap:wrap;padding:6px 12px}
   .app .topbar-actions {flex-wrap:wrap}
   .app .sim-card {padding:8px;gap:6px}
+}
+@media(max-height:760px){
+  .app .sidebar {padding-block:8px;gap:4px}
+  .app .sidebar nav {gap:1px}
+  .app .sidebar .side-label {padding-block:6px 3px}
+  .app .nav-item {padding-block:6px}
+  .app .sidebar > .nav-item {margin-top:5px}
+  .app .sim-switch {padding-top:2px}
 }
 @media(max-width:680px){
   .app .sidebar {--sidebar-w:66px}

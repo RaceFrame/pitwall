@@ -2,6 +2,7 @@ import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { fmtTime, useOptionalReferenceLap, useT } from '@pitwall/ui';
 import {
+  AnalysisDialog,
   optimalPace,
   cornerLabel,
   downloadSessionJson,
@@ -612,3 +613,33 @@ export const ReferencePicker = memo(function ReferencePicker({
     </section>
   );
 });
+
+export function ReferenceButton(props: {
+  session?: RecordedSession;
+  live?: Context;
+}) {
+  const { t } = useT();
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button
+        type="button"
+        className="btn ghost"
+        aria-haspopup="dialog"
+        onClick={() => setOpen(true)}
+      >
+        {t('analysis.hud')}
+      </button>
+      {open && (
+        <AnalysisDialog
+          wide
+          title={t('analysis.hud')}
+          onClose={() => setOpen(false)}
+        >
+          <p className="pw-note">{t('analysis.hudHelp')}</p>
+          <ReferencePicker {...props} expanded={!!props.session} />
+        </AnalysisDialog>
+      )}
+    </>
+  );
+}

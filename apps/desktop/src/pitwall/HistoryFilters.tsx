@@ -24,8 +24,10 @@ export function HistoryFilters({
   rows,
   filters,
   onChange,
+  count,
 }: {
   rows: Row[];
+  count?: number;
   filters: Filters;
   onChange: (filters: Filters) => void;
 }) {
@@ -36,7 +38,7 @@ export function HistoryFilters({
       open={Object.values(filters).some(Boolean) || undefined}
     >
       <summary>
-        {t('local.filters')} · {filteredHistory(rows, filters).length} /{' '}
+        {t('local.filters')} · {count ?? filteredHistory(rows, filters).length} /{' '}
         {rows.length}
       </summary>
       <div>

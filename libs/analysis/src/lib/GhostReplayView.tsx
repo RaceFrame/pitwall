@@ -952,7 +952,7 @@ export function GhostReplayView({
 
   return (
     <div
-      className="card"
+      className="card replay-player"
       style={{
         padding: 0,
         overflow: 'hidden',
@@ -964,6 +964,7 @@ export function GhostReplayView({
     >
       {/* ================= MAIN 2D TOP-DOWN VIEWPORT ================= */}
       <div
+        className="replay-stage"
         ref={viewportRef}
         style={{ position: 'relative', height: 480, width: '100%', overflow: 'hidden' }}
       >
@@ -1004,7 +1005,7 @@ export function GhostReplayView({
         </div>
 
         {/* Right floating corner-segmented mini-map & corner deltas */}
-        <div
+        <div className="replay-mini"
           style={{
             position: 'absolute',
             top: 12,
@@ -1085,7 +1086,7 @@ export function GhostReplayView({
 
           {/* Clickable corner delta list */}
           {corners.length > 0 && (
-            <div
+            <div className="replay-sectors"
               style={{
                 marginTop: 6,
                 paddingTop: 6,

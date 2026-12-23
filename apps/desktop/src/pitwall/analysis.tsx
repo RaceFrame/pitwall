@@ -8,15 +8,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useT } from '@pitwall/ui';
 import { DailyRaces, type Plan } from './DailyRaces';
 import { useTelemetryStore } from '../store/telemetry';
-import { ReferencePicker } from './ReferencePicker';
+import { ReferenceButton } from './ReferencePicker';
 import { clearDeletedReference } from './referenceChoice';
 import { CoachCard } from './CoachCard';
-import {
-  filteredHistory,
-  HistoryFilters,
-  HistoryTrend,
-  type Filters,
-} from './HistoryFilters';
+import { HistoryTrend } from './HistoryFilters';
+import { SessionNavigator } from './SessionNavigator';
 import { RacePlan } from './RaceCenter';
 import { DriverProfile } from './DriverProfile';
 import { comboHistory, comboKey, personalLap } from './driverMetrics';
@@ -44,17 +40,20 @@ type ShareNotice = {
 
 export function Analysis({
   initialSessionId,
+  onSelected,
   profile = false,
   race = false,
   onAnalyze,
 }: {
   initialSessionId?: string;
+  onSelected?: (id?: string) => void;
   profile?: boolean;
   race?: boolean;
   onAnalyze?: () => void;
 }) {
   const { t } = useT();
   const request = useRef(0);
+  const activeId = useRef(initialSessionId);
   const [plan, setPlan] = useState<Plan | null>(null);
   const demoSession = useMemo(() => generateDemoSession(), []);
   const demoSummary = useMemo<RecordedSessionSummary>(
@@ -66,10 +65,9 @@ export function Analysis({
   const [summaries, setSummaries] = useState<RecordedSessionSummary[]>([
     demoSummary,
   ]);
-  const [selectedId, setSelectedId] = useState<string>(demoSummary.id);
   const [session, setSession] = useState<RecordedSession>(demoSession);
-  const [isDemo, setIsDemo] = useState<boolean>(true);
-  const [filters, setFilters] = useState<Filters>({});
+  const selectedId = session.id;
+  const isDemo = session === demoSession;
   const [loading, setLoading] = useState(isTauri);
   const [opening, setOpening] = useState(false);
   const [sharing, setSharing] = useState<boolean>(false);
@@ -81,9 +79,9 @@ export function Analysis({
       setNotice(null);
       if (id === demoSession.id || !isTauri()) {
         setLoading(false);
-        setSelectedId(id);
+        setOpening(false);
+        activeId.current = undefined;
         setSession(demoSession);
-        setIsDemo(true);
         return;
       }
       setOpening(true);
@@ -92,9 +90,8 @@ export function Analysis({
         if (token !== request.current) return;
         if (loaded.id !== id || loaded.source === 'mock')
           throw new Error('Unexpected session');
-        setSelectedId(id);
+        activeId.current = id;
         setSession(loaded);
-        setIsDemo(false);
       } catch (err) {
         if (token === request.current)
           setNotice({ tone: 'err', text: t('analysis.loadError') });
@@ -132,8 +129,7 @@ export function Analysis({
           setLoading(false);
           setSummaries([demoSummary]);
           setSession(demoSession);
-          setIsDemo(true);
-          setSelectedId(demoSummary.id);
+          activeId.current = undefined;
         }
       } catch (err) {
         if (token !== request.current) return;
@@ -146,8 +142,14 @@ export function Analysis({
   );
 
   useEffect(() => {
-    void refreshSessions(initialSessionId);
-  }, [refreshSessions, initialSessionId]);
+    if (!loading) onSelected?.(isDemo ? undefined : selectedId);
+  }, [isDemo, loading, selectedId, onSelected]);
+  useEffect(() => {
+    void refreshSessions(activeId.current);
+    return () => {
+      request.current++;
+    };
+  }, [refreshSessions]);
 
   // A new stint can append laps to the same recording. Refresh even if the ID is unchanged.
   const drivingLmu = useTelemetryStore(
@@ -158,19 +160,20 @@ export function Analysis({
     const returned = wasDriving.current && !drivingLmu;
     wasDriving.current = drivingLmu;
     if (returned && !race && useTelemetryStore.getState().source === 'lmu') {
-      void refreshSessions();
+      void refreshSessions(activeId.current);
     }
   }, [drivingLmu, race, refreshSessions]);
 
   const lmuSessions = useMemo(
-    () => summaries.filter((s) => s.source === 'lmu'),
-    [summaries],
+    () =>
+      summaries.filter((s) => s.id !== demoSummary.id && s.source === 'lmu'),
+    [summaries, demoSummary.id],
   );
   useEffect(() => {
-    if (race && session.source !== 'lmu' && lmuSessions.length) {
+    if (race && !isDemo && session.source !== 'lmu' && lmuSessions.length) {
       void selectSession(lmuSessions[0].id);
     }
-  }, [race, session.source, lmuSessions, selectSession]);
+  }, [race, isDemo, session.source, lmuSessions, selectSession]);
 
   const handleDelete = async (id: string) => {
     if (!isTauri() || id === demoSession.id) return;
@@ -178,26 +181,18 @@ export function Analysis({
       await invoke('delete_session', { id });
       const row = summaries.find((s) => s.id === id);
       if (row) clearDeletedReference(row);
-      await refreshSessions(selectedId);
+      await refreshSessions(activeId.current);
     } catch (err) {
+      setNotice({ tone: 'err', text: t('analysis.deleteFailed') });
       console.error('delete_session failed', err);
     }
   };
 
-  const visible = useMemo(
-    () => (race ? lmuSessions : filteredHistory(summaries, filters)),
-    [summaries, filters, race, lmuSessions],
-  );
+  const visible = race ? lmuSessions : summaries;
   const { history, comparable, times, pb } = useMemo(
     () => comboHistory(session, visible),
     [session, visible],
   );
-  function applyFilters(next: Filters) {
-    setFilters(next);
-    const matches = filteredHistory(summaries, next);
-    if (matches.length && !matches.some((s) => s.id === session.id))
-      void selectSession(matches[0].id);
-  }
   const comboBestMs = pb?.referenceLapMs ?? null;
   const activePlan = race && plan?.sessionId === session.id ? plan : null;
   const [ghost, setGhost] = useState<{
@@ -248,6 +243,7 @@ export function Analysis({
       return;
     }
 
+    const sharedId = activeId.current;
     setSharing(true);
     setNotice(null);
     try {
@@ -255,6 +251,7 @@ export function Analysis({
         ...shareConfig,
         indexLaps: true,
       });
+      if (sharedId !== activeId.current) return;
       let copied = false;
       if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
         try {
@@ -264,12 +261,14 @@ export function Analysis({
           copied = false;
         }
       }
+      if (sharedId !== activeId.current) return;
       setNotice({
         tone: 'ok',
         text: copied ? t('analysis.shareCopied') : t('analysis.shareCreated'),
         url: receipt.shareUrl,
       });
     } catch (err) {
+      if (sharedId !== activeId.current) return;
       setNotice({
         tone: 'err',
         text: err instanceof Error ? err.message : t('analysis.shareFailed'),
@@ -375,146 +374,138 @@ export function Analysis({
         {t('local.load')}
       </div>
     );
-  const showHistory = !race && summaries[0]?.id !== demoSession.id;
-  const mismatch = showHistory && !visible.some((s) => s.id === session.id);
-  return (
-    <div className="scroll page-anim analysis-page">
-      {showHistory && (
-        <HistoryFilters
-          rows={summaries}
-          filters={filters}
-          onChange={applyFilters}
-        />
-      )}
-      {showHistory && !mismatch && (
-        <HistoryTrend
-          times={times}
-          excluded={history.length - comparable.length}
-        />
-      )}
-      {isDemo && !race && !mismatch && (
-        <p className="pw-note">
-          {t('analysis.demoData')} · {t('local.steps')}
-        </p>
-      )}
-      {opening && <p role="status">{t('local.load')}</p>}
-      {mismatch ? (
-        <section className="card">
-          {banner}
-          {visible.length ? (
-            <button
-              className="btn"
-              onClick={() => void selectSession(visible[0].id)}
-            >
-              {t('local.lookup')}
-            </button>
-          ) : (
-            <p>{t('local.none')}</p>
+  const hasSelection = visible.some((row) => row.id === selectedId);
+  const navigation = (
+    <SessionNavigator
+      rows={visible}
+      currentId={selectedId}
+      demo={isDemo && summaries[0]?.id === demoSummary.id}
+      onSelect={(id) => {
+        setPlan(null);
+        void selectSession(id);
+      }}
+      onRefresh={() => void refreshSessions(selectedId)}
+      onDelete={(id) => void handleDelete(id)}
+      reference={
+        <>
+          {hasSelection && !isDemo && !race && (
+            <ReferenceButton session={session} />
           )}
-          <button className="btn ghost" onClick={() => applyFilters({})}>
-            {t('local.reset')}
-          </button>
-        </section>
+          {hasSelection && (profile || race) && (
+            <button className="btn primary" onClick={onAnalyze}>
+              {t('driverProfile.analyzeSession')}
+            </button>
+          )}
+        </>
+      }
+      actions={hasSelection && !profile && !race && headerActions}
+    />
+  );
+  return (
+    <div
+      key={race ? 'race' : profile ? 'profile' : 'analysis'}
+      className="scroll page-anim analysis-page"
+    >
+      {opening && <p role="status">{t('local.load')}</p>}
+      {((profile && hasSelection) || (race && lmuSessions.length > 0)) &&
+        navigation}
+      {race && (
+        <DailyRaces
+          rows={isDemo ? [] : lmuSessions}
+          plan={activePlan}
+          onPlan={(next) => {
+            setPlan(next);
+            if (next && next.sessionId !== session.id)
+              void selectSession(next.sessionId);
+          }}
+        />
+      )}
+      {race && (isDemo || session.source !== 'lmu' || !lmuSessions.length) ? (
+        <div className="dp dp-grid">
+          <section className="card">
+            {banner}
+            <h3>Le Mans Ultimate</h3>
+            <p>
+              {lmuSessions.length
+                ? t('analysis.openingLmu')
+                : t('analysis.completeLmuLap')}
+            </p>
+            {lmuSessions.length > 0 && notice && (
+              <button
+                className="btn ghost"
+                onClick={() => void selectSession(lmuSessions[0].id)}
+              >
+                {t('common.retry')}
+              </button>
+            )}
+          </section>
+          <RacePlan />
+        </div>
+      ) : !hasSelection ? (
+        <>
+          {!race && navigation}
+          {banner}
+        </>
+      ) : profile || race ? (
+        <>
+          {banner}
+          <DriverProfile
+            race={race}
+            plannedRace={activePlan?.race}
+            session={session}
+            history={history}
+            times={times}
+            pbMs={comboBestMs}
+            demo={isDemo}
+          />
+        </>
       ) : (
         <>
-          {race && (
-            <DailyRaces
-              rows={isDemo ? [] : lmuSessions}
-              plan={activePlan}
-              onPlan={(next) => {
-                setPlan(next);
-                if (next && next.sessionId !== session.id)
-                  void selectSession(next.sessionId);
-              }}
-            />
+          {external && !reference && (
+            <p role="status">
+              {ghost?.row === pb
+                ? t('analysis.pbTraceUnavailable')
+                : t('analysis.loadingPb')}
+            </p>
           )}
-          {race &&
-          (isDemo || session.source !== 'lmu' || !lmuSessions.length) ? (
-            <div className="dp dp-grid">
-              <section className="card">
+          <SessionAnalysisView
+            sessionNavigation={navigation}
+            sessionTrend={
+              !isDemo && (
+                <details className="pair-coach">
+                  <summary>{t('analysis.trend')}</summary>
+                  <HistoryTrend
+                    times={times}
+                    excluded={history.length - comparable.length}
+                  />
+                </details>
+              )
+            }
+            renderCoach={
+              session.source === 'lmu'
+                ? (replay) => (
+                    <CoachCard
+                      session={session}
+                      history={history}
+                      demo={isDemo}
+                      replay={replay}
+                    />
+                  )
+                : undefined
+            }
+            historicalLap={reference}
+            historicalContext={external ? pb : undefined}
+            historicalDate={external ? pb.startedAtMs : undefined}
+            session={session}
+            isDemo={isDemo}
+            banner={
+              <>
                 {banner}
-                <h3>Le Mans Ultimate</h3>
-                <p>
-                  {lmuSessions.length
-                    ? t('analysis.openingLmu')
-                    : t('analysis.completeLmuLap')}
-                </p>
-                {lmuSessions.length > 0 && notice && (
-                  <button
-                    className="btn ghost"
-                    onClick={() => void selectSession(lmuSessions[0].id)}
-                  >
-                    {t('common.retry')}
-                  </button>
-                )}
-              </section>
-              <RacePlan />
-            </div>
-          ) : profile || race ? (
-            <>
-              {banner}
-              <DriverProfile
-                race={race}
-                plannedRace={activePlan?.race}
-                session={session}
-                history={history}
-                times={times}
-                summaries={visible}
-                pbMs={comboBestMs}
-                demo={isDemo}
-                onSelect={(id) => {
-                  setPlan(null);
-                  void selectSession(id);
-                }}
-                onAnalyze={onAnalyze}
-              />
-            </>
-          ) : (
-            <>
-              {!isDemo && <ReferencePicker session={session} expanded />}
-              {!isDemo && session.source==='lmu'&&<h3>{t('ai.self')}</h3>}
-              {external && !reference && (
-                <p role="status">
-                  {ghost?.row === pb
-                    ? t('analysis.pbTraceUnavailable')
-                    : t('analysis.loadingPb')}
-                </p>
-              )}
-              <SessionAnalysisView
-                key={session.id}
-                renderCoach={
-                  session.source === 'lmu'
-                    ? (replay) => (
-                        <CoachCard
-                          session={session}
-                          history={history}
-                          demo={isDemo}
-                          replay={replay}
-                        />
-                      )
-                    : undefined
-                }
-                historicalLap={reference}
-                historicalContext={external ? pb : undefined}
-                historicalDate={external ? pb.startedAtMs : undefined}
-                session={session}
-                summaries={visible}
-                selectedId={selectedId}
-                isDemo={isDemo}
-                sessionsSubtitle={
-                  isDemo
-                    ? t('analysis.sampleSubtitle')
-                    : t('analysis.savedLocally', { count: visible.length })
-                }
-                onSelectSession={(id) => void selectSession(id)}
-                onDeleteSession={(id) => void handleDelete(id)}
-                onRefreshSessions={() => void refreshSessions(selectedId)}
-                headerActions={headerActions}
-                banner={banner}
-                comboBestMs={comboBestMs}
-              />
-            </>
-          )}
+                {isDemo && <p className="pw-note">{t('local.steps')}</p>}
+              </>
+            }
+            comboBestMs={comboBestMs}
+          />
         </>
       )}
     </div>

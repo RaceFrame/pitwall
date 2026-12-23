@@ -1,12 +1,11 @@
 import { useMemo } from 'react';
-import { formatSessionTypeLower } from '@pitwall/core';
 import { fmtTime, useT } from '@pitwall/ui';
 import type {
   RecordedSession,
   RecordedSessionSummary as Row,
 } from '@pitwall/analysis';
-import { comboKey, driverMetrics } from './driverMetrics';
-import { ReferencePicker, useChallenge } from './ReferencePicker';
+import { driverMetrics } from './driverMetrics';
+import { useChallenge } from './ReferencePicker';
 import { sessionWeather } from '@pitwall/analysis';
 import { LmuBenchmark } from './LmuBenchmark';
 import { CoachCard } from './CoachCard';
@@ -160,11 +159,8 @@ interface Props {
   session: RecordedSession;
   history: Row[];
   times: Row[];
-  summaries: Row[];
   pbMs: number | null;
   demo: boolean;
-  onSelect: (id: string) => void;
-  onAnalyze?: () => void;
 }
 export function DriverProfile({
   race = false,
@@ -172,70 +168,24 @@ export function DriverProfile({
   session,
   history,
   times,
-  summaries,
   pbMs,
   demo,
-  onSelect,
-  onAnalyze,
 }: Props) {
-  const { locale, intlLocale, t } = useT();
+  const { locale, t } = useT();
   const target = useChallenge({...session,weather:sessionWeather(session)});
   const { axes, strong, focus, best } = useMemo(
     () => driverMetrics(session, pbMs, locale,demo?undefined:target?.lapTimeMs),
     [session, pbMs, locale,demo,target],
   );
-  const combos = new Map(summaries.map((row) => [comboKey(row), row]));
   return (
     <div className="dp">
-      <div className="dp-row">
-        <div className="dp-label">
-          {demo ? t('driverProfile.demoSource') : t('driverProfile.localSource')} ·{' '}
-          {session.source.toUpperCase()}
-        </div>
-        <button className="btn primary" onClick={onAnalyze}>
-          {t('driverProfile.analyzeSession')}
-        </button>
-      </div>
-      <div className="dp-select">
-        <select
-          aria-label={t('driverProfile.selectComboAria')}
-          value={comboKey(session)}
-          onChange={(e) => {
-            const key = e.target.value;
-            const latest = summaries.find((s) => comboKey(s) === key);
-            if (latest) onSelect(latest.id);
-          }}
-        >
-          {[...combos].map(([key, row]) => (
-            <option key={key} value={key}>
-              {row.source.toUpperCase()} · {row.trackName} / {row.carName}
-            </option>
-          ))}
-        </select>
-        <select
-          aria-label={t('driverProfile.selectSessionAria')}
-          value={session.id}
-          onChange={(e) => onSelect(e.target.value)}
-        >
-          {[...history].reverse().map((s) => (
-            <option key={s.id} value={s.id}>
-              {new Date(s.startedAtMs).toLocaleString(intlLocale)} ·{' '}
-              {formatSessionTypeLower(s.sessionType, locale)} ·{' '}
-              {time(s.referenceLapMs)}
-            </option>
-          ))}
-        </select>
-      </div>
       {!demo && !race && session.source === 'lmu' && (
-        <>
-          <ReferencePicker session={session} expanded />
-          <DriverTrends
-            key={session.id + '-' + target?.id}
-            session={session}
-            target={target}
-            history={history}
-          />
-        </>
+        <DriverTrends
+          key={session.id + '-' + target?.id}
+          session={session}
+          target={target}
+          history={history}
+        />
       )}
       {race ? (
         <RaceCenter

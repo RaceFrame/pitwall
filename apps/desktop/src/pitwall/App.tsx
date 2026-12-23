@@ -31,16 +31,33 @@ const SOURCE_LABEL: Record<string, string> = {
   mock: 'Mock (demo data)',
 };
 
-const NAV: { id: ScreenId; labelKey: TranslationKey; icon: IconName; badge?: string }[] = [
-  { id: 'dashboard', labelKey: 'nav.dashboard', icon: 'dash' },
-  { id: 'race', labelKey: 'nav.race', icon: 'map', badge: 'LMU' },
-  { id: 'setups', labelKey: 'nav.setups', icon: 'settings', badge: 'LMU' },
-  { id: 'driver', labelKey: 'nav.driver', icon: 'driver' },
-  { id: 'analysis', labelKey: 'nav.analysis', icon: 'inputs' },
-  { id: 'library', labelKey: 'nav.library', icon: 'grid', badge: String(WIDGET_CATALOG.length) },
-  { id: 'editor', labelKey: 'nav.editor', icon: 'layout' },
-  { id: 'profiles', labelKey: 'nav.profiles', icon: 'profile' },
-  { id: 'settings', labelKey: 'nav.settings', icon: 'settings' },
+const NAV: {
+  label: TranslationKey;
+  screens: { id: ScreenId; icon: IconName }[];
+}[] = [
+  {
+    label: 'nav.section.driving',
+    screens: [
+      { id: 'dashboard', icon: 'dash' },
+      { id: 'analysis', icon: 'inputs' },
+      { id: 'driver', icon: 'driver' },
+    ],
+  },
+  {
+    label: 'nav.section.prepare',
+    screens: [
+      { id: 'race', icon: 'flag' },
+      { id: 'setups', icon: 'tire' },
+    ],
+  },
+  {
+    label: 'nav.section.overlay',
+    screens: [
+      { id: 'library', icon: 'grid' },
+      { id: 'editor', icon: 'layout' },
+      { id: 'profiles', icon: 'profile' },
+    ],
+  },
 ];
 
 const ACCENT = '#00e5ff';
@@ -50,9 +67,9 @@ export function App() {
   const { locale, t } = useT();
   const [screen, setScreen] = useState<ScreenId>('dashboard');
   const [widgetToPlace,setWidgetToPlace]=useState<string>();
-  const [homeRecording,setHomeRecording]=useState<string>();
+  const [lastRecording, setLastRecording] = useState<string>();
   const openRecording=(screen:'analysis'|'driver'|'race',id?:string)=>{
-    setHomeRecording(id);
+    setLastRecording(id);
     setScreen(screen);
   };
   const [live, setLive] = useState(false);
@@ -225,6 +242,28 @@ export function App() {
   };
   const [pt, ps] = titles[screen];
 
+  function navButton(id: ScreenId, icon: IconName) {
+    const label = t(`nav.${id}`);
+    return (
+      <button
+        key={id}
+        type="button"
+        className="nav-item"
+        aria-current={screen === id && !live ? 'page' : undefined}
+        title={label}
+        aria-label={label}
+        onClick={() => {
+          setScreen(id);
+          setLive(false);
+          setSimPop(false);
+        }}
+      >
+        <Icon name={icon} size={19} />
+        <span>{label}</span>
+      </button>
+    );
+  }
+
   return (
     <div className={`app density-${DENSITY} ${screen === "editor" ? "editing" : ""}`}>
       {/* ===== titlebar ===== */}
@@ -280,34 +319,13 @@ export function App() {
       <div className="body">
         {/* sidebar */}
         <div className="sidebar">
-          <div className="side-label">{t('nav.section.workspace')}</div>
-          {NAV.map((n) => (
-            <div
-              key={n.id}
-              title={t(n.labelKey)}
-              role="button"
-              aria-label={t(n.labelKey)}
-              tabIndex={0}
-              onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();e.currentTarget.click()}}}
-              className={`nav-item ${screen === n.id && !live ? 'active' : ''}`}
-              onClick={() => {
-                setHomeRecording(undefined);
-                setScreen(n.id);
-                setLive(false);
-              }}
-            >
-              <Icon name={n.icon} size={19} />
-              <span>{t(n.labelKey)}</span>
-              {n.badge && <span className="badge">{n.badge}</span>}
-            </div>
+          {NAV.map(({ label, screens }) => (
+            <nav key={label} aria-label={t(label)}>
+              <div className="side-label">{t(label)}</div>
+              {screens.map(({ id, icon }) => navButton(id, icon))}
+            </nav>
           ))}
-
-          <div className="side-label">{t('nav.section.overlay')}</div>
-          <div className={`nav-item ${live || armed ? 'active' : ''}`} onClick={goLive}>
-            <Icon name="live" size={19} />
-            <span>{t('nav.goLive')}</span>
-            <span className="dot live" style={{ marginLeft: 'auto' }} />
-          </div>
+          {navButton('settings', 'settings')}
 
           {/* sim switcher */}
           <div className="sim-switch">
@@ -390,10 +408,10 @@ export function App() {
                 </button>
               )}
               <LanguageSwitcher variant="compact" />
-              <button className="btn ghost" onClick={goLive}>
+              {!armed && screen !== 'editor' && <button className="btn ghost" onClick={goLive}>
                 <Icon name="play" size={16} fill />
                 {t('nav.goLive')}
-              </button>
+              </button>}
             </div>
           </div>
 
@@ -410,7 +428,7 @@ export function App() {
             />
           )}
           {(screen === 'analysis' || screen === 'driver' || screen === 'race') && (
-            <Analysis initialSessionId={homeRecording} profile={screen === 'driver'} race={screen === 'race'} onAnalyze={() => setScreen('analysis')} />
+            <Analysis initialSessionId={lastRecording} onSelected={setLastRecording} profile={screen === 'driver'} race={screen === 'race'} onAnalyze={() => setScreen('analysis')} />
           )}
           {screen === 'setups' && <SetupManager />}
           {screen === 'library' && <Library active={active} onToggle={toggle}
