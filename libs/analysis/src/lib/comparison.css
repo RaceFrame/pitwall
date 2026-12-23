@@ -131,6 +131,257 @@
     overflow: auto;
   }
 }
+
+.pair-workspace .replay-stage {
+  height: clamp(240px, calc(100vh - 365px), 640px) !important;
+}
+.pair-workspace .replay-sectors {
+  max-height: clamp(54px, calc(100vh - 574px), 200px) !important;
+}
+@media (max-height: 670px) {
+  .pair-workspace .replay-stage {
+    height: clamp(226px, calc(100vh - 395px), 280px) !important;
+  }
+  .pair-workspace .replay-mini {
+    max-height: calc(100% - 24px);
+    overflow: auto;
+  }
+  .pair-workspace .replay-mini svg {
+    max-height: 84px;
+  }
+}
+
+.pair-dialog {
+  color: var(--tx-0);
+  background: var(--bg-2);
+  width: min(94vw, 480px);
+  max-height: 90vh;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-l);
+  margin: auto;
+  font: 14px var(--sans);
+  box-shadow: var(--shadow-pop);
+  --tx-2: #a1abbb;
+  color-scheme: dark;
+}
+.pair-dialog.wide {
+  width: min(94vw, 820px);
+}
+.pair-dialog::backdrop {
+  background: rgba(1, 4, 10, 0.72);
+  backdrop-filter: blur(4px);
+}
+.pair-dialog > div {
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-height: 88vh;
+  overflow: auto;
+}
+.pair-dialog > div > * {
+  flex-shrink: 0;
+}
+.pair-dialog header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.pair-dialog h2 {
+  font-size: 18px;
+}
+.pair-dialog header .btn {
+  padding: 7px;
+}
+.pair-dialog .pair-done {
+  align-self: flex-end;
+}
+.pair-controls {
+  border-bottom: 1px solid var(--line-2);
+}
+.pair-tabs,
+.pair-modes,
+.pair-modes button,
+.pair-edit {
+  display: flex;
+  align-items: center;
+}
+.pair-tabs {
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.pair-modes {
+  gap: 22px;
+}
+.pair-modes button {
+  gap: 7px;
+  color: var(--tx-1);
+  font-weight: 650;
+  font-size: 15px;
+  padding: 10px 3px 12px;
+  border-bottom: 3px solid transparent;
+}
+.pair-modes button[aria-pressed='true'] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.pair-modes button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+.pair-modes button:enabled:hover {
+  color: var(--tx-0);
+}
+.pair-edit {
+  border-radius: 8px;
+  border: 1px solid var(--line-2);
+  background: var(--bg-2);
+  padding: 7px 11px;
+  gap: 9px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  margin: 0 0 7px;
+}
+.pair-edit:hover {
+  background: var(--bg-4);
+  border-color: var(--accent-glow);
+}
+.pair-edit b {
+  color: var(--accent);
+}
+.pair-edit b:nth-of-type(2) {
+  color: #f5b700;
+  border-left: 1px solid var(--line-2);
+  padding-left: 12px;
+}
+.pair-edit strong {
+  margin-left: 7px;
+}
+.pair-workspace .pair-grid {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0 4px 24px 0;
+  scrollbar-gutter: stable;
+}
+.pair-workspace .pair-grid > div:first-child {
+  max-height: none;
+  overflow: visible;
+}
+.pair-workspace .pair-grid > div:last-child {
+  min-width: 0;
+  gap: 10px !important;
+}
+.pair-panel.compact {
+  padding: 16px 18px;
+  gap: 12px;
+}
+.pair-panel.compact:has(.pair-action) {
+  border-color: var(--accent-glow);
+  background: linear-gradient(
+    112deg,
+    color-mix(in srgb, var(--accent) 6%, var(--bg-2)),
+    var(--bg-2)
+  );
+}
+.pair-panel.compact .pair-action {
+  display: grid;
+  gap: 8px;
+  line-height: 1.5;
+}
+.pair-panel.compact .pair-action strong {
+  font-weight: 700;
+  font-size: 20px;
+  display: block;
+  margin-bottom: 4px;
+}
+.pair-panel.compact .pair-action .pair-buttons {
+  margin: 2px 0 0;
+}
+.pair-panel.compact .pair-action .btn {
+  padding: 7px 12px;
+}
+.pair-conditions {
+  font-size: 13px;
+  color: var(--tx-2);
+}
+.pair-conditions summary {
+  cursor: pointer;
+  font-weight: 500;
+  width: fit-content;
+}
+.pair-conditions[open] summary {
+  margin-bottom: 10px;
+}
+.pair-conditions > strong {
+  font-size: 13px;
+}
+.pair-conditions .pair-context {
+  margin: 7px 0;
+}
+.pair-workspace .pair-coach {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 5px;
+}
+.pair-workspace .pair-coach[open] {
+  padding-bottom: 12px;
+}
+.pair-workspace .pair-coach summary:hover,
+.pair-conditions summary:hover {
+  color: var(--accent);
+}
+@container comparison (min-width:846px) {
+  .pair-workspace .pair-grid {
+    grid-template-columns: minmax(0, 1fr) min(30%, 320px) !important;
+    gap: 14px !important;
+  }
+  .pair-workspace .pair-grid > div:first-child {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .pair-workspace .pair-grid > div:last-child {
+    grid-column: 1;
+    grid-row: 1;
+  }
+}
+@container comparison (max-width:845px) {
+  .pair-workspace .pair-grid > div:first-child {
+    display: block !important;
+    grid-row: 2;
+    max-width: 380px;
+    justify-self: center;
+    width: 100%;
+  }
+  .pair-workspace .pair-grid > div:last-child {
+    grid-row: 1;
+  }
+  .pair-modes {
+    gap: 12px;
+  }
+  .pair-modes button {
+    font-size: 14px;
+    gap: 4px;
+  }
+  .pair-edit {
+    font-size: 12px;
+    gap: 6px;
+    padding: 5px 8px;
+  }
+  .pair-edit span {
+    display: none;
+  }
+  .pair-panel.compact {
+    padding: 12px 14px;
+  }
+}
+/* Replay already includes its own map and position controls. */
+.pair-workspace .pair-grid.pair-replay {
+  grid-template-columns: minmax(0, 1fr) !important;
+}
+.pair-workspace .pair-grid.pair-replay > div:first-child {
+  display: none !important;
+}
 @container comparison (max-width: 845px) {
   .pair-grid {
     grid-template-columns: minmax(0, 1fr) !important;

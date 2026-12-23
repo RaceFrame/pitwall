@@ -72,6 +72,7 @@ it('opens the requested LMU stint when another simulator was used more recently'
       : session,
   );
   const view = render(<Analysis profile initialSessionId={session.id} />);
-  await view.findByText(/Local recordings/);
+  const current = await view.findByRole('status', { name: 'Currently viewing' });
+  expect(current.textContent).toContain(session.trackName);
   expect(invoke).toHaveBeenCalledWith('load_session', { id: session.id });
 });

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { formatSessionTypeLower } from '@pitwall/core';
+import { AnalysisDialog } from './AnalysisDialog';
 import { ComparisonPanel } from './ComparisonPanel';
 import { sameConditions, usableLap, lapStints } from './comparison';
 import { buildStintReport } from './stintReport';
@@ -71,6 +72,9 @@ export interface SessionAnalysisViewProps {
   onRefreshSessions?: () => void;
   /** Optional action buttons rendered inside the right-hand session summary header (Export / Share / etc.). */
   headerActions?: ReactNode;
+  /** Supply a session picker to keep it and the analysis tabs above the scrollable report. */
+  sessionNavigation?: ReactNode;
+  sessionTrend?: ReactNode;
   renderCoach?: (replay: (refIndex: number, comparisonIndex: number, corner: number) => void) => ReactNode;
   /** Optional banner rendered above the charts grid (e.g., status toast or shared-link notice). */
   banner?: ReactNode;
@@ -101,6 +105,8 @@ export function SessionAnalysisView({
   onDeleteSession,
   onRefreshSessions,
   headerActions,
+  sessionNavigation,
+  sessionTrend,
   renderCoach,
   banner,
   emptyTrackMapHint,
@@ -144,17 +150,23 @@ export function SessionAnalysisView({
     setHoverDist(null);
     setSeek(undefined);
   }
-  const [viewMode, setViewMode] = useState<'report' | 'charts' | 'replay'>(defaultView);
+  const [selectedView, setViewMode] = useState<'report' | 'charts' | 'replay'>(defaultView);
+  const viewMode = sessionNavigation && !ranked.length ? 'report' : selectedView;
+  const [picking,setPicking]=useState(false);
   const focusArea=useRef<HTMLDivElement>(null);
+  const bodyRef=useRef<HTMLDivElement>(null);
+  const workspace = Boolean(sessionNavigation);
   const previousView=useRef(viewMode);
   useEffect(()=>{
-    if(previousView.current!==viewMode) focusArea.current?.scrollIntoView?.({block:'start'});
+    if (workspace && bodyRef.current) bodyRef.current.scrollTop=0;
+    else if(previousView.current!==viewMode) focusArea.current?.scrollIntoView?.({block:'start'});
     previousView.current=viewMode;
-  },[viewMode]);
+  },[viewMode,session.id,workspace]);
   const [replayCornerIdx, setReplayCornerIdx] = useState<number | null>(null);
 
   // Re-initialize Ref (A) and Compare (B) laps whenever a different session is loaded.
   useEffect(() => {
+    setPicking(false);
     setSeek(undefined);
     setRefIdx(null);
     setCmpIdx(null);
@@ -263,14 +275,251 @@ export function SessionAnalysisView({
   const simMeta = SIM_BADGE_META[session.source];
   const lapTimeDiffS = refLap && cmpLap ? (cmpLap.lapTimeMs - refLap.lapTimeMs) / 1000 : 0;
 
-  const panel = !ranked.length
-    ? <section className="card pair-panel" role="status">{t('analysis.noValid')}</section>
-    : <ComparisonPanel isDemo={isDemo} a={refLap} b={selectedB} reference={refContext} cmp={context} loss={loss} reason={reason} inspect={inspect}/>;
+  const lapList = (!workspace || picking) && (
+    <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+      <div style={{ padding: '14px 14px 10px', borderBottom: '1px solid var(--line)' }}>
+        {!sessionNavigation && (
+          <div style={{ fontSize: 14, fontWeight: 700 }}>{t('analysis.lapsTitle')}</div>
+        )}
+        <div style={{ fontSize: 12.5, color: 'var(--tx-2)' }}>
+          {t(sessionNavigation ? 'local.pair' : 'analysis.lapsSub')}
+        </div>
+        <div className="pair-buttons">
+          <button
+            className="btn ghost"
+            disabled={!ranked.length}
+            onClick={() => choose(bestIndex, cmpIdx === bestIndex ? secondIndex : cmpIdx)}
+          >
+            {t('local.best')}
+          </button>
+          <button
+            className="btn ghost"
+            disabled={!canUsePrevious}
+            onClick={() => choose(cmpIdx - 1, cmpIdx)}
+          >
+            {t('local.previous')}
+          </button>
+        </div>
+        {historicalLap && (
+          <button
+            className="btn ghost"
+            style={{ marginTop: 8, fontSize: 12 }}
+            aria-pressed={refIdx === -1}
+            onClick={() => choose(-1, bestIndex)}
+          >
+            {refIdx === -1 ? t('analysis.pbActive') : t('analysis.usePb')} ·{' '}
+            {historicalDate && new Date(historicalDate).toLocaleDateString(intlLocale)}
+          </button>
+        )}
+      </div>
+      <div
+        style={{
+          padding: '6px 10px 10px',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: 4,
+          maxHeight: 280,
+          overflowY: 'auto',
+        }}
+      >
+        {session.laps.map((lap, idx) => {
+          const isRef = idx === refIdx;
+          const isCmp = idx === cmpIdx;
+          const bestMs = refLap?.lapTimeMs ?? lap.lapTimeMs;
+          const diff = (lap.lapTimeMs - bestMs) / 1000;
+          return (
+            <div
+              key={idx}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 8,
+                padding: '7px 8px',
+                borderRadius: 7,
+                background: isRef || isCmp ? 'rgba(255,255,255,0.04)' : 'transparent',
+                border: `1px solid ${
+                  isRef ? 'rgba(0,229,255,0.35)' : isCmp ? 'rgba(245,183,0,0.35)' : 'transparent'
+                }`,
+              }}
+            >
+              <span className="mono" style={{ fontSize: 12.5, color: 'var(--tx-2)', width: 28 }}>
+                L{lap.lapNumber}
+              </span>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div
+                  className="mono"
+                  style={{
+                    fontSize: 13,
+                    fontWeight: 700,
+                    color: usable.has(idx) ? 'var(--tx-0)' : 'var(--bad)',
+                  }}
+                >
+                  {fmtTime(lap.lapTimeMs / 1000)}
+                </div>
+                <div className="mono" style={{ fontSize: 12.5, color: 'var(--tx-2)' }}>
+                  <div title={t('local.stintInfo')}>
+                    {t('local.stint', { n: stints[idx] })} · {t(`local.${lap.weather ?? 'unknown'}`)}
+                  </div>
+                  {lap.fuelUsedL.toFixed(1)}L · {Math.round(lap.maxSpeedKmh)} km/h{' '}
+                  {!usable.has(idx) && lap.valid && `· ${t('quality.excluded')}`}
+                  {!lap.valid && ` · ${t('analysis.off')}`}
+                  {idx !== refIdx &&
+                    usable.has(idx) &&
+                    refUsable &&
+                    lap.weather === refLap?.weather &&
+                    lap.weather !== 'mixed' &&
+                    ` · ${fmtDelta(diff)}`}
+                </div>
+              </div>
+              <button
+                className="chip"
+                disabled={!usable.has(idx)}
+                aria-label={t('local.choice', { side: 'A', lap: lap.lapNumber })}
+                aria-pressed={isRef}
+                onClick={() =>
+                  choose(
+                    idx,
+                    idx === cmpIdx
+                      ? refIdx === -1
+                        ? idx === bestIndex
+                          ? secondIndex
+                          : bestIndex
+                        : refIdx
+                      : cmpIdx,
+                  )
+                }
+                style={{
+                  cursor: 'pointer',
+                  padding: '2px 7px',
+                  fontWeight: 700,
+                  background: isRef ? REF_COLOR : 'var(--bg-3)',
+                  color: isRef ? '#04141a' : 'var(--tx-2)',
+                  borderColor: isRef ? REF_COLOR : 'var(--line)',
+                }}
+              >
+                A
+              </button>
+              <button
+                className="chip"
+                disabled={!usable.has(idx) || (idx === refIdx && cmpIdx < 0)}
+                aria-label={t('local.choice', { side: 'B', lap: lap.lapNumber })}
+                aria-pressed={isCmp}
+                onClick={() => choose(idx === refIdx ? cmpIdx : refIdx, idx)}
+                style={{
+                  cursor: 'pointer',
+                  padding: '2px 7px',
+                  fontWeight: 700,
+                  background: isCmp ? CMP_COLOR : 'var(--bg-3)',
+                  color: isCmp ? '#1a1200' : 'var(--tx-2)',
+                  borderColor: isCmp ? CMP_COLOR : 'var(--line)',
+                }}
+              >
+                B
+              </button>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+  function replayCorner(index: number) {
+    setSeek(undefined);
+    setReplayCornerIdx(index);
+    setViewMode('replay');
+  }
+  const panel = !ranked.length ? (
+    <section className="card pair-panel" role="status">
+      {t('analysis.noValid')}
+    </section>
+  ) : (
+    <ComparisonPanel
+      isDemo={isDemo}
+      a={refLap}
+      b={selectedB}
+      reference={refContext}
+      cmp={context}
+      loss={loss}
+      reason={reason}
+      inspect={inspect}
+      compact={workspace}
+      single={ranked.length === 1 && !historicalLap}
+      replay={replayCorner}
+    />
+  );
+  const controls = sessionNavigation && (
+    <div className="pair-controls">
+      {sessionNavigation}
+      <div className="pair-tabs">
+        <div className="pair-modes">
+          {(['report', 'charts', 'replay'] as const).map((mode) => (
+            <button
+              type="button"
+              key={mode}
+              aria-pressed={mode === viewMode}
+              disabled={mode !== 'report' && !refLap}
+              onClick={() => {
+                if (mode === 'replay') {
+                  setReplayCornerIdx(null);
+                  setSeek(hoverDist == null ? undefined : { d: hoverDist });
+                }
+                setViewMode(mode);
+                if (bodyRef.current) bodyRef.current.scrollTop = 0;
+              }}
+            >
+              <Icon name={mode === 'report' ? 'flag' : mode === 'charts' ? 'inputs' : 'play'} size={16} />
+              {t(`analysis.tab.${mode}`)}
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          className="pair-edit"
+          aria-haspopup="dialog"
+          aria-label={t('analysis.compare')}
+          title={t('analysis.compare')}
+          onClick={() => setPicking(true)}
+        >
+          {refLap ? (
+            <>
+              <b>A</b>{' '}
+              {refIdx === -1
+                ? t('analysis.pbLapLabel', { lap: refLap.lapNumber })
+                : t('ref.lap', { n: refLap.lapNumber })}{' '}
+              <span className="mono">{fmtTime(refLap.lapTimeMs / 1000)}</span>
+            </>
+          ) : (
+            t('analysis.lapsTitle')
+          )}
+          {selectedB && (
+            <>
+              <b>B</b> {t('ref.lap', { n: selectedB.lapNumber })}{' '}
+              <span className="mono">{fmtTime(selectedB.lapTimeMs / 1000)}</span>
+            </>
+          )}
+          {comparing && (
+            <strong className="mono" style={{ color: lapTimeDiffS < 0 ? 'var(--good)' : 'var(--warn)' }}>
+              {fmtDelta(lapTimeDiffS)}
+            </strong>
+          )}
+          <Icon name="chevronD" size={15} />
+        </button>
+        {picking && (
+          <AnalysisDialog title={t('analysis.compare')} onClose={() => setPicking(false)}>
+            {lapList}
+            <button type="button" className="btn primary pair-done" onClick={() => setPicking(false)}>
+              {t('analysis.done')}
+            </button>
+          </AnalysisDialog>
+        )}
+      </div>
+    </div>
+  );
   return (
-    <div className="pair-view" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+    <div className={'pair-view' + (sessionNavigation ? ' pair-workspace' : '')} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      {controls}
       {banner}
 
-      <div className="pair-grid"
+      <div ref={bodyRef} className={'pair-grid pair-'+viewMode}
         style={{
           display: 'grid',
           gridTemplateColumns: 'minmax(280px, 324px) minmax(0, 1fr)',
@@ -393,7 +642,7 @@ export function SessionAnalysisView({
           )}
 
           {/* Interactive Track Map with Delta Heatmap */}
-          <TrackMapCard
+          {(!workspace || viewMode !== 'replay') && <TrackMapCard
             comparing={comparing}
             singlePoints={singleTrackPoints}
             deltaMap={trackDeltaMap}
@@ -401,121 +650,15 @@ export function SessionAnalysisView({
             onHover={point}
             markers={brakes}
             emptyHint={emptyTrackMapHint}
-          />
+          />}
 
-          {/* Lap selector (A vs B) */}
-          <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
-            <div style={{ padding: '14px 14px 10px', borderBottom: '1px solid var(--line)' }}>
-              <div style={{ fontSize: 14, fontWeight: 700 }}>{t('analysis.lapsTitle')}</div>
-              <div style={{ fontSize: 12.5, color: 'var(--tx-2)' }}>{t('analysis.lapsSub')}</div>
-              <div className="pair-buttons">
-                <button className="btn ghost" disabled={!ranked.length} onClick={()=>choose(bestIndex,cmpIdx===bestIndex?secondIndex:cmpIdx)}>{t('local.best')}</button>
-                <button className="btn ghost" disabled={!canUsePrevious} onClick={()=>choose(cmpIdx-1,cmpIdx)}>{t('local.previous')}</button>
-              </div>
-              {historicalLap && <button className="btn ghost" style={{marginTop:8,fontSize:12}}
-                aria-pressed={refIdx===-1} onClick={()=>choose(-1,bestIndex)}>
-                {refIdx===-1 ? t('analysis.pbActive') : t('analysis.usePb')} · {historicalDate && new Date(historicalDate).toLocaleDateString(intlLocale)}
-              </button>}
-            </div>
-            <div
-              style={{
-                padding: '6px 10px 10px',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 4,
-                maxHeight: 280,
-                overflowY: 'auto',
-              }}
-            >
-              {session.laps.map((lap, idx) => {
-                const isRef = idx === refIdx;
-                const isCmp = idx === cmpIdx;
-                const bestMs = refLap?.lapTimeMs ?? lap.lapTimeMs;
-                const diff = (lap.lapTimeMs - bestMs) / 1000;
-                return (
-                  <div
-                    key={idx}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 8,
-                      padding: '7px 8px',
-                      borderRadius: 7,
-                      background: isRef || isCmp ? 'rgba(255,255,255,0.04)' : 'transparent',
-                      border: `1px solid ${
-                        isRef
-                          ? 'rgba(0,229,255,0.35)'
-                          : isCmp
-                            ? 'rgba(245,183,0,0.35)'
-                            : 'transparent'
-                      }`,
-                    }}
-                  >
-                    <span className="mono" style={{ fontSize: 12.5, color: 'var(--tx-2)', width: 28 }}>
-                      L{lap.lapNumber}
-                    </span>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div
-                        className="mono"
-                        style={{
-                          fontSize: 13,
-                          fontWeight: 700,
-                          color: usable.has(idx) ? 'var(--tx-0)' : 'var(--bad)',
-                        }}
-                      >
-                        {fmtTime(lap.lapTimeMs / 1000)}
-                      </div>
-                      <div className="mono" style={{ fontSize: 12.5, color: 'var(--tx-2)' }}>
-                        <div title={t("local.stintInfo")}>{t("local.stint",{n:stints[idx]})} · {t(`local.${lap.weather ?? "unknown"}`)}</div>
-                        {lap.fuelUsedL.toFixed(1)}L · {Math.round(lap.maxSpeedKmh)} km/h{' '}
-                        {!usable.has(idx) && lap.valid && `· ${t('quality.excluded')}`}
-                        {!lap.valid && ` · ${t('analysis.off')}`}
-                        {idx !== refIdx && usable.has(idx) && refUsable && lap.weather===refLap?.weather && lap.weather!=="mixed" && ` · ${fmtDelta(diff)}`}
-                      </div>
-                    </div>
-                    <button
-                      className="chip"
-                      disabled={!usable.has(idx)}
-                      aria-label={t("local.choice",{side:"A",lap:lap.lapNumber})} aria-pressed={isRef}
-                      onClick={()=>choose(idx,idx===cmpIdx?(refIdx===-1?(idx===bestIndex?secondIndex:bestIndex):refIdx):cmpIdx)}
-                      style={{
-                        cursor: 'pointer',
-                        padding: '2px 7px',
-                        fontWeight: 700,
-                        background: isRef ? REF_COLOR : 'var(--bg-3)',
-                        color: isRef ? '#04141a' : 'var(--tx-2)',
-                        borderColor: isRef ? REF_COLOR : 'var(--line)',
-                      }}
-                    >
-                      A
-                    </button>
-                    <button
-                      className="chip"
-                      disabled={!usable.has(idx) || (idx===refIdx && cmpIdx<0)}
-                      aria-label={t("local.choice",{side:"B",lap:lap.lapNumber})} aria-pressed={isCmp}
-                      onClick={() => choose(idx===refIdx?cmpIdx:refIdx,idx)}
-                      style={{
-                        cursor: 'pointer',
-                        padding: '2px 7px',
-                        fontWeight: 700,
-                        background: isCmp ? CMP_COLOR : 'var(--bg-3)',
-                        color: isCmp ? '#1a1200' : 'var(--tx-2)',
-                        borderColor: isCmp ? CMP_COLOR : 'var(--line)',
-                      }}
-                    >
-                      B
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
+          {!sessionNavigation && lapList}
         </div>
 
         {/* ================= RIGHT: SYNCHRONIZED CHARTS ================= */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14, minWidth: 0 }}>
           {/* Session & comparison summary header */}
-          <div
+          {!sessionNavigation && <div
             className="card"
             style={{
               padding: '14px 18px',
@@ -660,16 +803,15 @@ export function SessionAnalysisView({
                 </button>
               </div>
             </div>
-          </div>
+          </div>}
 
-
-          <div ref={focusArea} className="pair-focus">
-          {viewMode==='report' ? panel : <details className="pair-coach">
+          {(!sessionNavigation || viewMode==='report' || reason) && <div ref={focusArea} className="pair-focus">
+          {viewMode==='report' || (sessionNavigation && reason) ? panel : <details className="pair-coach">
             <summary>{reason?t(`local.${reason}`):t('local.pair')}</summary>
             {panel}
           </details>}
-          </div>
-          {viewMode !== 'report' && refLap && <div className="pair-scrub">
+          </div>}
+          {viewMode !== 'report' && (!sessionNavigation || viewMode!=='replay') && refLap && <div className="pair-scrub">
             <label>{t('local.position')} <b className="mono">{hoverDist==null?'—':(hoverDist*100).toFixed(1)+'%'}</b>
               <input aria-label={t('local.position')} type="range" min="0" max="10000" value={Math.round((hoverDist ?? 0)*10000)} onChange={e=>point(e.target.valueAsNumber/10000)}/>
             </label>
@@ -685,14 +827,15 @@ export function SessionAnalysisView({
             </div>}
           </div>}
           {viewMode==='report' && renderCoach && <details className="pair-coach">
-            <summary>{t('local.goal')}</summary>
+            <summary>{t(sessionNavigation?'analysis.coach':'local.goal')}</summary>
             {renderCoach((ref,cmp,corner)=>{
               choose(ref,cmp);
               setReplayCornerIdx(corner);
               setViewMode('replay');
             })}
           </details>}
-          {viewMode === 'report' ? (
+          {viewMode==='report' && sessionTrend}
+          {viewMode === 'report' || (sessionNavigation && !refLap) ? (
             <StintReportView
               report={report}
               session={session}
@@ -703,16 +846,12 @@ export function SessionAnalysisView({
               onSelectCompareLapIndex={(idx) => {
                 if (idx !== refIdx && usable.has(idx)) choose(refIdx,idx);
               }}
-              onJumpToReplayCorner={(cornerIdx) => {
-                setSeek(undefined);
-                setReplayCornerIdx(cornerIdx);
-                setViewMode('replay');
-              }}
+              onJumpToReplayCorner={replayCorner}
               onInspectCornerTraces={inspect}
               onHoverDist={point}
             />
           ) : viewMode === 'replay' && refLap ? (
-            <GhostReplayView
+            <GhostReplayView key={session.id}
               places={report.corners.map(c=>c.place)}
               refLap={refLap}
               cmpLap={cmpLap}

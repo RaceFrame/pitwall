@@ -15,6 +15,9 @@ export function ComparisonPanel({
   loss,
   reason,
   inspect,
+  compact,
+  single,
+  replay,
 }: {
   a?: RecordedLap;
   b?: RecordedLap;
@@ -24,6 +27,9 @@ export function ComparisonPanel({
   loss?: CornerBreakdown;
   reason: 'blocked' | 'need' | null;
   inspect: (d: number) => void;
+  compact?: boolean;
+  single?: boolean;
+  replay: (index: number) => void;
 }) {
   const { locale, intlLocale, t } = useT();
   function context(side: 'A' | 'B', lap: RecordedLap, row: Row) {
@@ -56,16 +62,22 @@ export function ComparisonPanel({
       </div>
     );
   }
-  return (
-    <section className="card pair-panel">
+  const details = (
+    <>
       <strong>{t('local.pair')}</strong>
       <div className="pair-context">
         {a && context('A', a, reference)}
         {b && b !== a && context('B', b, cmp)}
       </div>
+      {compact && <span>{t('local.scope')}</span>}
+    </>
+  );
+  return (
+    <section className={'card pair-panel' + (compact ? ' compact' : '')}>
+      {!compact && details}
       {reason ? (
         <span role="status" className="pair-warning">
-          {t(`local.${reason}`)}
+          {compact && single ? t('analysis.single') : t(`local.${reason}`)}
         </span>
       ) : (
         <>
@@ -80,10 +92,21 @@ export function ComparisonPanel({
             <div className="pair-action">
               <div>
                 <strong>
-                  {t('local.evidence', {
-                    n: loss.place ? loss.place.turn+' · '+loss.place.name : loss.index,
-                    loss: loss.deltaS.toFixed(3),
-                  })}
+                  {t(
+                    compact
+                      ? reference.id === cmp.id
+                        ? 'analysis.loss'
+                        : 'analysis.pastLoss'
+                      : 'local.evidence',
+                    {
+                      a: a?.lapNumber ?? '',
+                      b: b?.lapNumber ?? '',
+                      n: loss.place
+                        ? loss.place.turn + ' · ' + loss.place.name
+                        : loss.index,
+                      loss: loss.deltaS.toFixed(3),
+                    },
+                  )}
                 </strong>
                 <div>{loss.summary}</div>
                 {t(
@@ -96,24 +119,37 @@ export function ComparisonPanel({
                         : 'coach.instr.exit',
                 )}
               </div>
-              <button
-                className="btn primary"
-                onClick={() =>
-                  inspect(
-                    loss.focus === 'braking'
-                      ? (loss.refBrakeD ?? loss.apexD)
-                      : loss.apexD,
-                  )
-                }
-              >
-                {t('local.inspect', { n: loss.place?.turn ?? loss.index })}
-              </button>
+              <div className="pair-buttons">
+                <button
+                  className="btn primary"
+                  onClick={() =>
+                    inspect(
+                      loss.focus === 'braking'
+                        ? (loss.refBrakeD ?? loss.apexD)
+                        : loss.apexD,
+                    )
+                  }
+                >
+                  {t('local.inspect', { n: loss.place?.turn ?? loss.index })}
+                </button>
+                {compact && (
+                  <button className="btn" onClick={() => replay(loss.index)}>
+                    {t('analysis.watch', { n: loss.place?.turn ?? loss.index })}
+                  </button>
+                )}
+              </div>
             </div>
           ) : (
             <span>{t('local.noAdvice')}</span>
           )}
-          <span>{t('local.scope')}</span>
+          {!compact && <span>{t('local.scope')}</span>}
         </>
+      )}
+      {compact && (
+        <details className="pair-conditions">
+          <summary>{t('analysis.details')}</summary>
+          {details}
+        </details>
       )}
     </section>
   );

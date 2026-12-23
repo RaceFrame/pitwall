@@ -1,3 +1,4 @@
+export { AnalysisDialog } from './lib/AnalysisDialog';
 export {
   buildExportFilename,
   buildSmoothSvgPath,

@@ -1,4 +1,4 @@
-import { fireEvent, render } from '@testing-library/react';
+import { fireEvent, render, waitFor } from '@testing-library/react';
 import { Analysis } from './analysis';
 import { invoke } from '@tauri-apps/api/core';
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
@@ -9,7 +9,6 @@ import {
   buildStintReport,
 } from '@pitwall/analysis';
 import { comboHistory, driverMetrics, personalLap } from './driverMetrics';
-import { DriverProfile } from './DriverProfile';
 
 describe('local driver development', () => {
   const session = generateDemoSession();
@@ -56,28 +55,29 @@ describe('local driver development', () => {
       ),
     ).toEqual([100, null, null, null, 100]);
   });
-  it('shows trends and opens the selected analysis', () => {
-    const select = vi.fn(),
-      open = vi.fn();
-    const view = render(
-      <DriverProfile
-        session={session}
-        history={[older, row]}
-        times={[older, row]}
-        summaries={[row, older]}
-        pbMs={older.referenceLapMs}
-        demo={false}
-        onAnalyze={open}
-        onSelect={select}
-      />,
-    );
-    expect(view.getByRole('img')).toBeTruthy();
-    fireEvent.change(view.getByLabelText('Recorded session'), {
-      target: { value: 'old' },
-    });
-    expect(select).toHaveBeenCalledWith('old');
-    fireEvent.click(view.getByText(/Analyze session/));
-    expect(open).toHaveBeenCalled();
+  it('shows trends and opens the selected analysis', async () => {
+    const open = vi.fn();
+    const select = vi.fn();
+    const recent = { ...session, id: 'recent' };
+    const prior = { ...session, id: 'old', startedAtMs: older.startedAtMs };
+    vi.stubGlobal('__TAURI_INTERNALS__', {});
+    try {
+      vi.mocked(invoke).mockImplementation(async (cmd, args) => {
+        if (cmd === 'list_sessions')
+          return [summarizeSession(recent), summarizeSession(prior)];
+        return (args as { id: string }).id === 'old' ? prior : recent;
+      });
+      const view = render(
+        <Analysis profile onAnalyze={open} onSelected={select} />,
+      );
+      expect(await view.findByRole('img')).toBeTruthy();
+      fireEvent.click(view.getByRole('button', { name: 'Older session' }));
+      await waitFor(() => expect(select).toHaveBeenLastCalledWith('old'));
+      fireEvent.click(view.getByText(/Analyze session/));
+      expect(open).toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
   it('loads the matching local PB and carries it into the replay', async () => {
     const saved = { ...session, id: 'current' };
@@ -101,7 +101,7 @@ describe('local driver development', () => {
         return (args as { id: string }).id === 'old' ? ghost : saved;
       });
       const view = render(<Analysis profile />);
-      await view.findByText(/Local recordings/);
+      await view.findByRole('button', { name: 'Change session' });
       view.rerender(<Analysis />);
       await view.findByText(/vs PB Lap/);
       fireEvent.click(view.getAllByText('2D')[0]);

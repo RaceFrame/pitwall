@@ -22,7 +22,7 @@ import {
 } from '@pitwall/ui';
 import type { SimSource } from '@pitwall/telemetry';
 import { VoiceSettings } from './VoiceSettings';
-import {ReferencePicker} from './ReferencePicker';
+import {ReferenceButton} from './ReferencePicker';
 import {comboKey} from './driverMetrics';
 import {referenceDelta, useOptionalReferenceLap} from '@pitwall/ui';
 import { DriverHome } from './DriverHome';
@@ -276,8 +276,6 @@ export function Dashboard({
     <div className="scroll page-anim pilot-scroll">
       {driverView && loadError && <p role="status">{t('dashboard.telemetryUnavailable')}</p>}
       {driverView && loading && <p role="status">{t('local.load')}</p>}
-      {(liveContext||(!connected&&review?.source==='lmu'))&&!mock&&
-        <ReferencePicker session={review} live={liveContext} />}
       {driverView && !loading && !loadError && <DriverHome recording={debrief}
         onAnalysis={onAnalysis}
         onProfile={onProfile}
@@ -285,6 +283,7 @@ export function Dashboard({
       />}
       {driverView && !connected && <div className="card home-heading" style={{marginBottom:16,flexWrap:'wrap'}}>
         <span>{mock ? t('dashboard.demoConnectHint') : t(sim.setupHintKey)}</span>
+        {!mock && !loading && review?.source === 'lmu' && <ReferenceButton session={review} />}
         <button className="btn ghost" onClick={onEditor}>{t('dashboard.editLayout')}</button>
       </div>}
       {(!driverView || connected) && <>
@@ -303,11 +302,8 @@ export function Dashboard({
             <div style={{ fontSize: 16, color: 'var(--tx-1)', marginTop: 4 }}>
               {heroTrack} · <span style={{ color: 'var(--tx-2)' }}>{sim.name}</span>
             </div>
-            <div style={{ marginTop: 'auto', display: 'flex', gap: 10, paddingTop: 20 }}>
-              <button className="btn primary" onClick={onGoLive}>
-                <Icon name="play" size={16} fill />
-                {t('dashboard.armOverlay')}
-              </button>
+            <div style={{ marginTop: 'auto', display: 'flex', gap: 10, paddingTop: 20, flexWrap: 'wrap' }}>
+              {liveContext && <ReferenceButton session={review} live={liveContext} />}
               <button className="btn" onClick={onEditor}>
                 <Icon name="layout" size={16} />
                 {t('dashboard.editLayout')}
@@ -476,8 +472,8 @@ export function Dashboard({
             </div>
           )}
         </div>
-        {sim.id === 'lmu' && <button className="btn ghost" onClick={()=>onRace()}>{t('dashboard.planRace')}</button>}
-        <button className="btn primary" onClick={()=>onAnalysis()}>
+        {sim.id === 'lmu' && <button className="btn ghost" onClick={()=>onRace(latestSession?.id)}>{t('dashboard.planRace')}</button>}
+        <button className="btn primary" onClick={()=>onAnalysis(latestSession?.id)}>
           <Icon name="inputs" size={15} />
           {latestSession ? t('dashboard.openStintReport') : t('dashboard.exploreDemoReport')}
         </button>

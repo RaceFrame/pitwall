@@ -123,7 +123,8 @@ it('prepares the selected track and duration using local telemetry', async () =>
     return (args as { id: string }).id === 'spa' ? spa : latest;
   });
   const view = render(<Analysis race />);
-  await view.findByText(/Local recordings/);
+  const current = await view.findByRole('status', { name: 'Currently viewing' });
+  expect(current.textContent).toContain(latest.trackName);
   const select = view.getByLabelText('Daily race') as HTMLSelectElement;
   const option = Array.from(select.options).find((o) =>
     o.text.includes('LMGT3 Fixed'),
@@ -135,9 +136,7 @@ it('prepares the selected track and duration using local telemetry', async () =>
       (view.getByLabelText('Duration (min)') as HTMLInputElement).value,
     ).toBe('20'),
   );
-  expect(
-    (view.getByLabelText('Recorded session') as HTMLSelectElement).value,
-  ).toBe('spa');
+  expect(current.textContent).toContain(spa.trackName);
   fireEvent.click(view.getByText('Clear plan'));
   expect(
     (view.getByLabelText('Duration (min)') as HTMLInputElement).value,

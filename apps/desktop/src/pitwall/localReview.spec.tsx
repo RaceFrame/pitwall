@@ -101,35 +101,161 @@ it('filters history and keeps other weather, session modes and builds out of the
   ).toEqual([1, 1, 2, 2]);
 });
 
-it('switches sessions with the filter, handles no results, then clears it', async () => {
-  vi.stubGlobal('__TAURI_INTERNALS__', {});
-  const wet = {
+describe('recorded session navigation', () => {
+  const wet: RecordedSession = {
     ...session,
     id: 'wet',
     trackName: 'Spa',
-    laps: good.map((l) => ({ ...l, weather: 'wet' as const })),
+    carName: 'Škoda',
+    startedAtMs: session.startedAtMs - 3600000,
+    laps: good.map((l) => ({ ...l, weather: 'wet' })),
   };
-  vi.mocked(invoke).mockImplementation(async (cmd, args) =>
-    cmd === 'list_sessions'
-      ? [row, summarizeSession(wet)]
-      : (args as { id: string }).id === 'wet'
-        ? wet
-        : session,
-  );
-  const view = render(<Analysis />);
-  const filter = await view.findByLabelText('Conditions');
-  fireEvent.change(filter, { target: { value: 'wet' } });
-  await waitFor(() =>
-    expect(view.container.querySelector('.pair-panel')?.textContent).toContain(
-      'Spa',
-    ),
-  );
-  fireEvent.change(view.getByLabelText('Track'), {
-    target: { value: session.trackName },
+
+  beforeAll(() => {
+    // jsdom does not implement native modal dialogs.
+    if (!HTMLDialogElement.prototype.showModal) {
+      HTMLDialogElement.prototype.showModal = function () {
+        this.open = true;
+      };
+      HTMLDialogElement.prototype.close = function () {
+        this.open = false;
+      };
+    }
   });
-  expect(view.getByText('No matching sessions.')).toBeTruthy();
-  fireEvent.click(view.getAllByText('Clear filters')[0]);
-  expect(view.container.querySelectorAll('.pair-record')).toHaveLength(2);
+  beforeEach(() => {
+    vi.stubGlobal('__TAURI_INTERNALS__', {});
+    vi.mocked(invoke).mockImplementation(async (cmd, args) => {
+      if (cmd === 'list_sessions') return [row, summarizeSession(wet)];
+      if (cmd === 'load_session')
+        return (args as { id: string }).id === 'wet' ? wet : session;
+      return [];
+    });
+  });
+
+  it('filters and searches without switching until a recording is chosen', async () => {
+    const view = render(<Analysis />);
+    const change = await view.findByRole('button', { name: 'Change session' });
+    const current = view.getByRole('status', { name: 'Currently viewing' });
+    fireEvent.click(change);
+    fireEvent.click(view.getByText(/Filter history/));
+    fireEvent.change(view.getByLabelText('Conditions'), {
+      target: { value: 'wet' },
+    });
+    expect(view.container.querySelectorAll('.pair-record')).toHaveLength(1);
+    expect(current.textContent).toContain(session.trackName);
+    fireEvent.change(view.getByLabelText('Track'), {
+      target: { value: session.trackName },
+    });
+    expect(view.getByText('No matching sessions.')).toBeTruthy();
+    fireEvent.click(view.getAllByText('Clear filters')[0]);
+    expect(view.container.querySelectorAll('.pair-record')).toHaveLength(2);
+    fireEvent.change(view.getByRole('searchbox'), {
+      target: { value: 'skoda SPA Le Mans Ultimate' },
+    });
+    expect(view.container.querySelectorAll('.pair-record')).toHaveLength(1);
+    expect(invoke).not.toHaveBeenCalledWith('load_session', { id: wet.id });
+    fireEvent.keyDown(view.getByRole('searchbox'), { key: 'Enter' });
+    await waitFor(() => expect(current.textContent).toContain(wet.trackName));
+    expect(view.queryByRole('dialog')).toBeNull();
+    expect(
+      view
+        .getByRole('button', { name: 'Older session' })
+        .hasAttribute('disabled'),
+    ).toBe(true);
+    fireEvent.click(view.getByRole('button', { name: 'Newer session' }));
+    await waitFor(() =>
+      expect(current.textContent).toContain(session.trackName),
+    );
+  });
+
+  it('opens the HUD reference only on demand and keeps the selected report laps', async () => {
+    const view = render(<Analysis />);
+    const compare = await view.findByRole('button', {
+      name: 'Choose laps A and B',
+    });
+    fireEvent.click(compare);
+    fireEvent.click(
+      view.getByRole('button', { name: 'A · Lap ' + good[1].lapNumber }),
+    );
+    fireEvent.click(view.getByText('Done'));
+    const pair = compare.textContent;
+    expect(pair).toContain('Lap ' + good[1].lapNumber);
+    expect(invoke).not.toHaveBeenCalledWith('list_ai_laps', expect.anything());
+    fireEvent.click(view.getByRole('button', { name: 'HUD reference' }));
+    expect(view.getByRole('dialog', { name: 'HUD reference' })).toBeTruthy();
+    expect(invoke).toHaveBeenCalledWith('list_ai_laps', {
+      track: session.trackName,
+    });
+    fireEvent.click(view.getByRole('button', { name: 'Dismiss' }));
+    expect(compare.textContent).toBe(pair);
+  });
+
+  it('offers export and sharing for the selected recording without starting either action', async () => {
+    const view = render(<Analysis initialSessionId={wet.id} />);
+    fireEvent.click(
+      await view.findByRole('button', { name: 'Export or share' }),
+    );
+    const dialog = view.getByRole('dialog');
+    expect(dialog.textContent).toContain(wet.trackName);
+    expect(view.getByRole('button', { name: 'Export JSON' })).toBeTruthy();
+    expect(view.getByRole('button', { name: 'Share Link' })).toBeTruthy();
+    fireEvent.click(view.getByRole('button', { name: 'Dismiss' }));
+    expect(view.queryByRole('dialog')).toBeNull();
+  });
+
+  it('asks before deleting and opens the remaining session after confirmation', async () => {
+    const confirm = vi
+      .fn()
+      .mockReturnValueOnce(false)
+      .mockReturnValueOnce(true);
+    vi.stubGlobal('confirm', confirm);
+    const view = render(<Analysis initialSessionId={wet.id} />);
+    fireEvent.click(
+      await view.findByRole('button', { name: 'Change session' }),
+    );
+    const remove = view.getByRole('button', { name: /Delete session · Spa/ });
+    fireEvent.click(remove);
+    expect(invoke).not.toHaveBeenCalledWith(
+      'delete_session',
+      expect.anything(),
+    );
+    vi.mocked(invoke)
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce([row]);
+    fireEvent.click(remove);
+    expect(invoke).toHaveBeenCalledWith('delete_session', { id: wet.id });
+    await waitFor(() =>
+      expect(
+        view.getByRole('status', { name: 'Currently viewing' }).textContent,
+      ).toContain(session.trackName),
+    );
+    expect(view.queryByRole('button', { name: 'Older session' })).toBeNull();
+  });
+
+  it('does not present a demo as a failed local recording and allows recovery', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      vi.mocked(invoke)
+        .mockResolvedValueOnce([row, summarizeSession(wet)])
+        .mockRejectedValueOnce(new Error('unreadable'));
+      const view = render(<Analysis />);
+      await view.findByText('Could not open this recording.');
+      expect(view.queryByText(/STINT DEBRIEF/i)).toBeNull();
+      expect(
+        view.queryByRole('button', { name: 'Export or share' }),
+      ).toBeNull();
+      fireEvent.click(view.getByRole('button', { name: 'Change session' }));
+      fireEvent.click(
+        view.getByRole('button', { name: /^Spa/, pressed: false }),
+      );
+      await view.findByText(/STINT DEBRIEF/i);
+      expect(
+        view.getByRole('status', { name: 'Currently viewing' }).textContent,
+      ).toContain('Spa');
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
 });
 
 it('links a measured A/B loss to the same map, traces and replay position', () => {
