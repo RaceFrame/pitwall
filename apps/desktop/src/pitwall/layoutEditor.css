@@ -1,0 +1,349 @@
+.app.editing .sidebar,
+.app.editing .topbar,
+.app.editing .titlebar {
+  display: none;
+}
+.hud-editor,
+.hud-main,
+.hud-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+.hud-editor {
+  flex: 1;
+  background: var(--bg-0);
+  font-size: 13px;
+}
+.hud-tools,
+.hud-display,
+.hud-title,
+.hud-check,
+.hud-place,
+.hud-row,
+.hud-row button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.hud-tools {
+  padding: 10px 14px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg-1);
+}
+.hud-tools .btn,
+.hud-tools select {
+  font-size: 12px;
+  padding: 7px 10px;
+  height: 34px;
+}
+.hud-tools select,
+.coach-options select {
+  background: var(--bg-3);
+  color: var(--tx-0);
+  font-family: inherit;
+  border: 1px solid var(--line-2);
+  border-radius: 8px;
+}
+.hud-tools select {
+  max-width: 145px;
+}
+.hud-tools button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.hud-tools [aria-pressed='true'],
+.hud-anchors [aria-pressed='true'] {
+  border-color: var(--accent-dim);
+  color: var(--accent);
+  background: var(--accent-glow);
+}
+.hud-editor button:focus-visible,
+.hud-editor select:focus-visible {
+  outline: 2px solid var(--accent);
+}
+.hud-workspace {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+}
+.hud-main {
+  flex: 1;
+  padding: 0 18px;
+  background: radial-gradient(ellipse at center, #18222e, transparent 85%);
+}
+.hud-display,
+.hud-help {
+  padding: 12px 0;
+  color: var(--tx-1);
+  font-size: 12px;
+}
+.hud-display b {
+  font-weight: 600;
+  color: var(--tx-0);
+  font-size: 14px;
+}
+.hud-display span:last-child {
+  color: var(--good);
+}
+.hud-help {
+  text-align: center;
+}
+.hud-fit {
+  display: grid;
+  place-items: center;
+  flex: 1;
+  min-height: 0;
+  grid-template: 100% / 100%;
+}
+.hud-canvas {
+  position: relative;
+  overflow: hidden;
+  border-radius: 4px;
+  box-shadow:
+    0 0 0 1px var(--line-2),
+    var(--shadow-2);
+  touch-action: none;
+  user-select: none;
+  outline: none;
+}
+.hud-photo,
+.hud-grid,
+.hud-guides,
+.hud-empty {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.hud-grid {
+  background-image:
+    linear-gradient(#c9e6ff10 1px, transparent 1px),
+    linear-gradient(90deg, #c9e6ff10 1px, transparent 1px);
+  background-size: 2.5% 2.5%;
+}
+.hud-guides {
+  z-index: 3;
+  background:
+    linear-gradient(var(--accent), var(--accent)) center/1px 100% no-repeat,
+    linear-gradient(var(--accent), var(--accent)) center/100% 1px no-repeat;
+  opacity: 0.5;
+}
+.hud-empty {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  flex-direction: column;
+  background: #05090f88;
+  font-size: 15px;
+  text-align: center;
+}
+.hud-empty svg {
+  color: var(--accent);
+}
+.hud-empty button {
+  pointer-events: auto;
+}
+.hud-movable:hover {
+  box-shadow: 0 0 0 3px var(--accent-dim) !important;
+}
+.hud-movable > .w {
+  pointer-events: none;
+}
+.hud-movable:active {
+  cursor: grabbing !important;
+}
+.hud-resize {
+  position: absolute;
+  bottom: 0;
+  right: 0;
+  transform-origin: right bottom;
+  display: grid;
+  place-items: center;
+  background: var(--accent);
+  color: #001019;
+  border-radius: 6px 0 3px;
+  width: 18px;
+  height: 18px;
+  font: 700 15px/1 sans-serif;
+  touch-action: none;
+  cursor: nwse-resize;
+}
+.hud-panel {
+  width: clamp(218px, 22vw, 294px);
+  border-left: 1px solid var(--line);
+  background: var(--bg-1);
+  overflow-y: auto;
+}
+.hud-inspector {
+  padding: 14px;
+  border-bottom: 1px solid var(--line-2);
+  background: var(--bg-2);
+  color: var(--tx-1);
+}
+.hud-title {
+  color: var(--tx-0);
+  line-height: 1.2;
+  font-size: 14px;
+}
+.hud-title > svg,
+.hud-row.enabled svg,
+.hud-place button {
+  color: var(--accent);
+}
+.hud-title button {
+  margin-left: auto;
+  padding: 3px;
+}
+.hud-place {
+  margin: 12px 0;
+  font-size: 12px;
+  gap: 14px;
+}
+.hud-place .mono {
+  font-size: 10px;
+  margin: 4px 0;
+}
+.hud-anchors {
+  display: grid;
+  grid-template-columns: repeat(3, 22px);
+  gap: 3px;
+}
+.hud-anchors button {
+  display: grid;
+  place-items: center;
+  height: 18px;
+  border-radius: 4px;
+  background: var(--bg-4);
+  border: 1px solid var(--line);
+}
+.hud-anchors button:hover {
+  border-color: var(--accent);
+}
+.hud-anchors span {
+  width: 5px;
+  height: 5px;
+  background: currentColor;
+  border-radius: 2px;
+}
+.hud-slider {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  margin: 8px 0;
+}
+.hud-slider input {
+  grid-column: span 2;
+  width: 100%;
+  cursor: pointer;
+  height: 14px;
+}
+.hud-slider b {
+  color: var(--accent);
+  font-size: 11px;
+}
+.hud-editor input,
+.coach-options input {
+  accent-color: var(--accent);
+}
+.hud-check {
+  font-size: 12px;
+  cursor: pointer;
+  margin-top: 12px;
+}
+.hud-list {
+  padding: 10px;
+  min-height: 120px;
+  overflow: auto;
+}
+.hud-list h4 {
+  font-size: 10px;
+  letter-spacing: 0.13em;
+  color: var(--tx-2);
+  margin: 2px 6px 9px;
+}
+.hud-row {
+  gap: 0;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  color: var(--tx-2);
+}
+.hud-row.enabled {
+  color: var(--tx-0);
+}
+.hud-row:hover {
+  background: var(--bg-3);
+}
+.hud-row.picked {
+  background: var(--accent-glow);
+  border-color: var(--accent-dim);
+}
+.hud-row button {
+  padding: 7px;
+  font-size: 12px;
+  min-width: 0;
+}
+.hud-row button:first-child {
+  flex: 1;
+}
+.hud-row span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.hud-row svg {
+  flex-shrink: 0;
+}
+.hud-row button:last-child:hover {
+  background: var(--bg-4);
+  border-radius: 6px;
+}
+@media (max-width: 900px) {
+  .hud-tools {
+    gap: 4px;
+    padding: 6px;
+  }
+  .hud-tools .btn,
+  .hud-tools select {
+    padding: 6px;
+    gap: 4px;
+  }
+  .hud-main {
+    padding: 0 10px;
+  }
+  .hud-help {
+    font-size: 11px;
+  }
+}
+
+.coach-options {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+  padding: 14px 18px;
+  font-size: 14px;
+}
+.coach-options > div {
+  flex: 1;
+  min-width: 215px;
+}
+.coach-options p {
+  color: var(--tx-1);
+  font-size: 12px;
+  margin-top: 3px;
+}
+.coach-options select {
+  padding: 8px;
+  max-width: 100%;
+}
+.coach-options .hud-check {
+  margin: 0;
+}

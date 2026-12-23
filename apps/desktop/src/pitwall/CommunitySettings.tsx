@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
+import { useT } from '@pitwall/ui';
 import type {
   RecordedSession,
   RecordedSessionSummary,
@@ -49,6 +50,7 @@ async function request(token: string, signal: AbortSignal, body?: string) {
 }
 
 export function useCommunity(idle: boolean) {
+  const { t } = useT();
   const [choice, setChoice] = useState(read);
   const [notice, setNotice] = useState('');
   const [deleting, setDeleting] = useState(false);
@@ -93,15 +95,12 @@ export function useCommunity(idle: boolean) {
         }
       }
       if (!signal.aborted)
-        setNotice(
-          failed ? 'Some laps could not sync. Will retry next time.' : '',
-        );
+        setNotice(failed ? t('community.partialSyncFailed') : '');
     }
     const timer = setTimeout(
       () =>
         void sync().catch(() => {
-          if (!signal.aborted)
-            setNotice('Sync unavailable. Will retry next time.');
+          if (!signal.aborted) setNotice(t('community.syncUnavailable'));
         }),
       5000,
     );
@@ -109,7 +108,7 @@ export function useCommunity(idle: boolean) {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [choice, idle]);
+  }, [choice, idle, t]);
 
   if (!available) return null;
   function change(next: Choice | null) {
@@ -120,39 +119,29 @@ export function useCommunity(idle: boolean) {
     else localStorage.removeItem(key);
   }
   async function erase() {
-    if (
-      !choice ||
-      !window.confirm(
-        'Stop contributing and permanently delete uploaded laps from this installation?',
-      )
-    )
-      return;
+    if (!choice || !window.confirm(t('community.confirmDelete'))) return;
     change({ ...choice, since: null });
     setDeleting(true);
     try {
       await request(choice.token, AbortSignal.timeout(20000));
       change(null);
-      setNotice('Contributions deleted. Local sessions kept.');
+      setNotice(t('community.deleted'));
     } catch {
-      setNotice('Deletion failed. Uploads stopped. Please retry deletion.');
+      setNotice(t('community.deleteFailed'));
     } finally {
       setDeleting(false);
     }
   }
   return (
     <section className="card" style={{ padding: 16, marginBottom: 22 }}>
-      <strong>LMU community data {choice?.since ? 'ON' : 'OFF'}
+      <strong>
+        {t('community.title', {
+          state: choice?.since ? t('community.on') : t('community.off'),
+        })}
         {import.meta.env.DEV && ' (' + target + ')'}
       </strong>
       <p style={{ fontSize: 13, lineHeight: 1.55, color: 'var(--tx-2)' }}>
-        Help build pace benchmarks and driving analysis. When you opt in,
-        only laps that start after you enable contributions qualify, including
-        in the current LMU session. While off track, PITWALL automatically sends
-        the best qualifying lap per session to Supabase. Includes driving inputs,
-        position, tyres, fuel, energy, car, circuit, session type, temperatures
-        and a random installation identifier. No public link or account. Turn
-        off to stop future uploads. Delete uploaded laps here before resetting
-        the app.
+        {t('community.desc')}
       </p>
       <button
         className="btn"
@@ -166,11 +155,11 @@ export function useCommunity(idle: boolean) {
           change({ token, since: choice?.since ? null : Date.now() });
         }}
       >
-        {choice?.since ? 'Stop contributing' : 'Enable automatic contributions'}
+        {choice?.since ? t('community.stop') : t('community.enable')}
       </button>
       {choice && (
         <button className="btn" disabled={deleting} onClick={erase}>
-          Delete contributions
+          {t('community.delete')}
         </button>
       )}
       <div role="status">{notice}</div>

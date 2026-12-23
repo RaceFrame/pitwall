@@ -1,4 +1,5 @@
 import { formatFuel } from '@pitwall/core';
+import { useT } from '@pitwall/ui';
 import { useMockTelemetry } from './useMockTelemetry';
 import { TopBar } from './TopBar';
 import { HudCard } from './cards/HudCard';
@@ -10,6 +11,7 @@ import { SessionHistoryCard } from './cards/SessionHistoryCard';
  * Synthetic 60 Hz HUD preview driven in-browser by `useMockTelemetry`.
  */
 export function DashboardPage() {
+  const { t } = useT();
   const { frame, session } = useMockTelemetry();
   // The mock feed sets a real speed once frames start flowing; treat that as live.
   const live = frame.rpm > 0;
@@ -32,13 +34,13 @@ export function DashboardPage() {
           {/* Fuel summary alongside the tyre/history cards. */}
           <section className="flex flex-col justify-center gap-1 rounded-xl border border-white/10 bg-zinc-950/80 p-5 text-zinc-100 shadow-lg shadow-black/40">
             <span className="text-[0.65rem] font-semibold uppercase tracking-widest text-zinc-400">
-              Fuel
+              {t('web.hud.fuel')}
             </span>
             <span className="text-3xl font-bold tabular-nums text-zinc-50">
               {formatFuel(frame.fuelLiters)}
             </span>
             <span className="text-xs text-zinc-500">
-              Position P{frame.position}
+              {t('web.hud.position', { pos: frame.position })}
             </span>
           </section>
 

@@ -67,6 +67,7 @@ fn epoch_ms() -> f64 {
 impl TelemetrySource for MockSource {
     async fn session(&mut self) -> Option<Session> {
         Some(Session {
+            game_version: None,
             source: Source::Mock,
             track_name: "Mock International Circuit".to_string(),
             car_name: "Mock GT3".to_string(),
@@ -226,9 +227,12 @@ impl TelemetrySource for MockSource {
             steering_angle,
             fuel_liters,
             fuel_per_lap_l: 2.6,
+            session_remaining_sec: None,
             display_lap_dist_pct: None,
             lap_dist_pct: phase,
             lap: Lap {
+                server_last_valid: None,
+                timing_unavailable: false,
                 current: self.laps_completed + 1,
                 last_ms: self.last_ms,
                 best_ms: self.best_ms,

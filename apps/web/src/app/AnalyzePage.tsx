@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
+import { useT } from '@pitwall/ui';
 import {
   decodeSessionBytes,
   downloadSessionJson,
@@ -18,6 +19,7 @@ type Notice = {
 };
 
 export function AnalyzePage() {
+  const { t } = useT();
   const demoSession = useMemo(() => generateDemoSession(), []);
   const shareConfig = useMemo(() => getShareConfigFromEnv(), []);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -50,7 +52,7 @@ export function AnalyzePage() {
         imported.push(parsed);
       } catch (err) {
         errors.push(
-          `${file.name}: ${err instanceof Error ? err.message : 'could not parse session JSON'}`,
+          `${file.name}: ${err instanceof Error ? err.message : t('web.analyze.parseError')}`,
         );
       }
     }
@@ -69,13 +71,16 @@ export function AnalyzePage() {
         tone: 'ok',
         text:
           imported.length === 1
-            ? `Loaded "${imported[0].trackName}" (${imported[0].laps.length} laps).`
-            : `Loaded ${imported.length} telemetry sessions.`,
+            ? t('web.analyze.loadedOne', {
+                track: imported[0].trackName,
+                laps: imported[0].laps.length,
+              })
+            : t('web.analyze.loadedMany', { count: imported.length }),
       });
     } else if (errors.length > 0) {
       setNotice({ tone: 'err', text: errors[0] });
     }
-  }, []);
+  }, [t]);
 
   const handleDrop = (e: DragEvent<HTMLDivElement>) => {
     e.preventDefault();
@@ -109,14 +114,14 @@ export function AnalyzePage() {
       prev.some((s) => s.id === demoSession.id) ? prev : [...prev, demoSession],
     );
     setSelectedId(demoSession.id);
-    setNotice({ tone: 'info', text: 'Loaded Circuit de la Sarthe LMU Hypercar demo session.' });
+    setNotice({ tone: 'info', text: t('web.analyze.demoLoaded') });
   };
 
   const handleShare = async () => {
     if (!shareConfig) {
       setNotice({
         tone: 'info',
-        text: 'Link sharing is not configured in this build — use Export JSON to save and share your session file.',
+        text: t('web.analyze.shareNotConfigured'),
       });
       return;
     }
@@ -136,13 +141,13 @@ export function AnalyzePage() {
       }
       setNotice({
         tone: 'ok',
-        text: copied ? 'Shareable link copied to clipboard:' : 'Shareable link ready:',
+        text: copied ? t('analysis.shareCopied') : t('web.analyze.shareReady'),
         url: receipt.shareUrl,
       });
     } catch (err) {
       setNotice({
         tone: 'err',
-        text: err instanceof Error ? err.message : 'Failed to create shareable link.',
+        text: err instanceof Error ? err.message : t('web.analyze.shareFailed'),
       });
     } finally {
       setSharing(false);
@@ -156,7 +161,7 @@ export function AnalyzePage() {
         style={{ padding: '6px 11px', fontSize: 12 }}
         onClick={() => downloadSessionJson(activeSession)}
       >
-        Export JSON
+        {t('analysis.exportJson')}
       </button>
       <button
         className="btn primary"
@@ -164,7 +169,7 @@ export function AnalyzePage() {
         disabled={sharing}
         onClick={() => void handleShare()}
       >
-        {sharing ? 'Sharing…' : 'Share Link'}
+        {sharing ? t('web.analyze.sharing') : t('analysis.shareLink')}
       </button>
     </>
   );
@@ -208,7 +213,7 @@ export function AnalyzePage() {
         style={{ marginLeft: 'auto', padding: '2px 8px', fontSize: 11.5 }}
         onClick={() => setNotice(null)}
       >
-        Dismiss
+        {t('common.dismiss')}
       </button>
     </div>
   ) : undefined;
@@ -242,11 +247,14 @@ export function AnalyzePage() {
         >
           <div style={{ minWidth: 0 }}>
             <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--tx-0)' }}>
-              Drop a PITWALL session <span className="mono" style={{ color: 'var(--accent)' }}>.json</span> or{' '}
-              <span className="mono" style={{ color: 'var(--accent)' }}>.json.gz</span> anywhere on this page
+              {t('web.analyze.dropLead')}{' '}
+              <span className="mono" style={{ color: 'var(--accent)' }}>.json</span>{' '}
+              {t('web.analyze.dropOr')}{' '}
+              <span className="mono" style={{ color: 'var(--accent)' }}>.json.gz</span>{' '}
+              {t('web.analyze.dropTail')}
             </div>
             <div style={{ fontSize: 12, color: 'var(--tx-2)', marginTop: 2 }}>
-              100% client-side in your browser — nothing is uploaded unless you click Share Link.
+              {t('web.analyze.dropSub')}
             </div>
           </div>
 
@@ -264,7 +272,7 @@ export function AnalyzePage() {
               style={{ padding: '7px 14px', fontSize: 12.5 }}
               onClick={() => fileInputRef.current?.click()}
             >
-              Import Session JSON
+              {t('web.analyze.importBtn')}
             </button>
             {!isDemo && (
               <button
@@ -272,7 +280,7 @@ export function AnalyzePage() {
                 style={{ padding: '7px 12px', fontSize: 12.5 }}
                 onClick={handleLoadDemo}
               >
-                Le Mans Demo
+                {t('web.analyze.leMansDemo')}
               </button>
             )}
           </div>
@@ -283,11 +291,11 @@ export function AnalyzePage() {
           summaries={summaries}
           selectedId={activeSession.id}
           isDemo={isDemo}
-          sessionsTitle="Loaded Sessions"
+          sessionsTitle={t('web.analyze.loadedSessions')}
           sessionsSubtitle={
             isDemo
-              ? 'Demo stint · drop a .json to compare yours'
-              : `${summaries.length} loaded in browser`
+              ? t('web.analyze.demoSub')
+              : t('web.analyze.loadedBrowser', { count: summaries.length })
           }
           onSelectSession={(id) => {
             setSelectedId(id);

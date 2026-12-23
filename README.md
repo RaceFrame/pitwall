@@ -10,10 +10,11 @@
 **[⬇ Download PITWALL for Windows](https://github.com/RaceFrame/pitwall/releases/latest/download/PITWALL-setup.exe)**
 — or grab a specific version from the [releases page](https://github.com/RaceFrame/pitwall/releases).
 
-> **SmartScreen note:** the installer isn't code-signed (yet), so Windows may show a
-> "Windows protected your PC" screen. Click _More info_ → _Run anyway_. Every release is
-> built transparently on GitHub Actions with published `SHA256SUMS.txt` checksums and
-> verifiable GitHub build provenance attestations (`gh attestation verify`).
+> **Windows compatibility** — The installer and app do not yet have a Windows code
+> signature. SmartScreen may show a warning. On Windows 11, Smart App Control can
+> block installation or prevent the installed app from starting. Keep Windows
+> protections enabled. You can [verify the build](SECURITY.md#verifying-releases)
+> or [try the widgets in your browser](https://pitwalloverlay.com/).
 
 Quick start: run the per-user installer (no admin prompt) → pick your sim in the sidebar
 (**Active Sim**) → arrange widgets in the **Layout Editor** → set your sim to
@@ -149,7 +150,7 @@ See [`docs/releasing.md`](docs/releasing.md) for signing details.
 - [`SECURITY.md`](SECURITY.md) — supported versions, private vulnerability reporting, and release verification.
 - [`ACCESSIBILITY.md`](ACCESSIBILITY.md) — accessibility commitment, known limitations, and feedback.
 - [`PRIVACY.md`](PRIVACY.md) — privacy policy (local recording and optional sharing).
-- [`CLAUDE.md`](CLAUDE.md) — quick reference for AI-assisted development sessions.
+- [`AGENTS.md`](AGENTS.md) — shared development instructions for Codex and Claude Code.
 
 ## License
 

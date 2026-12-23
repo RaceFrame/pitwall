@@ -18,11 +18,13 @@ const GUIDE_STEPS = [
           1-click in-app updates.
         </p>
         <p className="lp-guide-note">
-          <b>Windows SmartScreen note:</b> Because PITWALL is an independent open-source app
-          pending code-signing, Windows may show &ldquo;Windows protected your PC&rdquo; on
-          first launch. Click <b>More info → Run anyway</b>. Every release includes public{' '}
-          <code>SHA256SUMS.txt</code> checksums and verifiable GitHub Actions SLSA build
-          provenance.
+          <b>Windows compatibility</b> — The installer and app lack a Windows code signature.
+          SmartScreen may show a warning. On Windows 11, Smart App Control can block the
+          installer or the app itself. Keep Windows protections enabled. You can{' '}
+          <a href={`${REPO_URL}/blob/main/SECURITY.md#verifying-releases`} className="lp-inline-link">
+            verify the download
+          </a>{' '}
+          or <Link to="/" className="lp-inline-link">preview the widgets in your browser</Link>.
         </p>
       </>
     ),

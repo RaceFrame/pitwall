@@ -113,7 +113,7 @@
 }
 .home-stats {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(3, 1fr);
   background: #060d16aa;
   border-top: 1px solid var(--line-2);
   padding: 16px 0;
@@ -300,7 +300,7 @@
     padding: 8px 11px;
   }
 }
-@media (max-width: 1000px) {
+@media (min-width:851px) and (max-width: 1000px) {
   .pilot-scroll.scroll {
     padding: 16px;
   }

@@ -31,19 +31,20 @@ To activate signed updates in CI:
 
 ---
 
-## 2. Eliminate Windows SmartScreen Warnings (Code Signing)
+## 2. Windows code signing
 
-PITWALL is licensed under **MIT**, which qualifies for free open-source Windows Authenticode signing — or instant low-cost signing via Azure:
+The Tauri signature authenticates updates. Windows evaluates the installer and each
+installed binary separately. [Smart App Control](https://learn.microsoft.com/en-us/windows/apps/develop/smart-app-control/test-your-app-with-smart-app-control)
+can block an unsigned app even after installation succeeds. Keep the compatibility
+notice in the release notes while publishing unsigned Windows builds.
 
-### Option A — SignPath Foundation (Free for MIT Open-Source)
-1. Apply for a free open-source project at https://signpath.org/ (requires MIT/OSI license — already in `LICENSE` — and GitHub Actions builds).
-2. Once approved, add `SIGNPATH_API_TOKEN`, `SIGNPATH_ORGANIZATION_ID`, and `SIGNPATH_PROJECT_SLUG` to GitHub Secrets and add `signpath/github-action-submit-signing-request@v1` to `release.yml`.
+For direct downloads, sign `app.exe` and the NSIS uninstaller before packaging, then
+sign the installer before generating the Tauri signature, manifest, hashes and
+attestation. Check all three with `Get-AuthenticodeSignature` and test install,
+launch, update and removal on Windows 11 with Smart App Control enabled.
+[SmartScreen reputation](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation)
+can take time to build even with a trusted signature.
 
-### Option B — Azure Trusted Signing (~$9.99/month, immediate SmartScreen reputation)
-1. Create an **Azure Trusted Signing** account and a **Public Trust** certificate profile in Azure Portal (requires identity validation).
-2. Add the following GitHub Secrets:
-   - `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`
-   - `AZURE_SIGNING_ENDPOINT` (e.g. `https://eus.codesigning.azure.net`)
-   - `AZURE_SIGNING_ACCOUNT`
-   - `AZURE_SIGNING_CERT_PROFILE`
-3. Configure `bundle.windows.signCommand` in `tauri.conf.json` (or invoke `azure/trusted-signing-action`) so both `pitwall.exe` and the NSIS installer are signed before updater `.sig` generation.
+Review [SignPath eligibility](https://signpath.org/terms) or
+[Microsoft Artifact Signing availability](https://learn.microsoft.com/en-us/azure/artifact-signing/quickstart)
+before choosing a provider. The MIT license alone does not guarantee acceptance.

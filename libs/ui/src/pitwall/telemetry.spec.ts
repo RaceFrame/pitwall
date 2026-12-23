@@ -15,6 +15,26 @@ describe('fmtTime', () => {
 });
 
 describe('tireColor', () => {
+  it('distinguishes LMU warm-up from the target and both hot bands', () => {
+    const target = 92;
+    expect(tireColor(30, target)).toBe('#4aa3ff');
+    const warming = [45, 50, 55, 60, 70, 80].map((t) => tireColor(t, target));
+    expect(new Set(warming).size).toBe(warming.length);
+    expect(warming).not.toContain('#4aa3ff');
+    expect(warming).not.toContain('#2ee6a0');
+    expect(tireColor(85, target)).toBe('#2ee6a0');
+    expect(tireColor(98, target)).toBe('#2ee6a0');
+    expect(tireColor(99, target)).toBe('#ffb020');
+    expect(tireColor(108, target)).toBe('#ffb020');
+    expect(tireColor(109, target)).toBe('#ff3b46');
+    expect(tireColor(85, 75)).toBe('#ffb020');
+  });
+
+  it('keeps unavailable tyres neutral and ignores unusable targets', () => {
+    for (const t of [NaN, 0, -1, Infinity]) expect(tireColor(t, 92)).toBe('var(--tx-2)');
+    for (const bad of [0, NaN, 350, Infinity]) expect(tireColor(85, bad)).toBe(tireColor(85));
+  });
+
   it('maps temperature to the cold→optimal→hot ramp', () => {
     expect(tireColor(60)).toBe('#4aa3ff'); // cold
     expect(tireColor(85)).toBe('#2ee6a0'); // optimal

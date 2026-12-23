@@ -43,6 +43,20 @@ function makeCircleLap(count: number, radiusM = 120, includeEndpoint = false): L
 }
 
 describe('ghostReplayUtils', () => {
+  it('separates slowdowns during sustained steering and localizes the loss', () => {
+    const ref = makeCircleLap(500).map((p, i) => ({
+      ...p,
+      steer: i > 140 && i < 310 ? 60 : 0,
+      spd: Math.min(165, 80 + 6 * Math.min(Math.abs(i - 170), Math.abs(i - 280))),
+    }));
+    const other = ref.map((p, i) => ({ ...p, t: p.t + (i >= 278 ? 0.4 : 0) }));
+    const corners = detectCornerSegments(ref, other);
+    expect(corners).toHaveLength(2);
+    expect(corners[0].deltaS).toBeCloseTo(0);
+    expect(corners[1].deltaS).toBeCloseTo(0.4);
+    expect(detectCornerSegments(ref, other.slice(0, 271))[1].deltaS).toBeNull();
+  });
+
   it('interpolates telemetry cleanly by elapsed lap time', () => {
     const demo = generateDemoSession();
     const samples = sanitizeLapSamples(demo.laps[0].samples);

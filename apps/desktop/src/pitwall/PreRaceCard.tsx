@@ -8,14 +8,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { emit } from '@tauri-apps/api/event';
-import { fmtTime } from '@pitwall/ui';
+import { fmtTime, useT } from '@pitwall/ui';
 import { useTelemetryStore } from '../store/telemetry';
 import type { RecordedSession, RecordedSessionSummary } from '@pitwall/analysis';
 import {
   calculateFuelStrategy,
-  deriveBaselineFromSession,
+  loadFuelBaseline,
   deriveRaceLengthFromSession,
-  findMatchingSessionSummary,
   loadFuelConfig,
   saveFuelConfig,
   type FuelStrategyConfig,
@@ -25,14 +24,22 @@ const isTauri = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in 
 
 const DURATION_PRESETS = [20, 30, 40, 60, 144, 360];
 
+function numberField(n:number){return Number.isFinite(n)?n:'';}
 function fmtDuration(mins: number): string {
   if (mins >= 120) return `${(mins / 60).toFixed(mins % 60 === 0 ? 0 : 1)}h`;
   return `${mins}m`;
 }
 
 export function PreRaceCard() {
+  const { t } = useT();
   const [cfg, setCfg] = useState<FuelStrategyConfig>(loadFuelConfig);
-  const [autoMatched, setAutoMatched] = useState<string | null>(null);
+  const [autoMatched, setAutoMatched] = useState<
+    | null
+    | { kind: 'noStint'; car: string; track: string }
+    | { kind: 'noFuel' }
+    | { kind: 'trackEst'; sourceCar: string; car: string }
+    | { kind: 'autoFilled'; label: string }
+  >(null);
   const activeSession = useTelemetryStore((s) => s.session);
   const inGarage = useTelemetryStore((s) => s.status === 'garage');
 
@@ -61,11 +68,13 @@ export function PreRaceCard() {
       try {
         const list = await invoke<RecordedSessionSummary[]>('list_sessions');
         if (cancelled) return;
-        const match = findMatchingSessionSummary(list, activeSession);
+        const {match,base} = await loadFuelBaseline(list, activeSession,
+          id => invoke<RecordedSession>('load_session', { id }), () => cancelled);
+        if (cancelled) return;
         if (!match) {
           setAutoMatched(
             activeSession
-              ? `No recorded stint yet for ${activeSession.carName} · ${activeSession.trackName} (using manual estimate)`
+              ? { kind: 'noStint', car: activeSession.carName, track: activeSession.trackName }
               : null,
           );
           if (activeSession) {
@@ -80,11 +89,8 @@ export function PreRaceCard() {
           return;
         }
 
-        const full = await invoke<RecordedSession>('load_session', { id: match.summary.id });
-        if (cancelled) return;
-        const base = deriveBaselineFromSession(full);
         if (!base) {
-          setAutoMatched('No reliable fuel data yet — using manual estimate');
+          setAutoMatched({ kind: 'noFuel' });
           return;
         }
 
@@ -94,8 +100,8 @@ export function PreRaceCard() {
 
         setAutoMatched(
           match.kind === 'track' && activeSession
-            ? `Estimated from ${match.summary.carName} on this track — drive 1 lap in ${activeSession.carName} to calibrate`
-            : `Auto-filled from recorded stint: ${base.label}`,
+            ? { kind: 'trackEst', sourceCar: match.summary.carName, car: activeSession.carName }
+            : { kind: 'autoFilled', label: base.label },
         );
 
         setCfg((prev) => {
@@ -118,16 +124,17 @@ export function PreRaceCard() {
     return () => {
       cancelled = true;
     };
-  }, [activeSession?.carName, activeSession?.trackName, activeSession?.fuelCapacityL, inGarage]);
+  }, [activeSession?.source, activeSession?.gameVersion, activeSession?.carName, activeSession?.trackName, activeSession?.fuelCapacityL, inGarage]);
 
   const result = useMemo(() => calculateFuelStrategy(cfg), [cfg]);
 
   // Persist config and push it to the live overlay window so the Pre-Race HUD
   // over the sim garage reflects every tweak immediately.
   useEffect(() => {
-    saveFuelConfig(cfg);
+    const ready = result && Number.isFinite(cfg.lapTimeSec);
+    if (ready) saveFuelConfig(cfg);
     if (isTauri()) {
-      emit('overlay:prerace', { cfg, result }).catch(() => undefined);
+      emit('overlay:prerace', ready ? { cfg, result } : null).catch(() => undefined);
     }
   }, [cfg, result]);
 
@@ -146,6 +153,16 @@ export function PreRaceCard() {
     outline: 'none',
   };
 
+  const autoMatchedText = !autoMatched
+    ? t('prerace.defaultSub')
+    : autoMatched.kind === 'noStint'
+      ? t('prerace.noStintYet', { car: autoMatched.car, track: autoMatched.track })
+      : autoMatched.kind === 'noFuel'
+        ? t('prerace.noFuelData')
+        : autoMatched.kind === 'trackEst'
+          ? t('prerace.estFromCar', { sourceCar: autoMatched.sourceCar, car: autoMatched.car })
+          : t('prerace.autoFilled', { label: autoMatched.label });
+
   return (
     <div className="card" style={{ padding: 0, overflow: 'hidden', marginTop: 22 }}>
       <div
@@ -159,10 +176,9 @@ export function PreRaceCard() {
         }}
       >
         <div>
-          <div style={{ fontSize: 15, fontWeight: 700 }}>Pre-Race Fuel &amp; Stint Calculator</div>
+          <div style={{ fontSize: 15, fontWeight: 700 }}>{t('prerace.title')}</div>
           <div style={{ fontSize: 12, color: 'var(--tx-2)', marginTop: 2 }}>
-            {autoMatched ??
-              'Shown automatically on your armed overlay while in the sim Pit Garage / Car Setup'}
+            {autoMatchedText}
           </div>
         </div>
         <div style={{ marginLeft: 'auto', display: 'flex', gap: 6, flexWrap: 'wrap' }}>
@@ -190,7 +206,7 @@ export function PreRaceCard() {
             onClick={() => update({ mode: cfg.mode === 'timed' ? 'laps' : 'timed' })}
             style={{ cursor: 'pointer' }}
           >
-            {cfg.mode === 'timed' ? 'Switch to Laps' : 'Switch to Timed'}
+            {cfg.mode === 'timed' ? t('prerace.switchToLaps') : t('prerace.switchToTimed')}
           </button>
         </div>
       </div>
@@ -209,15 +225,15 @@ export function PreRaceCard() {
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
           <label>
             <div style={{ fontSize: 10.5, letterSpacing: '0.1em', color: 'var(--tx-2)', fontWeight: 700, marginBottom: 4 }}>
-              {cfg.mode === 'timed' ? 'RACE (MIN)' : 'RACE (LAPS)'}
+              {cfg.mode === 'timed' ? t('prerace.raceMin') : t('prerace.raceLaps')}
             </div>
             <input
               type="number"
               min={1}
               step={1}
-              value={cfg.mode === 'timed' ? cfg.raceMinutes : cfg.raceLaps}
+              value={numberField(cfg.mode === 'timed' ? cfg.raceMinutes : cfg.raceLaps)}
               onChange={(e) => {
-                const v = Math.max(1, Number(e.target.value) || 1);
+                const v = e.target.valueAsNumber;
                 update(cfg.mode === 'timed' ? { raceMinutes: v } : { raceLaps: v });
               }}
               style={inputStyle}
@@ -226,80 +242,83 @@ export function PreRaceCard() {
 
           <label>
             <div style={{ fontSize: 10.5, letterSpacing: '0.1em', color: 'var(--tx-2)', fontWeight: 700, marginBottom: 4 }}>
-              LAP TIME (SEC)
+              {t('prerace.lapTimeSec')}
             </div>
             <input
               type="number"
-              min={15}
+              disabled={cfg.mode==='laps'}
+              min={10}
               step={0.5}
-              value={cfg.lapTimeSec}
-              onChange={(e) => update({ lapTimeSec: Math.max(10, Number(e.target.value) || 60) })}
+              value={numberField(cfg.lapTimeSec)}
+              onChange={(e) => update({ lapTimeSec: e.target.valueAsNumber })}
               style={inputStyle}
             />
             <div className="mono" style={{ fontSize: 10, color: 'var(--tx-2)', marginTop: 3 }}>
-              {fmtTime(cfg.lapTimeSec)}
+              {Number.isFinite(cfg.lapTimeSec) && cfg.lapTimeSec>=10 ? fmtTime(cfg.lapTimeSec):'—'}
             </div>
           </label>
 
           <label>
             <div style={{ fontSize: 10.5, letterSpacing: '0.1em', color: 'var(--tx-2)', fontWeight: 700, marginBottom: 4 }}>
-              FUEL / LAP (L)
+              {t('prerace.fuelPerLap')}
             </div>
             <input
               type="number"
               min={0.1}
               step={0.05}
-              value={cfg.fuelPerLapL}
-              onChange={(e) => update({ fuelPerLapL: Math.max(0.1, Number(e.target.value) || 1) })}
+              value={numberField(cfg.fuelPerLapL)}
+              onChange={(e) => update({ fuelPerLapL: e.target.valueAsNumber })}
               style={inputStyle}
             />
           </label>
 
           <label>
             <div style={{ fontSize: 10.5, letterSpacing: '0.1em', color: 'var(--tx-2)', fontWeight: 700, marginBottom: 4 }}>
-              LMU VE / LAP (%)
+              {t('prerace.vePerLap')}
             </div>
             <input
               type="number"
               min={0}
-              max={50}
+              max={100}
               step={0.2}
-              value={cfg.vePerLapPct}
-              onChange={(e) => update({ vePerLapPct: Math.max(0, Number(e.target.value) || 0) })}
+              value={numberField(cfg.vePerLapPct)}
+              onChange={(e) => update({ vePerLapPct: e.target.valueAsNumber })}
               style={inputStyle}
             />
           </label>
 
           <label>
             <div style={{ fontSize: 10.5, letterSpacing: '0.1em', color: 'var(--tx-2)', fontWeight: 700, marginBottom: 4 }}>
-              TANK MAX (L)
+              {t('prerace.tankMax')}
             </div>
             <input
               type="number"
-              min={10}
+              min={5}
+              max={250}
               step={1}
-              value={cfg.tankCapacityL}
-              onChange={(e) => update({ tankCapacityL: Math.max(10, Number(e.target.value) || 90) })}
+              value={numberField(cfg.tankCapacityL)}
+              onChange={(e) => update({ tankCapacityL: e.target.valueAsNumber })}
               style={inputStyle}
             />
           </label>
 
           <label>
             <div style={{ fontSize: 10.5, letterSpacing: '0.1em', color: 'var(--tx-2)', fontWeight: 700, marginBottom: 4 }}>
-              MARGIN (LAPS)
+              {t('prerace.marginLaps')}
             </div>
             <input
               type="number"
               min={0}
+              max={5}
               step={0.5}
-              value={cfg.marginLaps}
-              onChange={(e) => update({ marginLaps: Math.max(0, Number(e.target.value) || 0) })}
+              value={numberField(cfg.marginLaps)}
+              onChange={(e) => update({ marginLaps: e.target.valueAsNumber })}
               style={inputStyle}
             />
           </label>
         </div>
 
-        {/* Big cockpit recommendation callout */}
+        {!result ? <p role="alert">{t('plan.error')}</p> : (
         <div
           style={{
             background: 'rgba(0,229,255,0.06)',
@@ -309,7 +328,7 @@ export function PreRaceCard() {
           }}
         >
           <div style={{ fontSize: 10.5, letterSpacing: '0.14em', color: 'var(--accent)', fontWeight: 700 }}>
-            LOAD AT START
+            {t('prerace.loadAtStart')}
           </div>
           <div className="mono" style={{ fontSize: 36, fontWeight: 800, color: 'var(--tx-0)', lineHeight: 1.1, marginTop: 4 }}>
             {result.startingFuelL.toFixed(1)}
@@ -317,13 +336,16 @@ export function PreRaceCard() {
           </div>
           <div className="mono" style={{ fontSize: 12, color: 'var(--tx-1)', marginTop: 8, lineHeight: 1.55 }}>
             <div>
-              Est. <b>{result.estimatedLaps}</b> laps (+{cfg.marginLaps} margin) · Total <b>{result.totalFuelL.toFixed(1)} L</b>
+              {t('prerace.estLapsPrefix')} <b>{result.estimatedLaps}</b>{' '}
+              {t('prerace.estLapsMid', { margin: cfg.marginLaps })} <b>{result.totalFuelL.toFixed(1)} L</b>
             </div>
             <div>
-              Pit stops: <b style={{ color: result.pitStops > 0 ? '#f5b700' : 'var(--good)' }}>{result.pitStops}</b>
-              {result.pitStops > 0 && ` · ~${result.effectiveStintLaps} laps/stint`}
+              {t('prerace.pitStops')}{' '}
+              <b style={{ color: result.pitStops > 0 ? '#f5b700' : 'var(--good)' }}>{result.pitStops}</b>
+              {result.pitStops > 0 && ` ${t('prerace.lapsPerStint', { laps: result.effectiveStintLaps })}`}
             </div>
           </div>
+          <p className="pw-note">{t('plan.assumptions')}</p>
           {result.limitingFactor === 'virtualEnergy' && (
             <div
               className="mono"
@@ -337,10 +359,10 @@ export function PreRaceCard() {
                 padding: '5px 8px',
               }}
             >
-              LMU Virtual Energy limits stint to {result.stintLapsByVe} laps — fuel capped to avoid dead weight.
+              {t('prerace.veCapNotice', { laps: result.stintLapsByVe ?? 0 })}
             </div>
           )}
-        </div>
+        </div>)}
       </div>
     </div>
   );

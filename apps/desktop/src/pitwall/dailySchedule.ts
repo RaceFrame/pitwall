@@ -1,4 +1,4 @@
-import raw from '../../../landing/public/lmu-daily.json?raw';
+import raw from '@pitwall/daily-schedule?raw';
 import type { RecordedSessionSummary } from '@pitwall/analysis';
 
 export interface Series {

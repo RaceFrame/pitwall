@@ -30,6 +30,9 @@
     "targets": "all",
     "publisher": "RaceFrame",
     "copyright": "Copyright © 2026 RaceFrame",
+    "resources": {
+      "../../../LICENSE": "LICENSE.txt"
+    },
     "category": "Utility",
     "shortDescription": "Free telemetry overlays for iRacing, ACC, and Le Mans Ultimate",
     "icon": [

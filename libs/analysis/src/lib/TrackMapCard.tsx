@@ -1,4 +1,5 @@
 import { useMemo, type MouseEvent } from 'react';
+import { useT } from '@pitwall/ui';
 import {
   buildSmoothSvgPath,
   findNearestTrackPoint,
@@ -40,6 +41,7 @@ export interface TrackMapCardProps {
   deltaMap: TrackDeltaMap;
   hoverDist: number | null;
   onHover: (d: number | null) => void;
+  markers?: readonly {d:number;n:number}[];
   emptyHint?: string;
 }
 
@@ -50,8 +52,11 @@ export function TrackMapCard({
   deltaMap,
   hoverDist,
   onHover,
-  emptyHint = 'No track coordinates saved in this session. Drive a new lap in LMU to record the real circuit map and delta heatmap.',
+  markers,
+  emptyHint,
 }: TrackMapCardProps) {
+  const { t } = useT();
+  const resolvedEmptyHint = emptyHint ?? t('trackMap.emptyHint');
   const activePoints = comparing && deltaMap.points.length > 1 ? deltaMap.points : singlePoints;
   const hasMap = activePoints.length >= 10;
 
@@ -104,13 +109,13 @@ export function TrackMapCard({
         }}
       >
         <div>
-          <div style={{ fontSize: 14, fontWeight: 700 }}>Track Map</div>
-          <div style={{ fontSize: 11, color: 'var(--tx-2)' }}>
-            {comparing ? 'Delta heatmap · B vs A' : 'Recorded circuit line'}
+          <div style={{ fontSize: 14, fontWeight: 700 }}>{t('trackMap.title')}</div>
+          <div style={{ fontSize: 12.5, color: 'var(--tx-2)' }}>
+            {comparing ? t('trackMap.subCompare') : t('trackMap.subSingle')}
           </div>
         </div>
         {hoverDist !== null && hasMap && (
-          <span className="mono chip" style={{ marginLeft: 'auto', fontSize: 11 }}>
+          <span className="mono chip" style={{ marginLeft: 'auto', fontSize: 12.5 }}>
             {(hoverDist * 100).toFixed(1)}%
           </span>
         )}
@@ -166,6 +171,10 @@ export function TrackMapCard({
               />
             )}
 
+            {markers?.map(({d,n})=>{
+              const p=interpolateTrackPoint(activePoints,d);
+              return p && <circle key={n} cx={p.x} cy={p.y} r="3" fill="var(--accent)" stroke="#04141a" onMouseMove={e=>{e.stopPropagation(); onHover(d)}} onClick={()=>onHover(d)}><title>T{n} · {(d*100).toFixed(2)}%</title></circle>;
+            })}
             {/* Start / Finish tick */}
             {sfTick && (
               <line
@@ -203,7 +212,7 @@ export function TrackMapCard({
               gap: 10,
               marginTop: 8,
               padding: '0 2px',
-              fontSize: 10.5,
+              fontSize: 12.5,
               color: 'var(--tx-2)',
             }}
           >
@@ -211,28 +220,28 @@ export function TrackMapCard({
               <>
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                   <span style={{ width: 8, height: 8, borderRadius: 99, background: '#2ee6a0' }} />
-                  B faster
+                  {t('trackMap.bFaster')}
                 </span>
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                   <span style={{ width: 8, height: 8, borderRadius: 99, background: '#ff3b46' }} />
-                  B slower
+                  {t('trackMap.bSlower')}
                 </span>
-                <span style={{ marginLeft: 'auto' }}>S/F white</span>
+                <span style={{ marginLeft: 'auto' }}>{t('trackMap.sfWhite')}</span>
               </>
             ) : (
               <>
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                   <span style={{ width: 8, height: 8, borderRadius: 99, background: REF_COLOR }} />
-                  Lap A
+                  {t('trackMap.lapA')}
                 </span>
-                <span style={{ marginLeft: 'auto' }}>Pick Lap B for heatmap</span>
+                <span style={{ marginLeft: 'auto' }}>{t('trackMap.pickLapB')}</span>
               </>
             )}
           </div>
         </div>
       ) : (
         <div style={{ padding: '18px 14px', fontSize: 12, color: 'var(--tx-2)', lineHeight: 1.5 }}>
-          {emptyHint}
+          {resolvedEmptyHint}
         </div>
       )}
     </div>

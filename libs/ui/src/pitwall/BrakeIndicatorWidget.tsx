@@ -6,6 +6,8 @@
    * Live speed & gear comparison against the reference lap
    ============================================================ */
 import { useMemo } from 'react';
+import { t as translate, type Locale } from '@pitwall/core';
+import { useT } from './i18n';
 import { WidgetFrame } from './WidgetFrame';
 import { useTelemetry } from './telemetry';
 import { computeBrakeCue, detectBrakeZones, useOptionalReferenceLap } from './referenceLap';
@@ -18,22 +20,23 @@ function fmtGearLabel(g: number): string {
   return `G${g}`;
 }
 
-function stageStyle(stage: ReturnType<typeof computeBrakeCue>['stage']) {
+function stageStyle(stage: ReturnType<typeof computeBrakeCue>['stage'], locale: Locale) {
   switch (stage) {
     case 'brake_now':
-      return { label: 'BRAKE!', color: '#ff3b46', bg: 'rgba(255, 59, 70, 0.22)' };
+      return { label: translate('widget.brake.stage.brake_now', undefined, locale), color: '#ff3b46', bg: 'rgba(255, 59, 70, 0.22)' };
     case 'braking':
-      return { label: 'BRAKING', color: '#ff3b46', bg: 'rgba(255, 59, 70, 0.16)' };
+      return { label: translate('widget.brake.stage.braking', undefined, locale), color: '#ff3b46', bg: 'rgba(255, 59, 70, 0.16)' };
     case 'prepare':
-      return { label: 'PREPARE', color: '#ffb020', bg: 'rgba(255, 176, 32, 0.18)' };
+      return { label: translate('widget.brake.stage.prepare', undefined, locale), color: '#ffb020', bg: 'rgba(255, 176, 32, 0.18)' };
     case 'approaching':
-      return { label: 'APPROACH', color: '#00e5ff', bg: 'rgba(0, 229, 255, 0.14)' };
+      return { label: translate('widget.brake.stage.approaching', undefined, locale), color: '#00e5ff', bg: 'rgba(0, 229, 255, 0.14)' };
     default:
-      return { label: 'CLEAR', color: 'var(--tx-2)', bg: 'rgba(255, 255, 255, 0.05)' };
+      return { label: translate('widget.brake.stage.idle', undefined, locale), color: 'var(--tx-2)', bg: 'rgba(255, 255, 255, 0.05)' };
   }
 }
 
 export function BrakeIndicatorWidget() {
+  const { locale, t } = useT();
   const tel = useTelemetry(60);
   const refLap = useOptionalReferenceLap();
 
@@ -42,9 +45,14 @@ export function BrakeIndicatorWidget() {
     [refLap],
   );
 
+  if (refLap?.kind==='ai'||refLap?.kind==='optimal') {
+    return <WidgetFrame title={t('widget.brake.title')} accentWord={t('widget.brake.accent')} tag={refLap.label}>
+      <div className="mono" style={{padding:6,fontSize:12}}>{t('ref.timingOnly')}</div>
+    </WidgetFrame>;
+  }
   if (!refLap || zones.length === 0) {
     return (
-      <WidgetFrame title="Coach" accentWord="BRAKE" tag="NO PB YET">
+      <WidgetFrame title={t('widget.brake.title')} accentWord={t('widget.brake.accent')} tag={t('widget.brake.noPbYet')}>
         <div
           style={{
             display: 'flex',
@@ -67,10 +75,10 @@ export function BrakeIndicatorWidget() {
               border: '1px solid rgba(0,229,255,0.35)',
             }}
           >
-            RECORDING REF
+            {t('widget.brake.recordingRef')}
           </span>
           <span style={{ fontSize: 11.5, color: 'var(--tx-1)' }}>
-            Complete 1 clean lap on this track to enable PB brake cues
+            {t('widget.brake.emptyHint')}
           </span>
         </div>
       </WidgetFrame>
@@ -81,7 +89,7 @@ export function BrakeIndicatorWidget() {
   const cue = tel.speedLimiterActive
     ? { ...rawCue, stage: 'idle' as const, countdownProgress: 0, timeToBrakeS: 99 }
     : rawCue;
-  const meta = stageStyle(cue.stage);
+  const meta = stageStyle(cue.stage, locale);
 
   const refSpd = cue.refNow?.spd ?? tel.speed;
   const refGear = cue.refNow?.g ?? tel.gear;
@@ -94,8 +102,8 @@ export function BrakeIndicatorWidget() {
 
   return (
     <WidgetFrame
-      title="Coach"
-      accentWord="BRAKE"
+      title={t('widget.brake.title')}
+      accentWord={t('widget.brake.accent')}
       tag={refLap.label}
       style={
         cue.stage === 'brake_now'
@@ -125,7 +133,7 @@ export function BrakeIndicatorWidget() {
 
         {cue.zone && (
           <span className="mono" style={{ fontSize: 11, color: 'var(--tx-1)' }}>
-            TARGET <b style={{ color: 'var(--tx-0)' }}>G{cue.zone.targetGear}</b> ·{' '}
+            {t('widget.brake.target')} <b style={{ color: 'var(--tx-0)' }}>G{cue.zone.targetGear}</b> ·{' '}
             <b style={{ color: 'var(--tx-0)' }}>{Math.round(cue.zone.minSpeedKmh)}</b> km/h
           </span>
         )}
@@ -195,8 +203,8 @@ export function BrakeIndicatorWidget() {
               marginTop: 3,
             }}
           >
-            <span>YOU {liveBrakePct}%</span>
-            <span>REF {refBrakePct}%</span>
+            <span>{t('widget.brake.you')} {liveBrakePct}%</span>
+            <span>{t('widget.brake.ref')} {refBrakePct}%</span>
           </div>
         </div>
       ) : (
@@ -235,7 +243,7 @@ export function BrakeIndicatorWidget() {
         }}
       >
         <span style={{ color: 'var(--tx-2)' }}>
-          SPD{' '}
+          {t('widget.brake.spd')}{' '}
           <b style={{ color: 'var(--tx-0)' }}>{Math.round(tel.speed)}</b>
           <span style={{ color: 'var(--tx-2)' }}>/{Math.round(refSpd)}</span>{' '}
           <b
@@ -249,7 +257,7 @@ export function BrakeIndicatorWidget() {
         </span>
 
         <span style={{ color: 'var(--tx-2)' }}>
-          GEAR{' '}
+          {t('widget.brake.gear')}{' '}
           <b
             style={{
               color: tel.gear === refGear ? 'var(--good)' : 'var(--warn)',

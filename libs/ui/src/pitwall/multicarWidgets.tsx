@@ -7,10 +7,12 @@
    ============================================================ */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { StandingsCar } from '@pitwall/telemetry';
+import { useT } from './i18n';
 import { WidgetFrame } from './WidgetFrame';
 import { fmtTime, useTelemetry, useTelemetryFeed, type SimState } from './telemetry';
+import { RadarMotion } from './radarMotion';
 import { MapMotion } from './mapMotion';
-import { useOptionalReferenceLap } from './referenceLap';
+import { useOptionalReferenceLap, useOutline } from './referenceLap';
 import {
   CLASS_META,
   RelativeTiming,
@@ -25,11 +27,24 @@ const RADAR_HALF = RADAR_SIZE / 2;
 const RADAR_MAX_M = 20; // ±20m full viewport radius
 
 export function RadarWidget() {
+  const { t } = useT();
   const tel = useTelemetry(60);
   const radar = tel.radar ?? [];
   const alerts = evaluateBlindSpots(radar);
 
   const pxPerM = (RADAR_HALF - 10) / RADAR_MAX_M;
+  const group = useRef<SVGGElement>(null);
+  const [motion] = useState(() => new RadarMotion());
+  useLayoutEffect(() => {
+    const poses = motion.update(tel.radar ?? [], tel.t);
+    group.current?.querySelectorAll<SVGGElement>('[data-rival]').forEach(node => {
+      const car = poses.get(Number(node.dataset.rival))?.drawn;
+      if (!car) return;
+      const x = RADAR_HALF + car.dx * pxPerM;
+      const y = RADAR_HALF - car.dz * pxPerM;
+      node.setAttribute('transform', `translate(${x},${y}) rotate(${car.relYaw * 180 / Math.PI})`);
+    });
+  }, [motion, tel.radar, tel.t, pxPerM]);
   const carW = Math.max(8, 2.0 * pxPerM);
   const carH = Math.max(18, 4.7 * pxPerM);
 
@@ -38,14 +53,14 @@ export function RadarWidget() {
 
   return (
     <WidgetFrame
-      title="Radar"
-      accentWord="360°"
+      title={t('widget.radar.title')}
+      accentWord={t('widget.radar.accent')}
       tag={
-        tel.radar == null ? 'NO DATA' : alerts.left === 'danger' || alerts.right === 'danger'
-          ? 'HOLD LINE'
+        tel.radar == null ? t('widget.radar.noData') : alerts.left === 'danger' || alerts.right === 'danger'
+          ? t('widget.radar.holdLine')
           : alerts.closestMetres != null && alerts.closestMetres < 15
             ? `${alerts.closestMetres.toFixed(1)}m`
-            : 'CLEAR'
+            : t('widget.radar.clear')
       }
       style={
         alerts.left === 'danger' || alerts.right === 'danger'
@@ -62,7 +77,7 @@ export function RadarWidget() {
           style={{ display: 'block', maxWidth: RADAR_SIZE, aspectRatio: '1 / 1' }}
         >
           {tel.radar == null && (
-            <text x={RADAR_HALF} y={38} textAnchor="middle" fill="#ffb020" fontSize={11}>NO DATA</text>
+            <text x={RADAR_HALF} y={38} textAnchor="middle" fill="#ffb020" fontSize={11}>{t('widget.radar.noData')}</text>
           )}
           {/* Range rings: 6m, 12m, 18m */}
           {[6, 12, 18].map((rM) => (
@@ -119,40 +134,38 @@ export function RadarWidget() {
           )}
 
           {/* Nearby rival cars */}
-          {radar.map((c) => {
-            if (Math.abs(c.dx) > RADAR_MAX_M || Math.abs(c.dz) > RADAR_MAX_M) return null;
-            const sx = RADAR_HALF + c.dx * pxPerM;
-            const sy = RADAR_HALF - c.dz * pxPerM;
-            const dist = Math.hypot(c.dx, c.dz);
-            const fill =
-              dist < 5.0
-                ? '#ff3b46'
-                : dist < 9.5
-                  ? '#ffb020'
-                  : CLASS_META[c.carClass].color;
-            const rotDeg = (c.relYaw * 180) / Math.PI;
-            return (
-              <g
-                key={c.id}
-                transform={`translate(${sx.toFixed(1)}, ${sy.toFixed(1)}) rotate(${rotDeg.toFixed(1)})`}
-              >
-                <rect
-                  x={-carW / 2}
-                  y={-carH / 2}
-                  width={carW}
-                  height={carH}
-                  rx={2.5}
-                  fill={fill}
-                  fillOpacity={0.85}
-                  stroke="#ffffff"
-                  strokeOpacity={0.7}
-                  strokeWidth={1}
-                  style={{ filter: `drop-shadow(0 0 6px ${fill})` }}
-                />
-              </g>
-            );
-          })}
-
+          <g ref={group}>
+            {radar.map((c) => {
+              if (Math.abs(c.dx) > RADAR_MAX_M || Math.abs(c.dz) > RADAR_MAX_M) return null;
+              const dist = Math.hypot(c.dx, c.dz);
+              const fill =
+                dist < 5.0
+                  ? '#ff3b46'
+                  : dist < 9.5
+                    ? '#ffb020'
+                    : CLASS_META[c.carClass].color;
+              return (
+                <g
+                  key={c.id}
+                  data-rival={c.id}
+                >
+                  <rect
+                    x={-carW / 2}
+                    y={-carH / 2}
+                    width={carW}
+                    height={carH}
+                    rx={2.5}
+                    fill={fill}
+                    fillOpacity={0.85}
+                    stroke="#ffffff"
+                    strokeOpacity={0.7}
+                    strokeWidth={1}
+                    style={{ filter: `drop-shadow(0 0 6px ${fill})` }}
+                  />
+                </g>
+              );
+            })}
+          </g>
           {/* Player car centered */}
           <rect
             x={RADAR_HALF - carW / 2}
@@ -173,6 +186,7 @@ export function RadarWidget() {
 
 /* =================== 2. LIVE MULTICLASS RELATIVE =================== */
 export function RelativeWidget() {
+  const { t } = useT();
   const tel = useTelemetry(12);
   const field = tel.field ?? [];
   const fieldBestS = useMemo(() => {
@@ -200,10 +214,10 @@ export function RelativeWidget() {
   const playerIndex = rows.findIndex(row => row.car.isPlayer);
 
   return (
-    <WidgetFrame title="Relative" accentWord="MULTI" tag={`${field.length} CARS`}>
+    <WidgetFrame title={t('widget.relative.title')} accentWord={t('widget.relative.accent')} tag={t('widget.relative.carsTag', { count: field.length })}>
       {rows.length === 0 ? (
         <div style={{ fontSize: 11.5, color: 'var(--tx-2)', padding: '6px 2px' }}>
-          Waiting for live multi-car session data…
+          {t('widget.relative.waiting')}
         </div>
       ) : (
         <div style={{ display: 'grid', gridTemplateRows: 'repeat(7, 26px)', gap: 3 }}>
@@ -306,6 +320,7 @@ export function RelativeWidget() {
 
 /* =================== 3. LIVE MULTICLASS STANDINGS =================== */
 export function StandingsWidget() {
+  const { locale, t } = useT();
   const tel = useTelemetry(6);
   const field = tel.field ?? [];
 
@@ -321,10 +336,10 @@ export function StandingsWidget() {
   }, [field]);
 
   return (
-    <WidgetFrame title="Standings" accentWord="LIVE" tag={`${field.length} POS`}>
+    <WidgetFrame title={t('widget.standings.title')} accentWord={t('widget.standings.accent')} tag={t('widget.standings.posTag', { count: field.length })}>
       {visibleRows.length === 0 ? (
         <div style={{ fontSize: 11.5, color: 'var(--tx-2)', padding: '6px 2px' }}>
-          Waiting for race standings…
+          {t('widget.standings.waiting')}
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 2.5 }}>
@@ -395,7 +410,7 @@ export function StandingsWidget() {
                         : 'var(--tx-1)',
                   }}
                 >
-                  {formatStandingsGap(car, tel.sessionType === 'practice' || tel.sessionType === 'qualifying')}
+                  {formatStandingsGap(car, tel.sessionType === 'practice' || tel.sessionType === 'qualifying', locale)}
                 </span>
               </div>
             );
@@ -412,14 +427,17 @@ const MAP_H = 160;
 const MAP_PAD = 14;
 
 export function TrackMapWidget() {
+  const { t } = useT();
   // React handles the roster, legend and outline only. Markers consume every
   // telemetry sample and move together on the display refresh clock.
   const tel = useTelemetry(10);
   const feed = useTelemetryFeed();
   const refLap = useOptionalReferenceLap();
+  const outline = useOutline();
   const field = tel.field ?? [];
   const markers = useRef<SVGGElement>(null);
   const reference = useMemo(() => {
+    if (outline?.points.length) return outline.points;
     const points: Array<[number, number]> = [];
     if (!refLap) return points;
     for (const { x, z } of refLap.samples) {
@@ -431,7 +449,7 @@ export function TrackMapWidget() {
       const a = i / 120 * Math.PI * 2;
       return [420 * Math.cos(a) + 110 * Math.cos(a * 3), 260 * Math.sin(a) + 75 * Math.sin(a * 2)];
     });
-  }, [refLap, tel.trackName]);
+  }, [outline, refLap, tel.trackName]);
 
   const [recorded, setRecorded] = useState<Array<[number, number]>>([]);
   const extent = useRef<Array<[number, number]>>([]);
@@ -542,7 +560,8 @@ export function TrackMapWidget() {
     return isClosedLoop ? `${cmds} Z` : cmds;
   }, [outlinePts, project, isClosedLoop]);
 
-  const sfPt = outlinePts.length ? project(outlinePts[0][0], outlinePts[0][1]) : null;
+  const sfPt = isClosedLoop && outline?.startsAtLine !== false
+    ? project(outlinePts[0][0], outlinePts[0][1]) : null;
 
   const legendClasses = useMemo(() => {
     const order = ['hypercar', 'lmp2', 'lmp3', 'gt3', 'gte'] as const;
@@ -553,9 +572,9 @@ export function TrackMapWidget() {
 
   return (
     <WidgetFrame
-      title="Map"
-      accentWord="TRACK"
-      tag={isMapping ? 'MAPPING L1…' : `L${tel.lap} · ${field.length || 1}C`}
+      title={t('widget.map.title')}
+      accentWord={t('widget.map.accent')}
+      tag={isMapping ? t('widget.map.mapping') : `L${tel.lap} · ${field.length || 1}C`}
     >
       <svg viewBox={`0 0 ${MAP_W} ${MAP_H}`} width="100%" style={{ display: 'block', aspectRatio: `${MAP_W} / ${MAP_H}` }}>
         {/* Circuit casing + racing line */}
@@ -619,7 +638,7 @@ export function TrackMapWidget() {
             {CLASS_META[k].short}
           </span>
         ))}
-        <span style={{ marginLeft: 'auto', color: 'var(--accent)' }}>● YOU</span>
+        <span style={{ marginLeft: 'auto', color: 'var(--accent)' }}>{t('widget.map.you')}</span>
       </div>
     </WidgetFrame>
   );

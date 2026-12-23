@@ -16,6 +16,12 @@ use telemetry::engine;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let mut context = tauri::generate_context!();
+    if std::env::args_os().skip(1).any(|arg| arg == "--overlay") {
+        if let Some(main) = context.config_mut().app.windows.iter_mut().find(|w| w.label == "main") {
+            main.url = tauri::WebviewUrl::App("index.html?launchOverlay=1".into());
+        }
+    }
     let logger = tauri_plugin_log::Builder::default();
     #[cfg(debug_assertions)]
     let logger = if std::env::var_os("PITWALL_LOG_STDOUT").is_some() {
@@ -70,6 +76,10 @@ pub fn run() {
             engine::subscribe_telemetry,
             engine::stop_telemetry,
             engine::list_sessions,
+            engine::lmu_track_outline,
+            engine::list_ai_laps,
+            engine::load_ai_lap,
+            engine::delete_ai_lap,
             engine::load_session,
             engine::delete_session,
             engine::get_recording_enabled,
@@ -81,6 +91,6 @@ pub fn run() {
             updater::check_update,
             updater::install_update,
         ])
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("error while running tauri application");
 }

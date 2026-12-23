@@ -1,12 +1,16 @@
 import { useMemo } from 'react';
-import { fmtTime } from '@pitwall/ui';
+import { formatSessionTypeLower } from '@pitwall/core';
+import { fmtTime, useT } from '@pitwall/ui';
 import type {
   RecordedSession,
   RecordedSessionSummary as Row,
 } from '@pitwall/analysis';
 import { comboKey, driverMetrics } from './driverMetrics';
+import { ReferencePicker, useChallenge } from './ReferencePicker';
+import { sessionWeather } from '@pitwall/analysis';
 import { LmuBenchmark } from './LmuBenchmark';
 import { CoachCard } from './CoachCard';
+import { DriverTrends } from './DriverTrends';
 import { RaceCenter } from './RaceCenter';
 import './driverProfile.css';
 
@@ -75,11 +79,11 @@ function Radar({ axes }: { axes: ReturnType<typeof driverMetrics>['axes'] }) {
 }
 
 function Progress({ times, id }: { times: Row[]; id: string }) {
+  const { intlLocale, t } = useT();
   if (times.length < 2)
     return (
       <p>
-        Save two sessions with valid laps in this car at this track to see your
-        progress.
+        {t('driverHome.needTwoSessions')}
       </p>
     );
   const values = times.map((s) => s.referenceLapMs!);
@@ -109,7 +113,7 @@ function Progress({ times, id }: { times: Row[]; id: string }) {
       <svg
         viewBox="0 0 600 100"
         role="img"
-        aria-label="Best valid lap per session, fastest at the top"
+        aria-label={t('driverProfile.bestValidAria')}
       >
         {[10, 50, 90].map((y) => (
           <path
@@ -134,16 +138,16 @@ function Progress({ times, id }: { times: Row[]; id: string }) {
             fill={s.id === id ? 'white' : 'var(--accent)'}
           >
             <title>
-              {new Date(s.startedAtMs).toLocaleString()} ·{' '}
+              {new Date(s.startedAtMs).toLocaleString(intlLocale)} ·{' '}
               {time(s.referenceLapMs)}
             </title>
           </circle>
         ))}
       </svg>
       <div className="dp-row">
-        <span>{new Date(times[0].startedAtMs).toLocaleDateString()}</span>
+        <span>{new Date(times[0].startedAtMs).toLocaleDateString(intlLocale)}</span>
         <span>
-          {new Date(times[times.length - 1].startedAtMs).toLocaleDateString()}
+          {new Date(times[times.length - 1].startedAtMs).toLocaleDateString(intlLocale)}
         </span>
       </div>
     </>
@@ -174,25 +178,27 @@ export function DriverProfile({
   onSelect,
   onAnalyze,
 }: Props) {
+  const { locale, intlLocale, t } = useT();
+  const target = useChallenge({...session,weather:sessionWeather(session)});
   const { axes, strong, focus, best } = useMemo(
-    () => driverMetrics(session, pbMs),
-    [session, pbMs],
+    () => driverMetrics(session, pbMs, locale,demo?undefined:target?.lapTimeMs),
+    [session, pbMs, locale,demo,target],
   );
   const combos = new Map(summaries.map((row) => [comboKey(row), row]));
   return (
     <div className="dp">
       <div className="dp-row">
         <div className="dp-label">
-          {demo ? 'Demo · sample telemetry' : 'Local recordings'} ·{' '}
+          {demo ? t('driverProfile.demoSource') : t('driverProfile.localSource')} ·{' '}
           {session.source.toUpperCase()}
         </div>
         <button className="btn primary" onClick={onAnalyze}>
-          Analyze session →
+          {t('driverProfile.analyzeSession')}
         </button>
       </div>
       <div className="dp-select">
         <select
-          aria-label="Simulator, track and car"
+          aria-label={t('driverProfile.selectComboAria')}
           value={comboKey(session)}
           onChange={(e) => {
             const key = e.target.value;
@@ -207,18 +213,30 @@ export function DriverProfile({
           ))}
         </select>
         <select
-          aria-label="Recorded session"
+          aria-label={t('driverProfile.selectSessionAria')}
           value={session.id}
           onChange={(e) => onSelect(e.target.value)}
         >
           {[...history].reverse().map((s) => (
             <option key={s.id} value={s.id}>
-              {new Date(s.startedAtMs).toLocaleString()} · {s.sessionType} ·{' '}
+              {new Date(s.startedAtMs).toLocaleString(intlLocale)} ·{' '}
+              {formatSessionTypeLower(s.sessionType, locale)} ·{' '}
               {time(s.referenceLapMs)}
             </option>
           ))}
         </select>
       </div>
+      {!demo && !race && session.source === 'lmu' && (
+        <>
+          <ReferencePicker session={session} expanded />
+          <DriverTrends
+            key={session.id + '-' + target?.id}
+            session={session}
+            target={target}
+            history={history}
+          />
+        </>
+      )}
       {race ? (
         <RaceCenter
           key={JSON.stringify([
@@ -235,8 +253,8 @@ export function DriverProfile({
         <div className="dp-grid">
           <section className="card">
             <div className="dp-row">
-              <h3>Driving skills</h3>
-              <span>Selected session · /100</span>
+              <h3>{t('driverHome.drivingSkills')}</h3>
+              <span>{t('driverProfile.selectedSessionScore')}</span>
             </div>
             <Radar axes={axes} />
             {axes.map((a) => (
@@ -252,29 +270,19 @@ export function DriverProfile({
               </div>
             ))}
             <details>
-              <summary>How scores work</summary>
-              <p>
-                These are personal practice targets. Pace loses 10 points per
-                percent behind your local best. Braking measures marker spread
-                and consistency measures lap time spread. Clean laps shows the
-                valid share of complete laps.
-              </p>
-              <p>
-                Management measures variation in energy use (or fuel) and
-                average end-of-lap tyre temperature. Each percentage point of
-                average relative standard deviation costs 5 points. Conditions
-                and warm-up affect this score. Missing readings are skipped.
-              </p>
+              <summary>{t('driverProfile.howScoresWork')}</summary>
+              <p>{t('driverProfile.scoresExplain1')}</p>
+              <p>{t('driverProfile.scoresExplain2')}</p>
             </details>
           </section>
           <div className="dp-stack">
             <section className="card dp-row">
               <div>
-                <div className="dp-label">Personal best</div>
+                <div className="dp-label">{t(demo ? 'driverHome.demoBest' : 'driverHome.personalBest')}</div>
                 <b className="mono dp-time">{time(pbMs)}</b>
               </div>
               <div>
-                <div className="dp-label">Session best</div>
+                <div className="dp-label">{t('driverProfile.sessionBest')}</div>
                 <strong className="mono dp-time">
                   {time(best?.lapTimeMs)}
                 </strong>
@@ -285,29 +293,29 @@ export function DriverProfile({
                 <CoachCard session={session} history={history} demo={demo} />
                 {strong && strong.score! >= 75 && (
                   <span>
-                    Strength · {strong.label}{' '}
+                    {t('driverProfile.strength', { label: strong.label })}{' '}
                     <b className="mono">{strong.score}/100</b>
                   </span>
                 )}
               </>
             ) : (
               <section className="card dp-coach">
-                <div className="dp-label">Next session</div>
+                <div className="dp-label">{t('driverProfile.nextSession')}</div>
                 <h3>
                   {focus && focus.score! < 95
-                    ? 'Focus on ' + focus.label.toLowerCase()
-                    : 'Build a longer stint'}
+                    ? t('driverProfile.focusOn', { axis: focus.label.toLowerCase() })
+                    : t('driverProfile.buildLongerStint')}
                 </h3>
                 <p>
                   {!focus || axes.filter((a) => a.score != null).length < 3
-                    ? 'Record three complete, valid laps to establish your baseline.'
+                    ? t('driverProfile.recordThreeLaps')
                     : focus.score! < 95
                       ? focus.goal
-                      : 'Hold this pace over five consecutive valid laps.'}
+                      : t('driverProfile.holdPaceFive')}
                 </p>
                 {strong && strong.score! >= 75 && (
                   <span>
-                    Strength · {strong.label}{' '}
+                    {t('driverProfile.strength', { label: strong.label })}{' '}
                     <b className="mono">{strong.score}/100</b>
                   </span>
                 )}
@@ -315,12 +323,15 @@ export function DriverProfile({
             )}
             <section className="card">
               <div className="dp-row">
-                <h3>Lap time history</h3>
+                <h3>{t('driverProfile.lapTimeHistory')}</h3>
                 <span>
-                  {times.length} / {history.length} sessions
+                  {t('driverProfile.sessionsRatio', {
+                    times: times.length,
+                    total: history.length,
+                  })}
                 </span>
               </div>
-              <p>Best valid lap per session · faster times at the top</p>
+              <p>{t('driverProfile.bestValidCaption')}</p>
               <Progress times={times} id={session.id} />
             </section>
             <LmuBenchmark

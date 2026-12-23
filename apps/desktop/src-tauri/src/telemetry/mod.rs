@@ -58,6 +58,7 @@ pub enum SourceEvent {
 /// [`next_frame`](TelemetrySource::next_frame).
 #[async_trait]
 pub trait TelemetrySource: Send {
+    fn attach_ai(&mut self, _capture: lmu::ai::Capture) {}
     /// The current session metadata, if the source can provide it. Called once
     /// after connecting (and may be called again to refresh).
     async fn session(&mut self) -> Option<Session>;

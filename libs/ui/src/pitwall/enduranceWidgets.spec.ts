@@ -9,6 +9,11 @@ import {
 
 describe('enduranceWidgets helpers', () => {
   it('maps brake disc temperatures across cold, optimal, hot, and overheating ranges', () => {
+    expect(brakeDiscColor(NaN)).toBe('var(--tx-2)');
+    expect(brakeDiscColor(0)).toBe('var(--tx-2)');
+    expect(brakeDiscColor(220)).toBe('#2ee6a0');
+    expect(brakeDiscColor(520)).toBe('#ffb020');
+    expect(brakeDiscColor(720)).toBe('#ff3b46');
     expect(brakeDiscColor(180)).toBe('#4aa3ff');
     expect(brakeDiscColor(420)).toBe('#2ee6a0');
     expect(brakeDiscColor(640)).toBe('#ffb020');
@@ -20,6 +25,9 @@ describe('enduranceWidgets helpers', () => {
     expect(compoundStyle('Medium').short).toBe('MED');
     expect(compoundStyle('Hard').short).toBe('HARD');
     expect(compoundStyle('Wet').short).toBe('WET');
+    expect(compoundStyle('Intermediate')).toMatchObject({ short: 'INT', color: '#2ee6a0' });
+    expect(compoundStyle('Medium').color).toBe('#f5b700');
+    expect(compoundStyle('Wet').color).toBe('#3898ff');
   });
 
   it('computes LMU track-limit penalty points and warning severity accurately', () => {
@@ -52,5 +60,14 @@ describe('enduranceWidgets helpers', () => {
     expect(skyLabel(4)).toBe('OVERCAST');
     expect(skyLabel(10)).toBe('STORM');
     expect(skyLabel(42)).toBe('42%');
+  });
+
+  it('localizes weather, grip and wetness labels in French', () => {
+    expect(gripLevelLabel(0, 'fr')).toBe('VERTE');
+    expect(gripLevelLabel(3, 'fr')).toBe('ÉLEVÉ');
+    expect(wetnessLabel(0.01, 'fr').label).toBe('SEC');
+    expect(wetnessLabel(0.8, 'fr').label).toBe('DÉTREMPÉ');
+    expect(skyLabel(0, 'fr')).toBe('DÉGAGÉ');
+    expect(skyLabel(10, 'fr')).toBe('ORAGE');
   });
 });

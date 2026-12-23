@@ -1,12 +1,13 @@
 import { Link } from 'react-router-dom';
-import { Widget } from '@pitwall/ui';
+import { useT, Widget } from '@pitwall/ui';
 
 /**
  * Shortcut card pointing from the live HUD demo to the client-side Lap Analysis view.
  */
 export function SessionHistoryCard() {
+  const { t } = useT();
   return (
-    <Widget title="Session Analysis" className="h-full">
+    <Widget title={t('web.hud.sessionAnalysis')} className="h-full">
       <div className="flex h-full min-h-40 flex-col items-center justify-center gap-2 text-center">
         <div className="rounded-full border border-dashed border-white/15 p-3 text-zinc-500">
           <svg
@@ -26,13 +27,15 @@ export function SessionHistoryCard() {
             <path d="M12 7v5l4 2" />
           </svg>
         </div>
-        <p className="text-sm font-medium text-zinc-300">Local JSON Lap Analyzer</p>
+        <p className="text-sm font-medium text-zinc-300">
+          {t('web.hud.localAnalyzerTitle')}
+        </p>
         <p className="max-w-xs text-xs text-zinc-500">
-          Drop any exported PITWALL session JSON on the{' '}
+          {t('web.hud.localAnalyzerPrefix')}{' '}
           <Link to="/analyze" className="text-cyan-400 underline">
-            Lap Analysis
+            {t('web.nav.lapAnalysis')}
           </Link>{' '}
-          view to compare traces and 2D Ghost Replay right in your browser.
+          {t('web.hud.localAnalyzerSuffix')}
         </p>
       </div>
     </Widget>

@@ -66,10 +66,25 @@ pub struct LapSample {
     pub z: Option<f32>,
 }
 
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Conditions {
+    Dry,
+    Wet,
+    Mixed,
+}
+
+fn combine_conditions(a: Conditions, b: Conditions) -> Conditions {
+    if a == b { a } else { Conditions::Mixed }
+}
+
 /// One completed lap inside a recorded session.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RecordedLap {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub weather: Option<Conditions>,
     pub lap_number: u32,
     /// Local time of lap start. Older recordings only have a session timestamp.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -85,6 +100,11 @@ pub struct RecordedLap {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RecordedSessionSummary {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub game_version: Option<i32>,
+    pub weather: Option<Conditions>,
+    pub track_temp_c: f64,
+    pub air_temp_c: f64,
     pub id: String,
     pub source: Source,
     pub track_name: String,
@@ -98,11 +118,20 @@ pub struct RecordedSessionSummary {
 }
 
 // Keep in sync with sanitizeLapSamples / isCompleteLap in analysisUtils.ts.
-fn has_complete_trace(lap: &RecordedLap) -> bool {
+pub(super) fn has_complete_trace(lap: &RecordedLap) -> bool {
     let start = lap.samples.windows(2)
         .rposition(|pair| pair[1].d as f64 + 0.25 < pair[0].d as f64)
         .map_or(0, |i| i + 1);
     let Some(first) = lap.samples.get(start) else { return false };
+    let seconds = lap.lap_time_ms / 1000.0;
+    let end = lap.samples.last().unwrap().t as f64;
+    let begin = first.t as f64;
+    if !seconds.is_finite() || seconds < 5.0 || begin < 0.0 || begin > seconds * 0.18
+        || end - begin < seconds * 0.70 || end > seconds * 1.10
+        || lap.samples[start..].windows(2).any(|p| {
+            let dt = (p[1].t - p[0].t) as f64;
+            !dt.is_finite() || dt < 0.0 || dt > (seconds * 0.10).max(5.0)
+        }) { return false; }
     let mut last = first.d;
     let mut count = 1;
     for sample in &lap.samples[start + 1..] {
@@ -118,6 +147,8 @@ fn has_complete_trace(lap: &RecordedLap) -> bool {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RecordedSession {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub game_version: Option<i32>,
     pub id: String,
     pub source: Source,
     pub track_name: String,
@@ -131,25 +162,16 @@ pub struct RecordedSession {
 
 impl RecordedSession {
     pub fn summary(&self) -> RecordedSessionSummary {
-        let best_lap_ms = self
-            .laps
-            .iter()
-            .filter(|l| l.valid && l.lap_time_ms >= MIN_PLAUSIBLE_LAP_MS)
+        let best_lap_ms = self.laps.iter()
+            .filter(|l| l.valid && has_complete_trace(l))
             .map(|l| l.lap_time_ms)
-            .fold(None, |acc: Option<f64>, v| {
-                Some(acc.map_or(v, |b| b.min(v)))
-            })
-            .or_else(|| {
-                self.laps
-                    .iter()
-                    .filter(|l| l.lap_time_ms >= MIN_PLAUSIBLE_LAP_MS)
-                    .map(|l| l.lap_time_ms)
-                    .fold(None, |acc: Option<f64>, v| {
-                        Some(acc.map_or(v, |b| b.min(v)))
-                    })
-            });
+            .reduce(f64::min);
 
         RecordedSessionSummary {
+            game_version: self.game_version,
+            weather: self.laps.iter().filter_map(|lap| lap.weather).reduce(combine_conditions),
+            track_temp_c: self.track_temp_c,
+            air_temp_c: self.air_temp_c,
             id: self.id.clone(),
             source: self.source,
             track_name: self.track_name.clone(),
@@ -158,10 +180,7 @@ impl RecordedSession {
             started_at_ms: self.started_at_ms,
             lap_count: self.laps.len(),
             best_lap_ms,
-            reference_lap_ms: self.laps.iter()
-                .filter(|l| l.valid && l.lap_time_ms >= MIN_PLAUSIBLE_LAP_MS && has_complete_trace(l))
-                .map(|l| l.lap_time_ms)
-                .reduce(f64::min),
+            reference_lap_ms: best_lap_ms,
         }
     }
 }
@@ -178,6 +197,7 @@ pub struct SessionRecorder {
     active_lap: Option<u32>,
     lap_started_at_ms: Option<u64>,
     lap_start_fuel: Option<f64>,
+    lap_weather: Option<Conditions>,
     lap_invalidated: bool,
     lap_max_speed_kmh: f64,
     last_sample_dist: f64,
@@ -196,6 +216,7 @@ impl SessionRecorder {
             active_lap: None,
             lap_started_at_ms: None,
             lap_start_fuel: None,
+            lap_weather: None,
             lap_invalidated: false,
             lap_max_speed_kmh: 0.0,
             last_sample_dist: -1.0,
@@ -237,6 +258,7 @@ impl SessionRecorder {
             active_lap: None,
             lap_started_at_ms: None,
             lap_start_fuel: None,
+            lap_weather: None,
             lap_invalidated: false,
             lap_max_speed_kmh: 0.0,
             last_sample_dist: -1.0,
@@ -250,6 +272,7 @@ impl SessionRecorder {
         let slug = sanitize_slug(&meta.track_name);
         let id = format!("{now_ms}_{slug}");
         self.session = Some(RecordedSession {
+            game_version: meta.game_version,
             id,
             source: meta.source,
             track_name: meta.track_name.clone(),
@@ -271,6 +294,7 @@ impl SessionRecorder {
         if self.session.is_none() {
             // Synthesise a minimal session container if frames arrive before session metadata.
             self.on_session(&Session {
+                game_version: None,
                 source: frame.source,
                 track_name: "Unknown Track".to_string(),
                 car_name: "Unknown Car".to_string(),
@@ -302,10 +326,10 @@ impl SessionRecorder {
             _ => {}
         }
 
-        if frame
-            .endurance
-            .as_ref()
-            .is_some_and(|e| e.lap_invalidated)
+        // Online, the server settles lap validity at the line. Never use a
+        // provisional timing flag to discard the whole trace before then.
+        if frame.lap.server_last_valid.is_none()
+            && (frame.lap.timing_unavailable || frame.endurance.as_ref().is_some_and(|e| e.lap_invalidated))
         {
             self.lap_invalidated = true;
         }
@@ -322,7 +346,23 @@ impl SessionRecorder {
         // strictly monotonic and never draw horizontal lines across the chart.
         if self.last_sample_dist >= 0.0 && dist + 0.25 < self.last_sample_dist {
             self.samples.clear();
+            self.lap_weather = None;
             self.last_sample_dist = -1.0;
+        }
+
+
+        // Coarse local comparison buckets, not an estimate of tyre grip.
+        if let Some(w) = &frame.weather {
+            if w.raining.is_finite() && w.avg_wetness.is_finite() {
+                let current = if w.raining > 0.0 || w.avg_wetness >= 0.01 {
+                    Conditions::Wet
+                } else {
+                    Conditions::Dry
+                };
+                self.lap_weather = Some(self.lap_weather.map_or(current, |prev| {
+                    combine_conditions(prev, current)
+                }));
+            }
         }
 
         let should_sample = self.samples.is_empty()
@@ -390,7 +430,15 @@ impl SessionRecorder {
             .last()
             .map(|s| s.t as f64 * 1_000.0)
             .unwrap_or(0.0);
+        let server_valid = next_frame.lap.server_last_valid.map(|confirmed| {
+            confirmed && next_frame.lap.current == lap_number + 1
+                && first_d <= 0.05 && last_d >= 0.95
+                && next_frame.lap.last_ms.is_some_and(|ms| (ms - fallback_ms).abs() <= 1500.0)
+        });
         let lap_time_ms = match next_frame.lap.last_ms {
+            // Retain a plausible unconfirmed time for later reconciliation
+            // against LMU's results. Never carry a stale time into the chart.
+            Some(ms) if server_valid == Some(false) && (ms - fallback_ms).abs() > 1500.0 => fallback_ms,
             Some(ms) if ms >= MIN_PLAUSIBLE_LAP_MS => ms,
             _ => fallback_ms,
         };
@@ -404,17 +452,19 @@ impl SessionRecorder {
             .unwrap_or(0.0);
 
         let samples = std::mem::take(&mut self.samples);
-        let lap = RecordedLap {
+        let mut lap = RecordedLap {
+            weather: self.lap_weather,
             lap_number,
             started_at_ms: self.lap_started_at_ms,
             lap_time_ms,
-            valid: !self.lap_invalidated && full_lap_span,
+            valid: !self.lap_invalidated && full_lap_span && server_valid != Some(false),
             fuel_used_l,
             max_speed_kmh: self.lap_max_speed_kmh,
             samples,
         };
 
         if let Some(session) = self.session.as_mut() {
+            lap.valid &= has_complete_trace(&lap);
             session.laps.push(lap);
             if let Some(tx) = &self.save_tx {
                 let _ = tx.send(session.clone());
@@ -426,6 +476,7 @@ impl SessionRecorder {
 
     fn reset_lap_buffer(&mut self, next_lap: Option<u32>) {
         self.active_lap = next_lap;
+        self.lap_weather = None;
         self.lap_started_at_ms = None;
         self.lap_start_fuel = None;
         self.lap_invalidated = false;
@@ -439,14 +490,14 @@ impl SessionRecorder {
 // Persistence helpers (shared with Tauri commands)
 // ----------------------------------------------------------------------
 
-fn now_epoch_ms() -> u64 {
+pub(crate) fn now_epoch_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0)
 }
 
-fn sanitize_slug(raw: &str) -> String {
+pub(crate) fn sanitize_slug(raw: &str) -> String {
     let mut out = String::new();
     for ch in raw.chars() {
         if ch.is_ascii_alphanumeric() {
@@ -508,6 +559,7 @@ pub fn list_sessions_since(
         return Ok(Vec::new());
     }
     let mut summaries = Vec::new();
+    let mut results = super::lmu::results::Results::default();
     let entries = fs::read_dir(dir).map_err(|e| format!("failed to read sessions dir: {e}"))?;
     for entry in entries.flatten() {
         let path = entry.path();
@@ -522,9 +574,10 @@ pub fn list_sessions_since(
             continue;
         }
         if let Ok(raw) = fs::read(&path) {
-            if let Ok(session) = serde_json::from_slice::<RecordedSession>(&raw) {
+            if let Ok(mut session) = serde_json::from_slice::<RecordedSession>(&raw) {
                 if !session.laps.is_empty() && (since == 0 || session.laps.iter()
                     .any(|lap| lap.started_at_ms.unwrap_or(session.started_at_ms) >= since)) {
+                    results.confirm(&mut session);
                     summaries.push(session.summary());
                 }
             }
@@ -538,7 +591,45 @@ pub fn list_sessions_since(
 pub fn load_session(dir: &Path, id: &str) -> Result<RecordedSession, String> {
     let path = session_path(dir, id)?;
     let raw = fs::read(&path).map_err(|e| format!("failed to read session {id}: {e}"))?;
-    serde_json::from_slice(&raw).map_err(|e| format!("failed to parse session {id}: {e}"))
+    let mut session = serde_json::from_slice(&raw).map_err(|e| format!("failed to parse session {id}: {e}"))?;
+    super::lmu::results::Results::default().confirm(&mut session);
+    Ok(session)
+}
+
+// Geometry only. An untimed lap can describe the circuit without being a
+// legitimate pace reference. No per-frame I/O and no telemetry sent to JS.
+pub fn track_outline(dir: &Path, track: &str, version: Option<i32>) -> Option<Vec<[f32; 2]>> {
+    let suffix = format!("_{}.json", sanitize_slug(track));
+    let mut files: Vec<_> = fs::read_dir(dir).ok()?.flatten()
+        .filter(|f| f.file_name().to_string_lossy().ends_with(&suffix))
+        .map(|f| f.path()).collect();
+    files.sort_unstable();
+    for path in files.iter().rev() {
+        let Some(s) = fs::read(path).ok().and_then(|bytes| serde_json::from_slice::<RecordedSession>(&bytes).ok())
+            else { continue };
+        if s.source != Source::Lmu || s.track_name != track || s.game_version != version { continue; }
+        let mut laps: Vec<_> = s.laps.iter().filter(|l| has_complete_trace(l)).collect();
+        laps.sort_by(|a,b| b.valid.cmp(&a.valid).then(a.lap_time_ms.total_cmp(&b.lap_time_ms)));
+        for lap in laps {
+            let samples = &lap.samples;
+            if samples.len() < 60 || samples[0].d > 0.02 || samples[0].t > 2.0
+                || samples.last()?.d < 0.98 || samples.windows(2).any(|p| {
+                    let gap = p[1].d - p[0].d;
+                    gap <= 0.0 || gap > 0.02 || p[1].t - p[0].t > 2.0
+                }) { continue; }
+            let Some(points) = samples.iter().map(|p| Some([p.x?,p.z?])).collect::<Option<Vec<_>>>()
+                else { continue };
+            let mut length = 0.0;
+            let mut prev = *points.last()?;
+            if points.iter().all(|p| {
+                let gap = (p[0]-prev[0]).hypot(p[1]-prev[1]);
+                prev = *p;
+                length += gap;
+                gap <= 120.0
+            }) && length > 500.0 { return Some(points); }
+        }
+    }
+    None
 }
 
 /// Delete a recorded session by `id`.
@@ -569,9 +660,12 @@ mod tests {
             steering_angle: 0.15,
             fuel_liters: fuel,
             fuel_per_lap_l: 3.2,
+            session_remaining_sec: None,
             display_lap_dist_pct: None,
             lap_dist_pct: dist,
             lap: Lap {
+                server_last_valid: None,
+                timing_unavailable: false,
                 current: lap,
                 last_ms,
                 best_ms: last_ms,
@@ -611,6 +705,7 @@ mod tests {
         let mut rec = SessionRecorder::new(dir.clone(), enabled);
 
         rec.on_session(&Session {
+            game_version: Some(123),
             source: Source::Lmu,
             track_name: "Circuit de la Sarthe".to_string(),
             car_name: "Ferrari 499P".to_string(),
@@ -625,7 +720,11 @@ mod tests {
         // Simulate lap 1 across 40 distance steps (~120s lap, burning 3.4 L).
         for step in 0..40 {
             let d = step as f64 / 40.0;
-            let f = sample_frame(1, d, d * 120_000.0, 70.0 - d * 3.4, None);
+            let mut f = sample_frame(1, d, d * 120_000.0, 70.0 - d * 3.4, None);
+            f.weather = Some(crate::telemetry::model::Weather {
+                raining: if step == 30 { 0.3 } else { 0.0 },
+                ..Default::default()
+            });
             rec.on_frame(&f);
         }
         // Roll over to lap 2 with official last_ms.
@@ -633,8 +732,20 @@ mod tests {
 
         let list = list_sessions(&dir).expect("list sessions");
         assert_eq!(list.len(), 1);
+        assert_eq!(list[0].game_version, Some(123));
+        assert_eq!(list[0].weather, Some(Conditions::Mixed));
+        let wire = serde_json::to_value(&list[0]).unwrap();
+        assert_eq!(wire["gameVersion"], 123);
+        assert_eq!(wire["weather"], "mixed");
+        assert_eq!(wire["airTempC"], 23.0);
         let start = list[0].started_at_ms;
         let mut ongoing = load_session(&dir, &list[0].id).unwrap();
+        let mut legacy = serde_json::to_value(&ongoing).unwrap();
+        legacy.as_object_mut().unwrap().remove("gameVersion");
+        legacy["laps"][0].as_object_mut().unwrap().remove("weather");
+        let old: RecordedSession = serde_json::from_value(legacy).unwrap();
+        assert_eq!(old.summary().game_version, None);
+        assert_eq!(old.summary().weather, None);
         let lap_start = ongoing.laps[0].started_at_ms.unwrap();
         assert!(lap_start >= start);
         ongoing.started_at_ms = start - 10000;
@@ -660,9 +771,14 @@ mod tests {
         assert!(lap.samples[0].z.is_some());
         let mut history = loaded.clone();
         history.laps[0].samples = (0..=20).map(|i| LapSample {
-            d: i as f32 / 20.0, ..lap.samples[0].clone()
+            d: i as f32 / 20.0, t: 119.85 * i as f32 / 20.0, ..lap.samples[0].clone()
         }).collect();
         assert_eq!(history.summary().reference_lap_ms, Some(119_850.0));
+        let mut stale = history.clone();
+        stale.laps[0].lap_time_ms = 6_035_229.0;
+        for s in &mut stale.laps[0].samples { s.t += 5915.689; }
+        assert_eq!(stale.summary().reference_lap_ms, None);
+        assert_eq!(stale.summary().best_lap_ms, None);
         history.laps[0].valid = false;
         assert_eq!(history.summary().reference_lap_ms, None);
         history.laps[0].valid = true;
@@ -684,6 +800,7 @@ mod tests {
         let mut rec = SessionRecorder::new(dir.clone(), Arc::clone(&enabled));
 
         rec.on_session(&Session {
+            game_version: None,
             source: Source::Lmu,
             track_name: "Spa".to_string(),
             car_name: "Porsche 963".to_string(),
@@ -723,6 +840,30 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    #[test]
+    fn multiplayer_uses_the_server_time_and_never_ranks_a_fallback_clock() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut rec = SessionRecorder::new(dir.path().into(), Arc::new(AtomicBool::new(true)));
+        for lap in 1..=4 {
+            let (last, confirmed) = match lap {
+                2 => (Some(120_000.),true),
+                3 => (Some(120_000.),false),
+                4 => (Some(90_000.),true),
+                _ => (None,false),
+            };
+            for step in 0..=120 {
+                let d = step as f64 / 120.;
+                let mut frame = sample_frame(lap, d, d * 120_000., 60. - d*3., last);
+                frame.lap.server_last_valid = Some(confirmed);
+                frame.lap.timing_unavailable = step == 7;
+                rec.on_frame(&frame);
+            }
+        }
+        let s = rec.session.unwrap();
+        assert_eq!(s.laps.iter().map(|l| l.valid).collect::<Vec<_>>(), [true,false,false]);
+        assert_eq!(s.summary().best_lap_ms, Some(120_000.));
+    }
+
     #[tokio::test]
     async fn async_writer_persists_without_blocking_poll_loop() {
         let dir = std::env::temp_dir().join(format!("pitwall_rec_async_{}", now_epoch_ms()));
@@ -730,6 +871,7 @@ mod tests {
         {
             let mut rec = SessionRecorder::with_async_writer(dir.clone(), enabled);
             rec.on_session(&Session {
+                game_version: None,
                 source: Source::Lmu,
                 track_name: "Monza".to_string(),
                 car_name: "Toyota GR010".to_string(),
@@ -766,6 +908,7 @@ mod tests {
         let mut rec = SessionRecorder::new(dir.clone(), enabled);
 
         rec.on_session(&Session {
+            game_version: None,
             source: Source::Lmu,
             track_name: "Interlagos".to_string(),
             car_name: "Aston Martin Valkyrie LMH".to_string(),

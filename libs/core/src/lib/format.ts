@@ -7,6 +7,16 @@
 
 import { clamp01 } from './units';
 
+/** Live session clock, including the final second and sessions over an hour. */
+export function formatSessionClock(seconds?: number | null): string | null {
+  if (seconds == null || !Number.isFinite(seconds) || seconds < 0) return null;
+  const total = Math.ceil(seconds);
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor(total / 60) % 60;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return (hours ? hours + ':' : '') + pad(minutes) + ':' + pad(total % 60);
+}
+
 /**
  * Format a fuel quantity in liters for an overlay readout.
  *

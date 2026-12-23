@@ -57,8 +57,8 @@ it('requires opt-in, waits until off track, skips duplicates and stops on withdr
     source: 'lmu',
     startedAtMs: Date.now() - 120000,
     laps: [
-      { ...demo.laps[0], valid: true, startedAtMs: Date.now() - 100000, lapTimeMs: 78000 },
-      { ...demo.laps[0], valid: true, startedAtMs: Date.now() + 1, lapTimeMs: 81000 },
+      { ...demo.laps[0], valid: true, startedAtMs: Date.now() - 100000, lapTimeMs: 78000, samples:demo.laps[0].samples.map(s=>({...s,t:s.d*78})) },
+      { ...demo.laps[0], valid: true, startedAtMs: Date.now() + 1, lapTimeMs: 81000, samples:demo.laps[0].samples.map(s=>({...s,t:s.d*81})) },
     ],
   };
   invoke.mockImplementation((name) =>

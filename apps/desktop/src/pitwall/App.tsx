@@ -6,12 +6,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen, emit } from '@tauri-apps/api/event';
-import { Icon, WIDGET_CATALOG, type IconName } from '@pitwall/ui';
+import type { TranslationKey } from '@pitwall/core';
+import { Icon, LanguageSwitcher, useT, WIDGET_CATALOG, type IconName } from '@pitwall/ui';
 import { Dashboard, Library, Settings, SIMS } from './screens';
 import { useCommunity } from './CommunitySettings';
 import { Analysis } from './analysis';
 import { SetupManager } from './SetupManager';
 import { LayoutEditor, Profiles, LiveOverlay, DEFAULT_LAYOUT, type Layout, type LayoutPreset } from './editor';
+import { SessionClock } from './SessionClock';
 import { useTelemetryStore } from '../store/telemetry';
 import { loadOverlayPrefs, saveOverlayPrefs } from '../store/overlayPrefs';
 
@@ -29,23 +31,25 @@ const SOURCE_LABEL: Record<string, string> = {
   mock: 'Mock (demo data)',
 };
 
-const NAV: { id: ScreenId; label: string; icon: IconName; badge?: string }[] = [
-  { id: 'dashboard', label: 'Dashboard', icon: 'dash' },
-  { id: 'race', label: 'Race Center', icon: 'map', badge: 'LMU' },
-  { id: 'setups', label: 'Car Setups', icon: 'settings', badge: 'LMU' },
-  { id: 'driver', label: 'Driver Profile', icon: 'driver' },
-  { id: 'analysis', label: 'Analysis', icon: 'inputs' },
-  { id: 'library', label: 'Widget Library', icon: 'grid', badge: String(WIDGET_CATALOG.length) },
-  { id: 'editor', label: 'Layout Editor', icon: 'layout' },
-  { id: 'profiles', label: 'Profiles', icon: 'profile' },
-  { id: 'settings', label: 'Settings', icon: 'settings' },
+const NAV: { id: ScreenId; labelKey: TranslationKey; icon: IconName; badge?: string }[] = [
+  { id: 'dashboard', labelKey: 'nav.dashboard', icon: 'dash' },
+  { id: 'race', labelKey: 'nav.race', icon: 'map', badge: 'LMU' },
+  { id: 'setups', labelKey: 'nav.setups', icon: 'settings', badge: 'LMU' },
+  { id: 'driver', labelKey: 'nav.driver', icon: 'driver' },
+  { id: 'analysis', labelKey: 'nav.analysis', icon: 'inputs' },
+  { id: 'library', labelKey: 'nav.library', icon: 'grid', badge: String(WIDGET_CATALOG.length) },
+  { id: 'editor', labelKey: 'nav.editor', icon: 'layout' },
+  { id: 'profiles', labelKey: 'nav.profiles', icon: 'profile' },
+  { id: 'settings', labelKey: 'nav.settings', icon: 'settings' },
 ];
 
 const ACCENT = '#00e5ff';
 const DENSITY = 'regular';
 
 export function App() {
+  const { locale, t } = useT();
   const [screen, setScreen] = useState<ScreenId>('dashboard');
+  const [widgetToPlace,setWidgetToPlace]=useState<string>();
   const [homeRecording,setHomeRecording]=useState<string>();
   const openRecording=(screen:'analysis'|'driver'|'race',id?:string)=>{
     setHomeRecording(id);
@@ -86,11 +90,13 @@ export function App() {
   const activeSource = useTelemetryStore((s) => s.session?.source ?? s.statusSource);
   const isSimOpen = (id: string) => simStatus !== 'offline' && (statusSource ?? activeSource) === id;
   const simStatusLabel = (id: string) => {
-    if (!isSimOpen(id)) return 'offline';
-    if (simStatus === 'menu') return 'in menu';
-    if (simStatus === 'garage') return 'in garage';
-    return 'on track';
+    if (!isSimOpen(id)) return t('sim.status.offline');
+    if (simStatus === 'menu') return t('sim.status.menu');
+    if (simStatus === 'garage') return t('sim.status.garage');
+    return t('sim.status.driving');
   };
+  const sourceLabel = (src: string) =>
+    src === 'mock' ? t('sim.source.mock') : SOURCE_LABEL[src] ?? src;
 
   useEffect(() => {
     document.documentElement.style.setProperty('--accent', ACCENT);
@@ -152,6 +158,7 @@ export function App() {
         overlay: '1',
         layout: JSON.stringify(layout),
         active: active.join(','),
+        lang: locale,
       });
       invoke('open_overlay', { url: `index.html?${params.toString()}`, monitorId })
         .then(() => setArmed(true))
@@ -159,7 +166,17 @@ export function App() {
     } else {
       setLive(true);
     }
-  }, [layout, active, monitorId]);
+  }, [layout, active, monitorId, locale]);
+
+  // --overlay reuses the saved layout, language and monitor on this launch only.
+  useEffect(() => {
+    if (!isTauri()) return;
+    const url = new URL(window.location.href);
+    if (url.searchParams.get('launchOverlay') !== '1') return;
+    url.searchParams.delete('launchOverlay');
+    window.history.replaceState(window.history.state, '', url);
+    goLive();
+  }, [goLive]);
 
   const exitOverlay = useCallback(() => {
     invoke('close_overlay').catch(() => undefined);
@@ -174,6 +191,12 @@ export function App() {
     emit('overlay:layout', { layout, active }).catch(() => undefined);
   }, [layout, active, armed]);
 
+  // Sync language changes live to the armed transparent overlay window.
+  useEffect(() => {
+    if (!isTauri() || !armed) return;
+    emit('overlay:locale', { locale }).catch(() => undefined);
+  }, [locale, armed]);
+
   // If the user switches target display while the overlay is armed, move it live.
   useEffect(() => {
     if (!isTauri() || !armed) return;
@@ -182,28 +205,28 @@ export function App() {
 
   const dashboardSub =
     simStatus === 'driving'
-      ? `On track · ${sim.name}`
+      ? t('page.dashboard.subDriving', { sim: sim.name })
       : simStatus === 'garage'
-        ? `In Pit Garage · ${sim.name}`
+        ? t('page.dashboard.subGarage', { sim: sim.name })
         : simStatus === 'menu'
-          ? `${sim.name} open · in menu`
-          : `${sim.name} · offline`;
+          ? t('page.dashboard.subMenu', { sim: sim.name })
+          : t('page.dashboard.subOffline', { sim: sim.name });
 
   const titles: Record<ScreenId, [string, string]> = {
-    dashboard: ['Dashboard', statusSource === 'mock' ? 'Le Mans Ultimate · Demo preview' : dashboardSub],
-    race: ['Race Center', 'Le Mans Ultimate · Practice targets and race strategy'],
-    setups: ['Car Setups', 'Le Mans Ultimate · Local garage'],
-    driver: ['Driver Profile', 'Personal bests, driving skills and next session goals'],
-    analysis: ['Session Analysis', 'Post-session debrief, corner deltas, telemetry traces & 2D Ghost Replay'],
-    library: ['Widget Library', 'Drop telemetry widgets onto your overlay'],
-    editor: ['Layout Editor', 'Position widgets exactly where you want them'],
-    profiles: ['Profiles', 'Per-car & per-track overlay setups'],
-    settings: ['Settings', 'Connections, hotkeys & preferences'],
+    dashboard: [t('page.dashboard.title'), statusSource === 'mock' ? t('page.dashboard.subDemo') : dashboardSub],
+    race: [t('page.race.title'), t('page.race.sub')],
+    setups: [t('page.setups.title'), t('page.setups.sub')],
+    driver: [t('page.driver.title'), t('page.driver.sub')],
+    analysis: [t('page.analysis.title'), t('page.analysis.sub')],
+    library: [t('page.library.title'), t('page.library.sub')],
+    editor: [t('page.editor.title'), t('page.editor.sub')],
+    profiles: [t('page.profiles.title'), t('page.profiles.sub')],
+    settings: [t('page.settings.title'), t('page.settings.sub')],
   };
   const [pt, ps] = titles[screen];
 
   return (
-    <div className={`app density-${DENSITY}`}>
+    <div className={`app density-${DENSITY} ${screen === "editor" ? "editing" : ""}`}>
       {/* ===== titlebar ===== */}
       <div className="titlebar">
         <div className="tb-brand">
@@ -226,28 +249,29 @@ export function App() {
           />
           {simStatus === 'driving' ? (
             <>
-              On track{' '}
+              {t('titlebar.onTrack')}{' '}
               <b style={{ color: 'var(--tx-0)', fontWeight: 600 }}>
-                &nbsp;{activeSource ? SOURCE_LABEL[activeSource] ?? activeSource : 'telemetry'}
+                &nbsp;{activeSource ? sourceLabel(activeSource) : t('titlebar.telemetry')}
               </b>
             </>
           ) : simStatus === 'garage' ? (
             <>
-              In garage{' '}
+              {t('titlebar.inGarage')}{' '}
               <b style={{ color: 'var(--tx-0)', fontWeight: 600 }}>
-                &nbsp;{activeSource ? SOURCE_LABEL[activeSource] ?? activeSource : sim.name}
+                &nbsp;{activeSource ? sourceLabel(activeSource) : sim.name}
               </b>
             </>
           ) : simStatus === 'menu' ? (
             <>
               <b style={{ color: 'var(--tx-0)', fontWeight: 600 }}>
-                {activeSource ? SOURCE_LABEL[activeSource] ?? activeSource : sim.name}
+                {activeSource ? sourceLabel(activeSource) : sim.name}
               </b>
-              &nbsp;· in menu
+              &nbsp;· {t('titlebar.inMenu')}
             </>
           ) : (
-            'Sim offline'
+            t('titlebar.simOffline')
           )}
+          <SessionClock />
         </div>
         <div className="tb-spacer" />
       </div>
@@ -256,10 +280,15 @@ export function App() {
       <div className="body">
         {/* sidebar */}
         <div className="sidebar">
-          <div className="side-label">Workspace</div>
+          <div className="side-label">{t('nav.section.workspace')}</div>
           {NAV.map((n) => (
             <div
               key={n.id}
+              title={t(n.labelKey)}
+              role="button"
+              aria-label={t(n.labelKey)}
+              tabIndex={0}
+              onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();e.currentTarget.click()}}}
               className={`nav-item ${screen === n.id && !live ? 'active' : ''}`}
               onClick={() => {
                 setHomeRecording(undefined);
@@ -268,21 +297,21 @@ export function App() {
               }}
             >
               <Icon name={n.icon} size={19} />
-              <span>{n.label}</span>
+              <span>{t(n.labelKey)}</span>
               {n.badge && <span className="badge">{n.badge}</span>}
             </div>
           ))}
 
-          <div className="side-label">Overlay</div>
+          <div className="side-label">{t('nav.section.overlay')}</div>
           <div className={`nav-item ${live || armed ? 'active' : ''}`} onClick={goLive}>
             <Icon name="live" size={19} />
-            <span>Go Live</span>
+            <span>{t('nav.goLive')}</span>
             <span className="dot live" style={{ marginLeft: 'auto' }} />
           </div>
 
           {/* sim switcher */}
           <div className="sim-switch">
-            <div className="side-label" style={{ paddingLeft: 12, paddingBottom: 8 }}>Active Sim</div>
+            <div className="side-label" style={{ paddingLeft: 12, paddingBottom: 8 }}>{t('nav.section.activeSim')}</div>
             <div className="sim-card" onClick={() => setSimPop((v) => !v)}>
               <div className="sim-badge" style={{ background: sim.bg, color: sim.color }}>{sim.short}</div>
               <div className="sim-meta">
@@ -305,7 +334,7 @@ export function App() {
                       {simStatusLabel(sim.id)}
                     </>
                   ) : (
-                    '○ offline'
+                    `○ ${t('sim.status.offline')}`
                   )}
                 </div>
               </div>
@@ -352,18 +381,18 @@ export function App() {
                   className="btn"
                   onClick={installUpdate}
                   disabled={updating}
-                  title={availableUpdate.notes ?? `Install PITWALL v${availableUpdate.version}`}
+                  title={availableUpdate.notes ?? t('topbar.installUpdateTitle', { version: availableUpdate.version })}
                   style={{ borderColor: 'var(--accent-dim)', color: 'var(--accent)' }}
                 >
-                  {updating ? 'Updating…' : `Update v${availableUpdate.version}`}
+                  {updating
+                    ? t('topbar.updating')
+                    : t('topbar.updateVersion', { version: availableUpdate.version })}
                 </button>
               )}
-              <button className="btn ghost" style={{ padding: 9 }}>
-                <Icon name="bell" size={18} />
-              </button>
-              <button className="btn primary" onClick={goLive}>
+              <LanguageSwitcher variant="compact" />
+              <button className="btn ghost" onClick={goLive}>
                 <Icon name="play" size={16} fill />
-                Go Live
+                {t('nav.goLive')}
               </button>
             </div>
           </div>
@@ -384,15 +413,19 @@ export function App() {
             <Analysis initialSessionId={homeRecording} profile={screen === 'driver'} race={screen === 'race'} onAnalyze={() => setScreen('analysis')} />
           )}
           {screen === 'setups' && <SetupManager />}
-          {screen === 'library' && <Library active={active} onToggle={toggle} onEditor={() => setScreen('editor')} />}
+          {screen === 'library' && <Library active={active} onToggle={toggle}
+            onTemplates={()=>setScreen('profiles')}
+            onEditor={id=>{setWidgetToPlace(id);setScreen('editor')}} />}
           {screen === 'editor' && (
             <LayoutEditor
+              initialWidget={widgetToPlace}
               layout={layout}
-              setLayout={setLayout}
               active={active}
-              onToggle={toggle}
-              onApplyPreset={applyPreset}
-              onGoLive={goLive}
+              monitorId={monitorId}
+              onChange={(next, ids) => {setLayout(next); setActive(ids);}}
+              armed={armed}
+              onClose={() => {setScreen(widgetToPlace?'library':'dashboard');setWidgetToPlace(undefined)}}
+              onGoLive={armed ? exitOverlay : goLive}
             />
           )}
           {screen === 'profiles' && (
@@ -422,7 +455,7 @@ export function App() {
       {live && <LiveOverlay layout={layout} active={active} onExit={() => setLive(false)} />}
 
       {/* Real overlay is live in its own transparent window (Tauri). */}
-      {armed && (
+      {armed && screen !== 'editor' && (
         <div
           style={{
             position: 'absolute',
@@ -443,12 +476,12 @@ export function App() {
         >
           <span className="dot live" />
           <span style={{ fontSize: 13, fontWeight: 700, letterSpacing: '0.14em' }}>
-            OVERLAY <b style={{ color: 'var(--good)' }}>LIVE</b>
+            OVERLAY <b style={{ color: 'var(--good)' }}>{t('overlayBar.live')}</b>
           </span>
-          <span style={{ fontSize: 11.5, color: 'var(--tx-2)', fontFamily: 'var(--mono)' }}>F8 show / hide</span>
+          <span style={{ fontSize: 11.5, color: 'var(--tx-2)', fontFamily: 'var(--mono)' }}>{t('overlayBar.hotkey')}</span>
           <button className="btn" onClick={exitOverlay} style={{ padding: '6px 12px' }}>
             <Icon name="close" size={14} />
-            Exit overlay
+            {t('overlayBar.exit')}
           </button>
         </div>
       )}

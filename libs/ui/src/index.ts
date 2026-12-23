@@ -12,12 +12,18 @@ export type { WidgetFrameProps } from './pitwall/WidgetFrame';
 export { HudStyleProvider, useHudStyle } from './pitwall/hudStyle';
 export type { HudStyle } from './pitwall/hudStyle';
 
+export { LanguageSwitcher, useLocale, useT } from './pitwall/i18n';
+export type { LanguageSwitcherProps } from './pitwall/i18n';
+
 export {
   buildSyntheticReferenceLap,
   computeBrakeCue,
   detectBrakeZones,
   forwardDist,
   ReferenceLapProvider,
+  TrackOutlineProvider,
+  type TrackOutline,
+  referenceDelta,
   sampleReferenceAt,
   sampleReferenceWindow,
   useOptionalReferenceLap,
@@ -33,7 +39,7 @@ export type {
   ReferenceSample,
 } from './pitwall/referenceLap';
 
-export { useTelemetry, useTelemetryFeed, TelemetryProvider, tireColor, fmtTime } from './pitwall/telemetry';
+export { useTelemetry, useTelemetryFeed, TelemetryProvider, tireColor, displayedTyreTemp, fmtTime } from './pitwall/telemetry';
 export type { SimState, TelemetryFeed } from './pitwall/telemetry';
 
 export {

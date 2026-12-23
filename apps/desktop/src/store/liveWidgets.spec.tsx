@@ -17,6 +17,8 @@ import {
   TrackMapWidget,
   WeatherFlagsWidget,
   buildSyntheticReferenceLap,
+  displayedTyreTemp,
+  tireColor,
 } from '@pitwall/ui';
 import { toSimState } from './useStoreSimState';
 
@@ -31,12 +33,12 @@ it('uses high-rate lap position for driving cues with scoring as fallback', () =
 
 it('paints only the newest delta in a burst and cancels pending frames on unmount', () => {
   let latest = { ...state, hasDelta: true, delta: -0.5 };
-  let notify = () => {};
+  let notify: () => void = () => undefined;
   const feed = {
     get: () => latest,
     subscribe: (fn: (value: typeof state) => void) => {
       notify = () => fn(latest);
-      return () => { notify = () => {}; };
+      return () => { notify = () => undefined; };
     },
   };
   const request = vi.fn((_paint: FrameRequestCallback) => 7);
@@ -64,7 +66,7 @@ it('paints only the newest delta in a burst and cancels pending frames on unmoun
 });
 
 it('moves the map marker between frames without rescaling the circuit', () => {
-  let paint: FrameRequestCallback = () => {};
+  let paint: FrameRequestCallback = () => undefined;
   const clock = vi.spyOn(performance, 'now').mockReturnValue(100);
   vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => { paint = cb; return 1; });
   vi.stubGlobal('cancelAnimationFrame', vi.fn());
@@ -117,6 +119,37 @@ it('preserves quarter points and distinguishes pedal state from LMU progress', (
     <LmuRaceCraftWidget />
   </TelemetryProvider>);
   expect(view.queryByText(/PTS|100%|LAP VALID/)).toBeNull();
+});
+
+it('keeps the pit alert distinct from peak rpm and preserves LiCo progress', () => {
+  const live = { ...state, gear: 3, speed: 169, rpm: 6961, rpmMax: 7000,
+    liftAndCoastPct: 38, throttle: 1, brake: 0 };
+  const widget = (pit: boolean) => (
+    <TelemetryProvider value={{ ...live, speedLimiterActive: pit }}>
+      <LmuRaceCraftWidget />
+    </TelemetryProvider>
+  );
+  const view = render(widget(false));
+  expect(view.queryByText('PIT LIMITER')).toBeNull();
+  expect(view.getByText('38%')).toBeTruthy();
+  view.rerender(widget(true));
+  expect(view.getByText('PIT LIMITER')).toBeTruthy();
+  view.rerender(widget(false));
+  expect(view.queryByText('PIT LIMITER')).toBeNull();
+});
+
+it('colours each LMU tyre by its displayed estimate, independent of surface spikes', () => {
+  const live = toSimState({ ...emptyFrame('lmu'), tyres: {
+    tempC: [125, 92, 100, 111], carcassTempC: [45, 92, 100, 111],
+    pressureKpa: [165, 165, 165, 165], optimalTempC: [92, 92, 92, 92],
+  } }, null);
+  const view = render(<TelemetryProvider value={live}><TiresWidget /></TelemetryProvider>);
+  const css = document.createElement('span').style;
+  for (const [i, temp] of [55.4, 92, 100, 111].entries()) {
+    expect(displayedTyreTemp(live, i)).toBeCloseTo(temp);
+    css.color = tireColor(temp, 92);
+    expect(view.getByText('≈' + temp.toFixed(1) + '°C').style.color).toBe(css.color);
+  }
 });
 
 it('shows core and surface separately with the LMU brake temperature', () => {
