@@ -4,7 +4,7 @@
    <TelemetryProvider> mounted they run on the built-in
    simulator, so the page doubles as a live demo.
    ============================================================ */
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { DeltaWidget, EnergyWidget, Icon, InputsWidget, WIDGET_CATALOG } from '@pitwall/ui';
 import { HOME_FAQS } from './seo';
@@ -146,6 +146,89 @@ const FEATURES: { icon: string; title: string; body: ReactNode }[] = [
   },
 ];
 
+const MONZA_CLIP = '/media/monza-t1-en.mp4';
+
+function MonzaDemo() {
+  const [player, setPlayer] = useState<'poster' | 'video' | 'error'>('poster');
+
+  return (
+    <section id="monza" className="lp-section lp-monza" aria-labelledby="monza-title">
+      <div className="lp-monza-player">
+        {player === 'video' ? (
+          <video
+            ref={(video) => video?.focus({ preventScroll: true })}
+            src={MONZA_CLIP}
+            aria-label="PITWALL lap comparison at Monza Turn 1"
+            autoPlay
+            playsInline
+            controls
+            onError={() => setPlayer('error')}
+          >
+            <track kind="captions" src="/media/monza-t1-en.vtt" srcLang="en" label="English" />
+          </video>
+        ) : (
+          <>
+            <img
+              src="/media/monza-t1-en.jpg"
+              width="648"
+              height="1152"
+              alt=""
+              loading="lazy"
+              decoding="async"
+            />
+            {player === 'error' ? (
+              <a className="lp-monza-play" href={MONZA_CLIP} download>
+                <span>Download video (MP4)</span>
+              </a>
+            ) : (
+              <button
+                type="button"
+                className="lp-monza-play"
+                aria-label="Play the Monza lap comparison, 18 seconds"
+                onClick={() => setPlayer('video')}
+              >
+                <span>
+                  <Icon name="play" fill size={18} />
+                  Watch demo · 0:18
+                </span>
+              </button>
+            )}
+          </>
+        )}
+      </div>
+      <div>
+        <div className="lp-kicker">LE MANS ULTIMATE / MONZA T1</div>
+        <h2 className="lp-h2" id="monza-title">
+          Where did <b>0.57s</b> go?
+        </h2>
+        <p className="lp-lead">
+          At Monza’s first chicane, PITWALL compares your speed trace with the AI reference.
+          Most of the gap opens before you reach the slowest point.
+        </p>
+        <dl className="lp-monza-split" aria-label="Time lost at Turn 1">
+          <div>
+            <dt>Before minimum speed</dt>
+            <dd>0.52s</dd>
+          </div>
+          <div>
+            <dt>After minimum speed</dt>
+            <dd>0.05s</dd>
+          </div>
+        </dl>
+        <p className="lp-lead">
+          <b>Next lap</b> · Ease off the brake more gradually.
+        </p>
+        <div className="lp-hero-cta">
+          <a className="btn primary lg" href={RELEASES_URL} target="_blank" rel="noreferrer">
+            <LIcon name="download" />
+            Download for Windows
+          </a>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 export function Landing() {
   const ticker = [...TICKER, ...TICKER];
   return (
@@ -238,6 +321,8 @@ export function Landing() {
           ))}
         </div>
       </section>
+
+      <MonzaDemo />
 
       {/* ---------------- inside the desktop app (real screenshots) ---------------- */}
       <section id="app" className="lp-section">
