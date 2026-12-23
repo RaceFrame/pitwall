@@ -27,11 +27,11 @@ import type { SimSource } from '@pitwall/telemetry';
 import { useT } from '@pitwall/ui';
 import { useTelemetryStore } from '../store/telemetry';
 import { OverlayScene, DEFAULT_LAYOUT, type Layout } from './editor';
+import { SessionClock } from './SessionClock';
 import {
   calculateFuelStrategy,
-  deriveBaselineFromSession,
+  loadFuelBaseline,
   deriveRaceLengthFromSession,
-  findMatchingSessionSummary,
   formatLiveSessionLength,
   loadFuelConfig,
   type FuelStrategyConfig,
@@ -80,7 +80,7 @@ interface GarageCalibration {
 export function OverlayWindow() {
   const { locale, t } = useT();
   const [{ layout, active }, setParams] = useState(readParams);
-  const [preRace, setPreRace] = useState<{ cfg: FuelStrategyConfig; result: FuelStrategyResult }>(() => {
+  const [preRace, setPreRace] = useState<{ cfg: FuelStrategyConfig; result: FuelStrategyResult | null }>(() => {
     const cfg = loadFuelConfig();
     return { cfg, result: calculateFuelStrategy(cfg) };
   });
@@ -91,8 +91,13 @@ export function OverlayWindow() {
   const simStatus = useTelemetryStore((s) => s.status);
   const source = useTelemetryStore((s) => s.statusSource ?? s.source);
   const session = useTelemetryStore((s) => s.session);
+  const hasSessionClock = useTelemetryStore((s) => s.frame.sessionRemainingSec != null);
   const fuelLiters = useTelemetryStore((s) =>
     s.status === 'garage' ? s.frame.fuelLiters : 0,
+  );
+  const liveBurn = useTelemetryStore((s) =>
+    s.status === 'garage' && s.session?.source === 'lmu' && s.frame.source === 'lmu'
+      ? s.frame.fuelPerLapL : 0,
   );
   const [isDriving, setIsDriving] = useState(false);
 
@@ -156,7 +161,9 @@ export function OverlayWindow() {
         const { invoke } = await import('@tauri-apps/api/core');
         const list = await invoke<RecordedSessionSummary[]>('list_sessions');
         if (cancelled) return;
-        const match = findMatchingSessionSummary(list, session);
+        const {match,base} = await loadFuelBaseline(list, session,
+          id => invoke<RecordedSession>('load_session', { id }), () => cancelled);
+        if (cancelled) return;
 
         if (!match) {
           setCalibration({ kind: 'none' });
@@ -173,9 +180,6 @@ export function OverlayWindow() {
           return;
         }
 
-        const full = await invoke<RecordedSession>('load_session', { id: match.summary.id });
-        if (cancelled) return;
-        const base = deriveBaselineFromSession(full);
         if (!base) {
           setCalibration({ kind: 'none' });
           return;
@@ -206,7 +210,7 @@ export function OverlayWindow() {
     return () => {
       cancelled = true;
     };
-  }, [session?.carName, session?.trackName, session?.fuelCapacityL, inGarage]);
+  }, [session?.source, session?.gameVersion, session?.carName, session?.trackName, session?.fuelCapacityL, inGarage]);
 
   // Pick up initial ?lang= query param and live layout/active/locale/pre-race
   // edits pushed by the control window.
@@ -223,9 +227,10 @@ export function OverlayWindow() {
         unLayout = await listen<{ layout: Layout; active: string[] }>('overlay:layout', (e) =>
           setParams(e.payload),
         );
-        unPreRace = await listen<{ cfg: FuelStrategyConfig; result: FuelStrategyResult }>(
+        unPreRace = await listen<{ cfg: FuelStrategyConfig; result: FuelStrategyResult } | null>(
           'overlay:prerace',
-          (e) => setPreRace(e.payload),
+          // Empty fields must hide the prediction without sending NaN as JSON null.
+          (e) => setPreRace(previous => e.payload ?? { ...previous, result: null }),
         );
         unLocale = await listen<{ locale: Locale }>('overlay:locale', (e) => {
           if (isLocale(e.payload?.locale)) {
@@ -267,23 +272,26 @@ export function OverlayWindow() {
   }, []);
 
   const liveSessionLength = useMemo(
-    () => formatLiveSessionLength(session, locale),
-    [session?.sessionType, session?.sessionDurationSec, session?.totalLaps, locale],
+    () => hasSessionClock && !session?.totalLaps ? null : formatLiveSessionLength(session, locale),
+    [hasSessionClock, session?.sessionType, session?.sessionDurationSec, session?.totalLaps, locale],
   );
   const hasLiveRaceLength = useMemo(
     () => deriveRaceLengthFromSession(session) !== null,
     [session?.sessionType, session?.sessionDurationSec, session?.totalLaps],
   );
-  const hasCalibration = calibration.kind !== 'none';
+  const useLiveBurn = calibration.kind !== 'exact' && liveBurn > 0.05 && liveBurn < 40;
+  const burn = useLiveBurn ? liveBurn : calibration.kind !== 'none' && preRace.result
+    ? preRace.cfg.fuelPerLapL : null;
+  const hasCalibration = burn != null;
   // Only predict starting fuel when every input is genuinely known:
   // an active Race session with a real sim duration/lap count AND a real
   // fuel/lap calibration. Never display guessed defaults (e.g. "40m race").
   const showFuelPrediction =
-    session?.sessionType === 'race' && hasLiveRaceLength && hasCalibration;
+    session?.sessionType === 'race' && hasLiveRaceLength && hasCalibration && !useLiveBurn;
 
   const tankRangeLaps =
-    fuelLiters > 0.1 && hasCalibration && preRace.cfg.fuelPerLapL > 0.1
-      ? Math.floor(fuelLiters / preRace.cfg.fuelPerLapL)
+    fuelLiters > 0.1 && burn != null && burn > 0.1
+      ? Math.floor(fuelLiters / burn)
       : null;
 
   const raceLabel = useMemo(() => {
@@ -296,7 +304,7 @@ export function OverlayWindow() {
       : t('overlay.raceMins', { mins: cfg.raceMinutes });
   }, [preRace, t]);
 
-  const tankDiff = fuelLiters - preRace.result.startingFuelL;
+  const tankDiff = fuelLiters - (preRace.result?.startingFuelL ?? 0);
   const tankStatusColor =
     fuelLiters <= 0.1
       ? 'var(--tx-2)'
@@ -312,7 +320,9 @@ export function OverlayWindow() {
       style={{ position: 'fixed', inset: 0, background: 'transparent', overflow: 'hidden' }}
     >
       {isDriving ? (
-        <OverlayScene layout={layout} active={active} scale={scale} editable={false} />
+        <OverlayScene layout={layout} active={active} scale={scale} editable={false}>
+          {active.length > 0 && !active.includes('delta') && <SessionClock floating />}
+        </OverlayScene>
       ) : simStatus === 'garage' && session ? (
         /* ================= PIT GARAGE LIVE FUEL BRIEFING ================= */
         <div
@@ -346,12 +356,13 @@ export function OverlayWindow() {
               <span className="mono" style={{ fontSize: 10.5, color: 'var(--tx-2)' }}>
                 {source.toUpperCase()} · {formatSessionTypeUpper(session.sessionType, locale)} · {t('overlay.f8Hide')}
               </span>
+              <SessionClock />
             </div>
             <div style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--tx-0)', marginTop: 4 }}>
               {session.carName}{' '}
               <span style={{ fontWeight: 400, color: 'var(--tx-1)' }}>· {session.trackName}</span>
             </div>
-            {showFuelPrediction ? (
+            {showFuelPrediction && preRace.result ? (
               <div className="mono" style={{ fontSize: 11, color: 'var(--tx-2)', marginTop: 3 }}>
                 {raceLabel} ({t('overlay.lapsShort', { laps: preRace.result.estimatedLaps })}) ·{' '}
                 <span style={{ color: 'var(--tx-1)' }}>
@@ -368,30 +379,31 @@ export function OverlayWindow() {
                   </span>
                 )}
               </div>
-            ) : (liveSessionLength || hasCalibration) && (
+            ) : (liveSessionLength || hasSessionClock || hasCalibration) && (
               <div className="mono" style={{ fontSize: 11, color: 'var(--tx-2)', marginTop: 3 }}>
-                {liveSessionLength}
+                {liveSessionLength && (session.totalLaps ? liveSessionLength : t('overlay.totalDuration', { length: liveSessionLength }))}
                 {liveSessionLength && hasCalibration && ' · '}
-                {hasCalibration && (
+                {burn != null && (
                   <span style={{ color: 'var(--tx-1)' }}>
-                    {t('overlay.perLapUnit', { fuel: preRace.cfg.fuelPerLapL.toFixed(2) })}
+                    {t('overlay.perLapUnit', { fuel: burn.toFixed(2) })}
+                    {useLiveBurn && ' · LMU'}
                   </span>
                 )}
-                {calibration.kind === 'track' && calibration.sourceCar && (
+                {!useLiveBurn && calibration.kind === 'track' && calibration.sourceCar && (
                   <span style={{ color: '#f5b700', marginLeft: 8 }}>
                     {t('overlay.estCar', { car: calibration.sourceCar })}
                   </span>
                 )}
                 {!hasCalibration && (
                   <span style={{ color: '#f5b700', marginLeft: 8 }}>
-                    {t('overlay.driveToCalibrate')}
+                    {preRace.result ? t('overlay.driveToCalibrate') : t('common.unavailable')}
                   </span>
                 )}
               </div>
             )}
           </div>
 
-          {showFuelPrediction ? (
+          {showFuelPrediction && preRace.result ? (
             <div
               style={{
                 borderLeft: '1px solid rgba(255,255,255,0.12)',

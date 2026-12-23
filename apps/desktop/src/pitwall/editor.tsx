@@ -176,6 +176,7 @@ export function SceneBackdrop() {
 
 /* =================== LAYOUT EDITOR =================== */
 interface LayoutEditorProps {
+  initialWidget?:string;
   layout: Layout;
   active: string[];
   monitorId: string | null;
@@ -223,6 +224,7 @@ function useTargetDisplay(monitorId: string | null) {
 }
 
 export function LayoutEditor({
+  initialWidget,
   layout,
   active,
   monitorId,
@@ -238,7 +240,7 @@ export function LayoutEditor({
   const [space, setSpace] = useState<Size>({ width: 0, height: 0 });
   const scene = fitCanvas(space, screen);
   const scale = hudScale(scene);
-  const [selected, select] = useState<string | null>(active[0] ?? null);
+  const [selected, select] = useState<string | null>(initialWidget && active.includes(initialWidget) ? initialWidget : active[0] ?? null);
   const [panel, setPanel] = useState(true);
   const [snap, setSnap] = useState(true);
   const [photo, setPhoto] = useState<File>();
@@ -576,7 +578,7 @@ export function LayoutEditor({
               )}
             </div>
           </div>
-          <div className="hud-help">{t('editor.help')}</div>
+          <div className="hud-help" title={t("editor.help")}>{t("local.guide")}</div>
         </main>
         {panel && (
           <aside className="hud-panel">
@@ -731,8 +733,8 @@ export function Profiles({ layout, active, onApply, onApplyPreset, onEditor }: P
   };
 
   return (
-    <div className="page-anim" style={{ flex: 1, display: 'flex', minHeight: 0 }}>
-      <div style={{ width: 360, flex: '0 0 360px', borderRight: '1px solid var(--line)', overflowY: 'auto', padding: 22 }}>
+    <div className="page-anim hud-profiles" style={{ flex: 1, display: 'flex', minHeight: 0 }}>
+      <div style={{ width: 320, flex: '0 0 320px', borderRight: '1px solid var(--line)', overflowY: 'auto', padding: 22 }}>
         <button className="btn primary" style={{ width: '100%', justifyContent: 'center', marginBottom: 16 }} onClick={handleNew}>
           <Icon name="plus" size={16} />
           {t('profiles.saveCurrent')}

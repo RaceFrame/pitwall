@@ -131,6 +131,82 @@
 .dp.daily summary {
   margin-top: 0;
 }
+.dp > .pw-ref {
+  margin-bottom: 0;
+}
+.dp-trends p {
+  margin: 6px 0 12px;
+  font-size: 13px;
+}
+.dp-scope {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.dp-scope .btn {
+  font-size: 12px;
+  padding: 6px 10px;
+}
+.dp-trend-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(345px, 100%), 1fr));
+  gap: 16px;
+}
+.dp-patterns {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+}
+.dp-patterns button {
+  font: inherit;
+  text-align: left;
+  border: 1px solid var(--line-2);
+  border-radius: 7px;
+  padding: 10px 12px;
+  background: var(--bg-2);
+  color: var(--tx-0);
+  cursor: pointer;
+}
+.dp-patterns button:hover,
+.dp-patterns button[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 6%, var(--bg-2));
+}
+.dp-patterns span {
+  margin-left: auto;
+}
+.dp-patterns b {
+  color: var(--warn);
+}
+.dp-action {
+  border-radius: 9px;
+  padding: 16px;
+  background: var(--bg-1);
+}
+.dp-action .dp-label {
+  color: var(--accent);
+  margin-bottom: 5px;
+}
+.dp-action dl {
+  margin: 0;
+}
+.dp-action dl div {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  border-top: 1px solid var(--line-2);
+  padding: 6px 0;
+}
+.dp-action dt {
+  font-size: 13px;
+  color: var(--tx-1);
+}
+.dp-action dd {
+  margin: 0;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 600;
+}
 .race-fields {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));

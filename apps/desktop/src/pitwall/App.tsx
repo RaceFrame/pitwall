@@ -13,6 +13,7 @@ import { useCommunity } from './CommunitySettings';
 import { Analysis } from './analysis';
 import { SetupManager } from './SetupManager';
 import { LayoutEditor, Profiles, LiveOverlay, DEFAULT_LAYOUT, type Layout, type LayoutPreset } from './editor';
+import { SessionClock } from './SessionClock';
 import { useTelemetryStore } from '../store/telemetry';
 import { loadOverlayPrefs, saveOverlayPrefs } from '../store/overlayPrefs';
 
@@ -48,6 +49,7 @@ const DENSITY = 'regular';
 export function App() {
   const { locale, t } = useT();
   const [screen, setScreen] = useState<ScreenId>('dashboard');
+  const [widgetToPlace,setWidgetToPlace]=useState<string>();
   const [homeRecording,setHomeRecording]=useState<string>();
   const openRecording=(screen:'analysis'|'driver'|'race',id?:string)=>{
     setHomeRecording(id);
@@ -166,6 +168,16 @@ export function App() {
     }
   }, [layout, active, monitorId, locale]);
 
+  // --overlay reuses the saved layout, language and monitor on this launch only.
+  useEffect(() => {
+    if (!isTauri()) return;
+    const url = new URL(window.location.href);
+    if (url.searchParams.get('launchOverlay') !== '1') return;
+    url.searchParams.delete('launchOverlay');
+    window.history.replaceState(window.history.state, '', url);
+    goLive();
+  }, [goLive]);
+
   const exitOverlay = useCallback(() => {
     invoke('close_overlay').catch(() => undefined);
     setArmed(false);
@@ -259,6 +271,7 @@ export function App() {
           ) : (
             t('titlebar.simOffline')
           )}
+          <SessionClock />
         </div>
         <div className="tb-spacer" />
       </div>
@@ -271,6 +284,11 @@ export function App() {
           {NAV.map((n) => (
             <div
               key={n.id}
+              title={t(n.labelKey)}
+              role="button"
+              aria-label={t(n.labelKey)}
+              tabIndex={0}
+              onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();e.currentTarget.click()}}}
               className={`nav-item ${screen === n.id && !live ? 'active' : ''}`}
               onClick={() => {
                 setHomeRecording(undefined);
@@ -372,10 +390,7 @@ export function App() {
                 </button>
               )}
               <LanguageSwitcher variant="compact" />
-              <button className="btn ghost" style={{ padding: 9 }} aria-label={t('topbar.notifications')}>
-                <Icon name="bell" size={18} />
-              </button>
-              <button className="btn primary" onClick={goLive}>
+              <button className="btn ghost" onClick={goLive}>
                 <Icon name="play" size={16} fill />
                 {t('nav.goLive')}
               </button>
@@ -398,15 +413,18 @@ export function App() {
             <Analysis initialSessionId={homeRecording} profile={screen === 'driver'} race={screen === 'race'} onAnalyze={() => setScreen('analysis')} />
           )}
           {screen === 'setups' && <SetupManager />}
-          {screen === 'library' && <Library active={active} onToggle={toggle} onEditor={() => setScreen('editor')} />}
+          {screen === 'library' && <Library active={active} onToggle={toggle}
+            onTemplates={()=>setScreen('profiles')}
+            onEditor={id=>{setWidgetToPlace(id);setScreen('editor')}} />}
           {screen === 'editor' && (
             <LayoutEditor
+              initialWidget={widgetToPlace}
               layout={layout}
               active={active}
               monitorId={monitorId}
               onChange={(next, ids) => {setLayout(next); setActive(ids);}}
               armed={armed}
-              onClose={() => setScreen('dashboard')}
+              onClose={() => {setScreen(widgetToPlace?'library':'dashboard');setWidgetToPlace(undefined)}}
               onGoLive={armed ? exitOverlay : goLive}
             />
           )}

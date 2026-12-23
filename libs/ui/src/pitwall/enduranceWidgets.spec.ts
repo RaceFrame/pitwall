@@ -9,6 +9,11 @@ import {
 
 describe('enduranceWidgets helpers', () => {
   it('maps brake disc temperatures across cold, optimal, hot, and overheating ranges', () => {
+    expect(brakeDiscColor(NaN)).toBe('var(--tx-2)');
+    expect(brakeDiscColor(0)).toBe('var(--tx-2)');
+    expect(brakeDiscColor(220)).toBe('#2ee6a0');
+    expect(brakeDiscColor(520)).toBe('#ffb020');
+    expect(brakeDiscColor(720)).toBe('#ff3b46');
     expect(brakeDiscColor(180)).toBe('#4aa3ff');
     expect(brakeDiscColor(420)).toBe('#2ee6a0');
     expect(brakeDiscColor(640)).toBe('#ffb020');
@@ -20,6 +25,9 @@ describe('enduranceWidgets helpers', () => {
     expect(compoundStyle('Medium').short).toBe('MED');
     expect(compoundStyle('Hard').short).toBe('HARD');
     expect(compoundStyle('Wet').short).toBe('WET');
+    expect(compoundStyle('Intermediate')).toMatchObject({ short: 'INT', color: '#2ee6a0' });
+    expect(compoundStyle('Medium').color).toBe('#f5b700');
+    expect(compoundStyle('Wet').color).toBe('#3898ff');
   });
 
   it('computes LMU track-limit penalty points and warning severity accurately', () => {

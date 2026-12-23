@@ -18,10 +18,14 @@ import {
 } from './analysisUtils';
 import { detectCornerSegments, type CornerSegment } from './ghostReplayUtils';
 
+import { paceLaps, strongestLoss, usableLap } from './comparison';
+import { landmark } from './landmarks';
+
 export type CornerFocus = 'braking' | 'apex' | 'exit' | 'clean';
 
 export interface CornerBreakdown {
   index: number;
+  place?: { turn: number; name: string };
   startD: number;
   apexD: number;
   endD: number;
@@ -36,6 +40,12 @@ export interface CornerBreakdown {
   deltaS: number;
   /** Positive = compare lap braked earlier than reference (metres); negative = braked later. */
   brakeDiffM: number | null;
+  refBrakePct: number | null;
+  cmpBrakePct: number | null;
+  refThrottlePct: number | null;
+  cmpThrottlePct: number | null;
+  refBrakeD: number | null;
+  cmpBrakeD: number | null;
   /** Compare apex speed minus reference apex speed (km/h; negative = slower). */
   apexSpeedDeltaKmh: number;
   /** Compare exit speed minus reference exit speed (km/h; negative = slower). */
@@ -73,6 +83,7 @@ export interface StintReport {
   trackLengthM: number;
   totalLaps: number;
   completeLapCount: number;
+  paceLapCount: number;
   validCompleteCount: number;
   invalidCompleteCount: number;
   bestValidLapMs: number | null;
@@ -91,6 +102,7 @@ export interface StintReport {
   axes: StintScoreAxis[];
   corners: CornerBreakdown[];
   topLosses: CornerBreakdown[];
+  priorityCorner?: CornerBreakdown;
   topGains: CornerBreakdown[];
   lapPoints: StintLapPoint[];
   takeaways: string[];
@@ -165,6 +177,8 @@ export function estimateTrackLengthMetres(samples: readonly LapSample[]): number
 }
 
 interface CornerSampleStats {
+  peakBrakePct:number;
+  exitThrottlePct:number;
   entrySpeedKmh: number;
   minSpeedKmh: number;
   exitSpeedKmh: number;
@@ -185,6 +199,7 @@ function measureCornerWindow(
   const sEnd = interpolateSample(samples, corner.endD);
   if (!sStart || !sEnd) return null;
 
+  let peakBrake=0;
   let minSpd = Infinity;
   let apexD = corner.apexD;
   let brakeStartD: number | null = null;
@@ -192,6 +207,7 @@ function measureCornerWindow(
   for (const s of samples) {
     if (s.d < searchStart) continue;
     if (s.d > searchEnd) break;
+    if(s.d>=corner.startD && s.d<=corner.endD) peakBrake=Math.max(peakBrake,s.brk);
     if (brakeStartD === null && s.d <= corner.apexD + 0.004 && s.brk >= 0.16) {
       brakeStartD = s.d;
     }
@@ -212,6 +228,8 @@ function measureCornerWindow(
   }
 
   return {
+    peakBrakePct: Math.round(peakBrake*100),
+    exitThrottlePct: Math.round(sEnd.thr*100),
     entrySpeedKmh: sStart.spd,
     minSpeedKmh: Number.isFinite(minSpd) ? minSpd : sStart.spd,
     exitSpeedKmh: sEnd.spd,
@@ -282,8 +300,6 @@ function buildCornerSummary(
       focus = 'apex';
     } else if (brakeDiffM !== null && Math.abs(brakeDiffM) >= 3) {
       focus = 'braking';
-    } else {
-      focus = 'exit';
     }
   }
 
@@ -317,12 +333,13 @@ export function buildStintReport(
 
   const sanitizedByLap = session.laps.map((lap) => ({
     lap,
+    usable: usableLap(lap),
     complete: isCompleteLap(lap),
     samples: sanitizeLapSamples(lap.samples),
   }));
 
   const completeLaps = sanitizedByLap.filter((x) => x.complete);
-  const validComplete = completeLaps.filter((x) => x.lap.valid);
+  const validComplete = completeLaps.filter((x) => x.usable);
   const invalidCompleteCount = completeLaps.length - validComplete.length;
 
   const bestValidLapMs = validComplete.length
@@ -330,11 +347,8 @@ export function buildStintReport(
     : null;
 
   // Exclude extreme traffic/pit/spin outliers (>108% of best lap) when calculating race-pace stdDev.
-  const paceValid =
-    bestValidLapMs != null
-      ? validComplete.filter((x) => x.lap.lapTimeMs <= bestValidLapMs * 1.08)
-      : validComplete;
-  const pacePool = paceValid.length >= 2 ? paceValid : validComplete;
+  const pace = new Set(paceLaps(session.laps));
+  const pacePool = validComplete.filter(x => pace.has(x.lap));
   const paceTimes = pacePool.map((x) => x.lap.lapTimeMs);
 
   const avgValidLapMs = paceTimes.length
@@ -353,13 +367,13 @@ export function buildStintReport(
   }
 
   // Fuel & Virtual Energy burn per complete lap
-  const fuelValues = completeLaps.map((x) => x.lap.fuelUsedL).filter((v) => v > 0.05 && v < 40);
+  const fuelValues = pacePool.map((x) => x.lap.fuelUsedL).filter((v) => v > 0.05 && v < 40);
   const avgFuelPerLapL = fuelValues.length
     ? Number((fuelValues.reduce((a, b) => a + b, 0) / fuelValues.length).toFixed(2))
     : null;
 
   const veDrops: number[] = [];
-  for (const item of completeLaps) {
+  for (const item of pacePool) {
     if (!hasVirtualEnergyData(item.samples)) continue;
     const firstVe = item.samples.find((s) => s.ve != null && s.ve > 0.1)?.ve;
     const lastVe = [...item.samples].reverse().find((s) => s.ve != null && s.ve > 0.1)?.ve;
@@ -401,6 +415,7 @@ export function buildStintReport(
 
     return {
       index: seg.index,
+      place: session.source==='lmu' ? landmark(session.trackName,trackLengthM,seg.apexD) ?? undefined : undefined,
       startD: seg.startD,
       apexD: seg.apexD,
       endD: seg.endD,
@@ -413,6 +428,12 @@ export function buildStintReport(
       cmpExitSpeedKmh: cmpStats ? Math.round(cmpStats.exitSpeedKmh) : null,
       deltaS: Number(deltaS.toFixed(3)),
       brakeDiffM,
+      refBrakePct: refStats?.peakBrakePct ?? null,
+      cmpBrakePct: cmpStats?.peakBrakePct ?? null,
+      refThrottlePct: refStats?.exitThrottlePct ?? null,
+      cmpThrottlePct: cmpStats?.exitThrottlePct ?? null,
+      refBrakeD: refStats?.brakeStartD ?? null,
+      cmpBrakeD: cmpStats?.brakeStartD ?? null,
       apexSpeedDeltaKmh,
       exitSpeedDeltaKmh,
       throttleDelayM,
@@ -422,11 +443,11 @@ export function buildStintReport(
   });
 
   // Theoretical best lap & braking-point repeatability across all valid complete laps
-  let theoreticalBestMs: number | null = bestValidLapMs;
+  let theoreticalBestMs: number | null = null;
   let potentialGainS = 0;
   let brakeSpreadM: number | null = null;
 
-  if (refLap && segments.length > 0 && validComplete.length >= 2) {
+  if (refLap && segments.length > 0 && pacePool.length >= 2) {
     // Stint potential must stay anchored to this session even with a historical ghost.
     const baseline = validComplete.find(x => x.lap.lapTimeMs === bestValidLapMs)!.samples;
     let sumCornerGainS = 0;
@@ -437,7 +458,7 @@ export function buildStintReport(
       let bestGainInCornerS = 0;
       const brakePointsM: number[] = [];
 
-      for (const item of validComplete) {
+      for (const item of pacePool) {
         const st = measureCornerWindow(item.samples, seg);
         if (!st) continue;
         if (st.brakeStartD != null) {
@@ -581,23 +602,23 @@ export function buildStintReport(
       lapIndex,
       lapNumber: item.lap.lapNumber,
       lapTimeMs: item.lap.lapTimeMs,
-      valid: item.lap.valid,
+      valid: item.usable,
       complete: item.complete,
       isBest:
         bestValidLapMs != null &&
         item.complete &&
-        Math.abs(item.lap.lapTimeMs - bestValidLapMs) < 1 &&
-        (item.lap.valid || validComplete.length === 0),
+        item.lap.lapTimeMs === bestValidLapMs &&
+        item.usable,
       deltaToBestS:
-        bestValidLapMs != null ? Number(((item.lap.lapTimeMs - bestValidLapMs) / 1000).toFixed(3)) : null,
+        bestValidLapMs != null && item.usable ? Number(((item.lap.lapTimeMs - bestValidLapMs) / 1000).toFixed(3)) : null,
       fuelUsedL: item.lap.fuelUsedL,
     }))
     .filter((p) => p.complete);
 
   // Actionable next-stint takeaways
   const takeaways: string[] = [];
-  if (topLosses.length > 0) {
-    const worst = topLosses[0];
+  const worst = refLap && cmpLap && comparing && usableLap(refLap) && usableLap(cmpLap) ? strongestLoss(corners, refLap, cmpLap) : undefined;
+  if (worst) {
     const focusLabel =
       worst.focus === 'braking'
         ? translate('stintEngine.focusPhrase.braking', undefined, locale)
@@ -608,7 +629,7 @@ export function buildStintReport(
       translate(
         'stintEngine.takeaway.priorityCorner',
         {
-          corner: worst.index,
+          corner: worst.place ? worst.place.turn+' · '+worst.place.name : worst.index,
           delta: worst.deltaS.toFixed(3),
           focus: focusLabel,
           summary: worst.summary.toLowerCase(),
@@ -652,6 +673,7 @@ export function buildStintReport(
     trackLengthM,
     totalLaps: session.laps.length,
     completeLapCount: completeLaps.length,
+    paceLapCount: pacePool.length,
     validCompleteCount: validComplete.length,
     invalidCompleteCount,
     bestValidLapMs,
@@ -668,6 +690,7 @@ export function buildStintReport(
     axes,
     corners,
     topLosses,
+    priorityCorner: worst,
     topGains,
     lapPoints,
     takeaways,

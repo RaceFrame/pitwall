@@ -2,12 +2,12 @@
    PITWALL — the five live telemetry widgets (+ a bonus Relative)
    and the catalog metadata used by the library / editor.
    ============================================================ */
-import type { ComponentType } from 'react';
-import type { TranslationKey } from '@pitwall/core';
+import { memo, type ComponentType } from 'react';
+import { formatSessionClock, type TranslationKey } from '@pitwall/core';
 import { type IconName } from './icons';
 import { useT } from './i18n';
 import { WidgetFrame } from './WidgetFrame';
-import { sampleReferenceAt, useOptionalReferenceLap } from './referenceLap';
+import { referenceDelta, useOptionalReferenceLap } from './referenceLap';
 import { fmtTime, useTelemetry } from './telemetry';
 import { InputsWidget } from './ProInputsWidget';
 import { BrakeIndicatorWidget } from './BrakeIndicatorWidget';
@@ -37,17 +37,30 @@ export {
   WeatherFlagsWidget,
 } from './enduranceWidgets';
 
+// Keep this inside the widget body. Frameless layouts hide the header.
+const TimingClock = memo(function TimingClock({ seconds }: { seconds?: number }) {
+  const { t } = useT();
+  const clock = formatSessionClock(seconds);
+  if (!clock) return null;
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 5, lineHeight: 1.1 }}>
+      <span style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.1em', color: 'var(--tx-1)' }}>
+        {t('overlay.timeLeft')}
+      </span>
+      <b className="mono" style={{ fontSize: 16, color: (seconds ?? 0) <= 60 ? '#f5b700' : 'var(--accent)' }}>{clock}</b>
+    </div>
+  );
+});
+
 /* =================== 4. DELTA (Esports Pro Delta Bar) =================== */
 export function DeltaWidget() {
   const { t } = useT();
   const tel = useTelemetry(60);
   const ref = useOptionalReferenceLap();
   const pinned = ref?.pinned ? ref : null;
-  const target = pinned && tel.lapPhase >= pinned.samples[0]?.d &&
-    tel.lapPhase <= pinned.samples[pinned.samples.length - 1]?.d && tel.lapPhase < 1
-    ? sampleReferenceAt(pinned.samples, tel.lapPhase) : null;
-  const hasDelta = pinned ? !!target && tel.lapTime > 0 : tel.hasDelta ?? tel.bestLap > 0;
-  const d = hasDelta ? target ? tel.lapTime - target.t : tel.delta : 0;
+  const delta = referenceDelta(pinned,tel);
+  const hasDelta = delta != null;
+  const d = delta ?? 0;
   const best = pinned ? pinned.lapTimeMs / 1000 : tel.bestLap;
   const ahead = d <= 0;
   const mag = hasDelta ? Math.min(1, Math.abs(d) / 1.0) : 0;
@@ -60,6 +73,7 @@ export function DeltaWidget() {
       accentWord={t('widget.delta.accent')}
       tag={tel.lapInvalidated ? t('widget.delta.offTrack') : `L${tel.lap}`}
     >
+      <TimingClock seconds={tel.sessionRemainingSec} />
       {/* Top row: Big Delta + Estimated Lap / Invalid pill */}
       <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', marginBottom: 6 }}>
         <div

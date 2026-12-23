@@ -143,6 +143,7 @@ mod imp {
             let air_temp_c = state.read_name::<f32>("AirTemp").unwrap_or(0.0) as f64;
 
             Some(Session {
+                game_version: None,
                 source: Source::Iracing,
                 track_name,
                 car_name,
@@ -247,9 +248,12 @@ mod imp {
                 steering_angle,
                 fuel_liters,
                 fuel_per_lap_l,
+                session_remaining_sec: None,
                 display_lap_dist_pct: None,
                 lap_dist_pct,
                 lap: Lap {
+                    server_last_valid: None,
+                timing_unavailable: false,
                     current: lap_current,
                     last_ms,
                     best_ms,
@@ -305,6 +309,7 @@ mod imp {
                     .then_some(acc_duration_s.round() as u32);
 
             Some(Session {
+                game_version: None,
                 source: Source::Acc,
                 track_name: track,
                 car_name: state.static_data.car_model.clone(),
@@ -371,10 +376,13 @@ mod imp {
                 fuel_liters: physics.fuel as f64,
                 // ACC's running average of litres burned per lap.
                 fuel_per_lap_l: graphics.fuel_used_per_lap as f64,
+                session_remaining_sec: None,
                 // Car position on the track spline, 0..1.
                 display_lap_dist_pct: None,
                 lap_dist_pct: graphics.normalized_car_position as f64,
                 lap: Lap {
+                server_last_valid: None,
+                timing_unavailable: false,
                     current: (graphics.completed_laps.max(0) as u32) + 1,
                     last_ms,
                     best_ms,

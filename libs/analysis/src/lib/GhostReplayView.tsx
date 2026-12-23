@@ -351,6 +351,7 @@ function TelemetryPill({
 }
 
 export interface GhostReplayViewProps {
+  places?: readonly ({turn:number; name:string} | undefined)[];
   refLap: RecordedLap;
   cmpLap?: RecordedLap;
   comparing: boolean;
@@ -358,6 +359,9 @@ export interface GhostReplayViewProps {
   cmpSamples: readonly LapSample[];
   /** Optional 1-based corner index to jump directly into when opening 2D Replay. */
   initialCornerIndex?: number | null;
+  /** Only deliberate seeks go down. HUD updates flow up without feeding back. */
+  seek?: {d:number};
+  onDistance?: (d:number)=>void;
 }
 
 interface HudSnapshot {
@@ -384,12 +388,15 @@ interface ReplayLiveConfig {
 }
 
 export function GhostReplayView({
+  places,
   refLap,
   cmpLap,
   comparing,
   refSamples,
   cmpSamples,
   initialCornerIndex = null,
+  seek,
+  onDistance,
 }: GhostReplayViewProps) {
   const { t } = useT();
   const canRender = useMemo(() => hasTrackCoordinates(refSamples), [refSamples]);
@@ -838,6 +845,17 @@ export function GhostReplayView({
     setHud(snap);
   }, [refLap.lapNumber, cmpLap?.lapNumber, initialCornerIndex, corners, maxTimeS, drawFrame]);
 
+  useEffect(()=>{
+    if(!seek || !canRender) return;
+    const cfg=configRef.current;
+    const sample=interpolateSample(cfg.refSamples,seek.d);
+    if (!sample) return;
+    setPlaying(false);
+    progressRef.current = cfg.syncMode==='dist'?seek.d:Math.min(1,Math.max(0,sample.t/cfg.maxTimeS));
+    camRotInitRef.current=false;
+    setHud(drawFrame(0));
+  },[seek,canRender,drawFrame]);
+
   // Repaint immediately when camera mode or sync mode changes (snap camera heading cleanly).
   useEffect(() => {
     if (!canRender) return;
@@ -895,6 +913,10 @@ export function GhostReplayView({
   }, [playing, canRender, drawFrame]);
 
   const { poseA, poseB, deltaS, gapMetres } = hud;
+
+  useEffect(()=>{
+    if(poseA) onDistance?.(poseA.sample.d);
+  },[poseA,onDistance]);
 
   const activeCorner = useMemo(() => {
     const d = poseA?.sample.d ?? hud.progress;
@@ -1042,7 +1064,7 @@ export function GhostReplayView({
                     fill={isActive ? '#04141a' : '#f1f3f6'}
                     style={{ fontFamily: 'var(--mono)', userSelect: 'none' }}
                   >
-                    {c.index}
+                    {places?.[c.index-1]?.turn ?? c.index}
                   </text>
                 </g>
               );
@@ -1094,7 +1116,7 @@ export function GhostReplayView({
                       textAlign: 'left',
                     }}
                   >
-                    <span style={{ fontWeight: 700, width: 22 }}>T{c.index}</span>
+                    <span style={{ fontWeight: 700, minWidth: 22 }}>T{places?.[c.index-1]?.turn ?? c.index}{places?.[c.index-1] && ' · '+places[c.index-1]?.name}</span>
                     <span style={{ color: 'var(--tx-2)', fontSize: 10 }}>
                       {Math.round(c.refMinSpeedKmh)}k
                     </span>
@@ -1228,7 +1250,10 @@ export function GhostReplayView({
               <button
                 key={m}
                 className="chip"
-                onClick={() => setSyncMode(m)}
+                onClick={() => {
+                  if(poseA) progressRef.current = m==='dist'?poseA.sample.d:poseA.sample.t/maxTimeS;
+                  setSyncMode(m);
+                }}
                 style={{
                   cursor: 'pointer',
                   background: syncMode === m ? '#2ee6a0' : 'var(--bg-3)',
@@ -1270,6 +1295,7 @@ export function GhostReplayView({
             );
           })}
           <input
+            aria-label={t("analysis.tab.replay")}
             ref={scrubberRef}
             type="range"
             min={0}

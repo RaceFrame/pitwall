@@ -42,6 +42,8 @@ export interface LapInfo {
   current: number;
   /** Last completed lap time in milliseconds, or `null` if no lap finished yet. */
   lastMs: number | null;
+  /** LMU multiplayer only. Fresh server time at the previous crossing. */
+  serverLastValid?: boolean;
   /** Best lap time in milliseconds, or `null` if no valid lap set yet. */
   bestMs: number | null;
   /** Elapsed time on the current lap in milliseconds. */
@@ -51,6 +53,7 @@ export interface LapInfo {
    * Negative = ahead/faster, positive = behind/slower. `null` if no best yet.
    */
   deltaMs: number | null;
+  timingUnavailable?: boolean;
   /** Sim-estimated lap time in milliseconds (e.g. LMU `mEstimatedLapTime`). */
   estimatedLapMs?: number | null;
 }
@@ -226,6 +229,8 @@ export interface TelemetryFrame {
   fuelLiters: number;
   /** Average fuel burned per lap in litres (for strategy / laps-remaining). */
   fuelPerLapL: number;
+  /** Whole seconds remaining on the simulator's live session clock. */
+  sessionRemainingSec?: number;
   /** Position around the lap, normalised `0..1` (0 = start/finish line). */
   lapDistPct: number;
   /** Lap counter and timing. */
@@ -253,6 +258,7 @@ export interface TelemetryFrame {
  * session and whenever the track/car/session type changes.
  */
 export interface SessionFrame {
+  gameVersion?: number;
   /** Origin of this frame. */
   source: SimSource;
   /** Human-readable track name. */

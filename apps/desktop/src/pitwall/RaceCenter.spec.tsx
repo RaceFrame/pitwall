@@ -15,6 +15,7 @@ const session = {
     ...lap,
     lapNumber,
     lapTimeMs: 100000,
+    samples: lap.samples.map(s=>({...s,t:s.d*100})),
     valid: lapNumber !== 2,
     fuelUsedL: 2,
   })),

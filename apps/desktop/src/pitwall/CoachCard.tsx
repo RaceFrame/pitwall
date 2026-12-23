@@ -4,6 +4,8 @@ import { t as translate, type Locale } from '@pitwall/core';
 import { fmtTime, useT } from '@pitwall/ui';
 import {
   buildCoaching,
+  sameConditions,
+  summarizeSession,
   evaluateGoal,
   type Coaching,
   type RecordedSession,
@@ -17,7 +19,7 @@ function objective(goal: Coaching, locale: Locale) {
     return translate(
       'coach.cornerObjective',
       {
-        corner: goal.exercise.corner.index,
+        corner: goal.exercise.corner.place ? goal.exercise.corner.place.turn+' · '+goal.exercise.corner.place.name : goal.exercise.corner.index,
         sec: (goal.exercise.targetMs / 1000).toFixed(3),
       },
       locale,
@@ -55,6 +57,7 @@ interface Props {
 export function CoachCard({ session, history, demo = false, replay }: Props) {
   const { locale, intlLocale, t } = useT();
   const goal = useMemo(() => buildCoaching(session, locale), [session, locale]);
+  const context = useMemo(() => summarizeSession(session), [session]);
   const previous = demo
     ? undefined
     : history
@@ -62,7 +65,7 @@ export function CoachCard({ session, history, demo = false, replay }: Props) {
           (row) =>
             row.startedAtMs < session.startedAtMs &&
             row.id !== session.id &&
-            comboKey(row) === comboKey(session),
+            sameConditions(context, row),
         )
         .reduce<
           Row | undefined
@@ -77,7 +80,8 @@ export function CoachCard({ session, history, demo = false, replay }: Props) {
         const matches =
           record.id === previous.id &&
           record.startedAtMs === previous.startedAtMs &&
-          comboKey(record) === comboKey(session);
+          comboKey(record) === comboKey(session) &&
+          sameConditions(context, summarizeSession(record));
         setLoaded({
           row: previous,
           goal: matches ? buildCoaching(record, locale) : null,
@@ -89,7 +93,7 @@ export function CoachCard({ session, history, demo = false, replay }: Props) {
     return () => {
       active = false;
     };
-  }, [previous, session, locale]);
+  }, [previous, session, locale, context]);
   const prior = previous && loaded?.row === previous ? loaded.goal : undefined;
   const progress = useMemo(
     () => (prior ? evaluateGoal(prior, session) : null),
@@ -142,7 +146,9 @@ export function CoachCard({ session, history, demo = false, replay }: Props) {
                   : t('coach.noComparableLaps')}{' '}
               · {objective(prior, locale)}
             </strong>
-            <span>{new Date(previous.startedAtMs).toLocaleDateString(intlLocale)}</span>
+            <span>
+              {new Date(previous.startedAtMs).toLocaleDateString(intlLocale)}
+            </span>
           </div>
           <div className="coach-track">
             <div
@@ -173,36 +179,43 @@ export function CoachCard({ session, history, demo = false, replay }: Props) {
         </div>
       )}
       {prior === null && <span>{t('coach.prevUnavailable')}</span>}
-      <div className="coach-line">
-        <div>
-          <div className="coach-label">
-            {t('coach.nextSessionReps', { reps: goal.repetitions })}
+      {goal.score == null ? (
+        <p>{t('local.insufficient')}</p>
+      ) : (
+        <>
+          <div className="coach-line">
+            <div>
+              <div className="coach-label">
+                {t('coach.nextSessionReps', { reps: goal.repetitions })}
+              </div>
+              <h3>{objective(goal, locale)}</h3>
+            </div>
+            {drill && replay && (
+              <button
+                className="btn primary"
+                onClick={() =>
+                  replay(drill.refIndex, drill.exampleIndex, drill.corner.index)
+                }
+              >
+                {t('coach.replayCorner', { corner: drill.corner.place?.turn ?? drill.corner.index })}
+              </button>
+            )}
           </div>
-          <h3>{objective(goal, locale)}</h3>
-        </div>
-        {drill && replay && (
-          <button
-            className="btn primary"
-            onClick={() =>
-              replay(drill.refIndex, drill.exampleIndex, drill.corner.index)
-            }
-          >
-            {t('coach.replayCorner', { corner: drill.corner.index })}
-          </button>
-        )}
-      </div>
-      {drill && (
-        <p>
-          {t('coach.drillSummary', {
-            count: drill.occurrences,
-            refLap: session.laps[drill.refIndex].lapNumber,
-            exampleLap: session.laps[drill.exampleIndex].lapNumber,
-            loss: (drill.typicalLossMs / 1000).toFixed(3),
-            summary: drill.corner.summary,
-          })}
-        </p>
+          {drill && (
+            <p>
+              {t('coach.drillSummary', {
+                count: drill.occurrences,
+                refLap: session.laps[drill.refIndex].lapNumber,
+                exampleLap: session.laps[drill.exampleIndex].lapNumber,
+                loss: (drill.typicalLossMs / 1000).toFixed(3),
+                summary: drill.corner.summary,
+              })}
+            </p>
+          )}
+          <p>{instruction(goal, locale)}</p>
+          {drill && <p>{t('local.scope')}</p>}
+        </>
       )}
-      <p>{instruction(goal, locale)}</p>
     </section>
   );
 }

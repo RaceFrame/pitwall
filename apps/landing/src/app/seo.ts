@@ -135,9 +135,9 @@ export const HOME_FAQS: FaqEntry[] = [
       'PITWALL uses a native Rust backend and Tauri 2 shell streaming over a dedicated 60 Hz IPC channel, while lap recording runs offline in the background on your PC. Nothing leaves your computer unless you choose to export a JSON file or explicitly share a session link.',
   },
   {
-    question: 'Why does Windows SmartScreen show a warning on the installer?',
+    question: 'Why might Windows warn about PITWALL or block it from starting?',
     answer:
-      'Because PITWALL is an independent open-source project awaiting code-signing, Windows SmartScreen may show a generic warning on first run. Every release is compiled publicly on GitHub Actions with SHA-256 checksums and verifiable SLSA build provenance.',
+      'The installer and app do not yet have a Windows code signature. SmartScreen may warn about the download, and Smart App Control on Windows 11 can block installation or launch. Keep Windows protections enabled. GitHub provides checksums and build attestations to verify each release.',
   },
 ];
 

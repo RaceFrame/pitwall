@@ -3,9 +3,19 @@ import { useT } from '@pitwall/ui';
 import { useTelemetryStore } from '../store/telemetry';
 import { usePreference } from './referenceChoice';
 import { message, VoiceLap } from './voiceCoach';
+import { chatter, keepSpeaking, CoachRadio } from './coachRadio';
 import type { LiveReference } from './useReferenceLapLoader';
 
 const enabledKey = 'pitwall.coach.voice.v1';
+const chatterKey = 'pitwall.coach.chatter.v1';
+
+function useChatter() {
+  const [value, choose] = usePreference(chatterKey);
+  return [
+    value === 'quiet' || value === 'frequent' ? value : 'normal',
+    choose,
+  ] as const;
+}
 
 function useVoice() {
   const synth = window.speechSynthesis;
@@ -32,22 +42,31 @@ function useVoice() {
     voices[0];
   return { voices, voice, choose };
 }
-function speak(text: string, voice: SpeechSynthesisVoice, failed?: () => void) {
+function speak(
+  text: string,
+  voice: SpeechSynthesisVoice,
+  events: {
+    onError: (event: SpeechSynthesisErrorEvent) => void;
+    onEnd?: () => void;
+    onStart?: () => void;
+  },
+) {
   const synth = window.speechSynthesis;
-  if (!synth || synth.speaking || synth.pending) return;
+  if (!synth || synth.speaking || synth.pending) return false;
   const say = new SpeechSynthesisUtterance(text);
   say.voice = voice;
   say.lang = voice.lang;
-  if (failed)
-    say.onerror = (e) => {
-      if (e.error !== 'canceled' && e.error !== 'interrupted') failed();
-    };
+  say.onstart = events.onStart ?? null;
+  say.onend = events.onEnd ?? null;
+  say.onerror = events.onError;
   synth.speak(say);
+  return true;
 }
 
 export function VoiceSettings() {
   const { t, locale } = useT();
   const [enabled, enable] = usePreference(enabledKey);
+  const [level, setLevel] = useChatter();
   const { voices, voice, choose } = useVoice();
   const [error, setError] = useState(false);
   return (
@@ -64,6 +83,14 @@ export function VoiceSettings() {
           onChange={(e) => enable(e.target.checked ? '1' : '')}
         />
         {t('voice.enable')}
+      </label>
+      <label>
+        {t('voice.chatter')}{' '}
+        <select value={level} onChange={(e) => setLevel(e.target.value)}>
+          <option value="quiet">{t('voice.quiet')}</option>
+          <option value="normal">{t('voice.normal')}</option>
+          <option value="frequent">{t('voice.frequent')}</option>
+        </select>
       </label>
       {voice && (
         <>
@@ -83,9 +110,23 @@ export function VoiceSettings() {
             onClick={() => {
               setError(false);
               speak(
-                message({ corner: 3, loss: 0.4, late: true }, locale),
+                message(
+                  {
+                    place: t('tip.juncao'),
+                    loss: 0.4,
+                    late: false,
+                    kind: 'ai',
+                    tip: { type: 'entry' },
+                  },
+                  locale,
+                ),
                 voice,
-                () => setError(true),
+                {
+                  onError: ({ error }) => {
+                    if (error !== 'canceled' && error !== 'interrupted')
+                      setError(true);
+                  },
+                },
               );
             }}
           >
@@ -105,6 +146,7 @@ export function LiveVoice({
   reference: LiveReference | null | undefined;
 }) {
   const [enabled] = usePreference(enabledKey);
+  const [level] = useChatter();
   const { voice } = useVoice();
   const { locale } = useT();
   const latest = useRef(reference);
@@ -123,30 +165,64 @@ export function LiveVoice({
       session?.source !== 'lmu'
     )
       return;
-    const lap = new VoiceLap();
+    const lap = new VoiceLap(locale, session, chatter[level].reminderLaps);
+    const radio = new CoachRadio(locale, chatter[level]);
+    let speaking: { focus: VoiceLap['focus']; started: boolean } | undefined;
+    const say = (text: string, onStart: () => void) => {
+      if (speaking) return;
+      const current = { focus: lap.focus, started: false };
+      speaking = current;
+      const release = () => {
+        if (speaking === current) speaking = undefined;
+      };
+      const queued = speak(text, voice, {
+        onError: release,
+        onEnd: () => {
+          if (speaking === current && current.started)
+            lap.confirmFocus(current.focus);
+          release();
+        },
+        onStart: () => {
+          if (speaking !== current) return;
+          current.started = true;
+          onStart();
+        },
+      });
+      if (!queued) release();
+    };
     const stop = useTelemetryStore.subscribe(
       ({ frame, status, session: active }, prev) => {
         if (
+          !latest.current ||
           status !== 'driving' ||
           active !== session ||
-          frame === prev.frame ||
-          !latest.current
+          frame === prev.frame
         )
           return;
-        const feedback = lap.update(frame, latest.current);
-        if (
-          feedback &&
-          frame.speedMs > 10 &&
-          !frame.endurance?.speedLimiterActive &&
-          !frame.field?.some((c) => c.isPlayer && c.inPits)
-        )
-          speak(message(feedback, locale), voice);
+        const feedback = lap.update(frame, latest.current, speaking?.focus);
+        if (speaking && (lap.invalidLap || !keepSpeaking(frame, speaking))) {
+          speaking = undefined;
+          synth.cancel();
+        }
+        if (!lap.invalidLap)
+          radio.update(frame, latest.current, lap.focus, feedback, say);
       },
     );
     return () => {
       stop();
+      speaking = undefined;
       synth.cancel();
     };
-  }, [enabled, voice, locale, status, session]);
+  }, [
+    enabled,
+    voice,
+    locale,
+    status,
+    session,
+    level,
+    reference?.id,
+    reference?.kind,
+    reference?.lapTimeMs,
+  ]);
   return null;
 }

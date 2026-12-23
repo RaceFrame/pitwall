@@ -83,8 +83,16 @@
   padding: 8px 0;
   font-size: 14px;
 }
+.setup-fields h4 {
+  font-size: 16px;
+  color: var(--accent);
+  margin: 18px 0 3px;
+}
+.setup-fields p { margin: 2px 0 10px; }
+.setup-field { justify-content: flex-start; }
+.setup-field span { font: 14px var(--mono); color: var(--tx-0); }
 .setup-field > div {
-  flex: 1;
+  flex: 0 1 43%;
   overflow-wrap: anywhere;
 }
 .setup-field input {

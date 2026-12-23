@@ -1,4 +1,4 @@
-import type { RecordedSession } from '@pitwall/analysis';
+import { usableLap, type RecordedSession } from '@pitwall/analysis';
 
 export function bestContribution(
   s: RecordedSession,
@@ -10,7 +10,7 @@ export function bestContribution(
     .filter(
       (l) =>
         (l.startedAtMs ?? s.startedAtMs) > since &&
-        l.valid &&
+        usableLap(l) &&
         l.lapTimeMs >= 5000 &&
         l.samples.length >= 30 &&
         l.samples[0].d <= 0.12 &&

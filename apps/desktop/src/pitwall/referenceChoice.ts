@@ -1,6 +1,6 @@
-import { useSyncExternalStore } from 'react';
+import { useCallback, useSyncExternalStore } from 'react';
 import {
-  isCompleteLap,
+  usableLap,
   type RecordedLap,
   type RecordedSession,
   type RecordedSessionSummary,
@@ -24,11 +24,14 @@ export function usePreference(key: string) {
     () => localStorage.getItem(key) ?? '',
     () => '',
   );
-  function update(next: string) {
-    if (next) localStorage.setItem(key, next);
-    else localStorage.removeItem(key);
-    window.dispatchEvent(new Event(changed));
-  }
+  const update = useCallback(
+    (next: string) => {
+      if (next) localStorage.setItem(key, next);
+      else localStorage.removeItem(key);
+      window.dispatchEvent(new Event(changed));
+    },
+    [key],
+  );
   return [value, update] as const;
 }
 
@@ -40,8 +43,15 @@ export function clearDeletedReference(row: RecordedSessionSummary) {
   const key = referenceKey(comboKey(row));
   const pin = localStorage.getItem(key);
   if (!pin) return;
+  if (pin.startsWith('optimal:') && pin !== 'optimal:' + row.id) return;
+  if (
+    pin.startsWith('ai:') ||
+    pin.startsWith('adaptive:') ||
+    pin.startsWith('import:')
+  )
+    return;
   try {
-    if (JSON.parse(pin)[0] !== row.id) return;
+    if (!pin.startsWith('optimal:') && JSON.parse(pin)[0] !== row.id) return;
   } catch {
     /* discard a damaged reference */
   }
@@ -50,7 +60,7 @@ export function clearDeletedReference(row: RecordedSessionSummary) {
 }
 
 export function eligible(lap: RecordedLap) {
-  return lap.valid && lap.lapTimeMs >= 5000 && isCompleteLap(lap);
+  return lap.weather !== 'mixed' && usableLap(lap);
 }
 export function referenceCandidates(
   rows: RecordedSessionSummary[],

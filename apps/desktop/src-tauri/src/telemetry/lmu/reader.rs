@@ -14,6 +14,7 @@ use super::layout::{LmuScoringInfo, LmuVehicleScoring, LmuVehicleTelemetry};
 /// and the local player's telemetry.
 #[derive(Clone)]
 pub struct LmuSnapshot {
+    pub game_version: i32,
     pub poses: std::collections::HashMap<i32, (super::layout::LmuVect3, [super::layout::LmuVect3; 3])>,
     pub scoring_info: LmuScoringInfo,
     pub player_scoring: Option<LmuVehicleScoring>,
@@ -96,6 +97,10 @@ mod imp {
         /// Read a coherent snapshot for the local player, or `None` when the
         /// player is not currently in a car (e.g. main menu / loading screen).
         pub fn read_snapshot(&self) -> Option<LmuSnapshot> {
+            self.read_with_ai(None).map(|(snap,_)|snap)
+        }
+
+        pub fn read_with_ai(&self,previous:Option<u64>) -> Option<(LmuSnapshot,Vec<super::super::ai::Signal>)> {
             for _ in 0..MAX_READ_RETRIES {
                 // SAFETY: All offsets are compile-time verified to lie inside `LmuObjectOut`.
                 unsafe {
@@ -121,10 +126,14 @@ mod imp {
 
                     // Scoring positions update at ~5 Hz. Read the compact pose fields
                     // at telemetry cadence, matching by slot ID, never by row order.
+                    let mut signals=Vec::new();
+                    let collect=previous.is_some_and(|last|last!=scoring_et_before.to_bits());
+                    let mut slots=std::collections::HashMap::new();
                     let mut poses = std::collections::HashMap::with_capacity(active_count);
                     for i in 0..active_count {
                         let base = OFF_TELEM_INFO + i * size_of::<LmuVehicleTelemetry>();
                         let id: i32 = self.read_at(base + std::mem::offset_of!(LmuVehicleTelemetry, m_id));
+                        if collect {slots.insert(id,base);}
                         let pos: super::super::layout::LmuVect3 =
                             self.read_at(base + std::mem::offset_of!(LmuVehicleTelemetry, m_pos));
                         let ori = self.read_at(base + std::mem::offset_of!(LmuVehicleTelemetry, m_ori));
@@ -141,8 +150,16 @@ mod imp {
                     for i in 0..scoring_count {
                         let off = OFF_VEH_SCORING + i * size_of::<LmuVehicleScoring>();
                         let row: LmuVehicleScoring = self.read_at(off);
-                        if row.m_is_player != 0 || (player_scoring.is_none() && row.m_id == player_id) {
+                        // Only the telemetry slot identifies the local car unambiguously online.
+                        if row.m_id == player_id {
                             player_scoring = Some(row);
+                        }
+                        let id=row.m_id;
+                        if collect && row.m_control==1 && row.m_is_player==0 && id!=player_id {
+                            if let Some(base)=slots.get(&id){
+                                let t:LmuVehicleTelemetry=self.read_at(*base);
+                                if t.m_id==id {signals.push(super::super::ai::Signal::from_telemetry(&t));}
+                            }
                         }
                         vehicles.push(row);
                     }
@@ -164,13 +181,14 @@ mod imp {
                         && player_et_before.to_bits() == player_et_after.to_bits();
 
                     if coherent {
-                        return Some(LmuSnapshot {
+                        return Some((LmuSnapshot {
+                            game_version: self.read_at(std::mem::offset_of!(LmuObjectOut, generic.game_version)),
                             poses,
                             scoring_info,
                             player_scoring,
                             player_telemetry,
                             vehicles,
-                        });
+                        },signals));
                     }
                 }
             }

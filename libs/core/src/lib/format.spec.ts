@@ -1,4 +1,14 @@
-import { formatFuel, formatPercent, formatPercentValue } from './format';
+import { formatFuel, formatPercent, formatPercentValue, formatSessionClock } from './format';
+
+it('distinguishes the live countdown from a missing clock', () => {
+  expect(formatSessionClock(2290)).toBe('38:10');
+  expect(formatSessionClock(3601)).toBe('1:00:01');
+  expect(formatSessionClock(0.1)).toBe('00:01');
+  expect(formatSessionClock(0)).toBe('00:00');
+  for (const value of [null, undefined, -1, Infinity, NaN]) {
+    expect(formatSessionClock(value)).toBeNull();
+  }
+});
 
 describe('formatFuel', () => {
   it('formats with a default of one decimal', () => {

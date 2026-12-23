@@ -6,9 +6,27 @@ import {
   findMatchingSessionSummary,
   formatLiveSessionLength,
 } from './fuelStrategy';
-import { generateDemoSession, type RecordedSessionSummary } from '@pitwall/analysis';
+import { buildStintReport, buildCoaching, summarizeSession, usableLap, generateDemoSession, type RecordedSessionSummary } from '@pitwall/analysis';
 
 describe('fuelStrategy', () => {
+  it('rejects the stale garage clock even in legacy Interlagos recordings', () => {
+    const session = generateDemoSession();
+    const make = (lapNumber:number, duration:number, offset=0) => ({
+      ...session.laps[0], valid:true, lapNumber, lapTimeMs:duration*1000, fuelUsedL:2.67,
+      samples:session.laps[0].samples.map(s=>({...s,t:offset+s.d*(duration-offset)})),
+    });
+    const pit=make(22,6035.229,5915.689), a=make(23,97.844), b=make(25,97.532);
+    const laps=[pit,a,make(24,105.969),b];
+    const record={...session,laps};
+    expect(usableLap(pit)).toBe(false);
+    expect(summarizeSession({...session,laps:[pit]}).referenceLapMs).toBeNull();
+    expect(deriveBaselineFromSession({...session,laps:[pit]})).toBeNull();
+    const baseline=deriveBaselineFromSession(record);
+    expect(baseline?.lapTimeSec).toBe(97.7);
+    expect(calculateFuelStrategy({...DEFAULT_FUEL_CONFIG,...baseline,raceMinutes:30,marginLaps:1})?.totalFuelL).toBeCloseTo(53.4);
+    expect(buildStintReport(record,b,a).avgValidLapMs).toBeCloseTo(97688);
+    expect(buildCoaching(record).exercise).toBeNull();
+  });
   it('excludes a mid-lap fuel reset even when net consumption is positive', () => {
     const session = generateDemoSession();
     const clean = session.laps[0];
@@ -35,6 +53,7 @@ describe('fuelStrategy', () => {
       tankCapacityL: 90,
       marginLaps: 1.5,
     });
+    if (!res) throw new Error("Missing estimate");
     expect(res.estimatedLaps).toBe(25); // ceil(2400 / 97.7) = 25
     expect(res.pitStops).toBe(0);
     expect(res.startingFuelL).toBeCloseTo(26.5 * 1.8, 2);
@@ -53,6 +72,7 @@ describe('fuelStrategy', () => {
       tankCapacityL: 90, // 21 laps by fuel, but VE limits to 12 laps!
       marginLaps: 1,
     });
+    if (!res) throw new Error("Missing estimate");
     expect(res.stintLapsByVe).toBe(12);
     expect(res.effectiveStintLaps).toBe(12);
     expect(res.pitStops).toBe(1);

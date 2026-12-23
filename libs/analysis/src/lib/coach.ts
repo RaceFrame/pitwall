@@ -1,11 +1,11 @@
 import type { Locale } from '@pitwall/core';
 import {
   interpolateSample,
-  isCompleteLap,
   sanitizeLapSamples,
   type LapSample,
   type RecordedSession,
 } from './analysisUtils';
+import { paceLaps, usableLap } from './comparison';
 import { detectCornerSegments } from './ghostReplayUtils';
 import { buildStintReport, type CornerBreakdown } from './stintReport';
 
@@ -36,7 +36,7 @@ function traces(session: RecordedSession) {
     index,
     lap,
     samples:
-      lap.valid && lap.lapTimeMs >= 5000 && isCompleteLap(lap)
+      usableLap(lap)
         ? sanitizeLapSamples(lap.samples)
         : null,
   }));
@@ -51,7 +51,9 @@ function split(samples: LapSample[], start: number, end: number) {
 }
 
 export function buildCoaching(session: RecordedSession, locale?: Locale): Coaching {
+  const pace = new Set(paceLaps(session.laps));
   const valid = traces(session)
+    .filter(x=>pace.has(x.lap))
     .filter((t): t is typeof t & { samples: LapSample[] } => !!t.samples)
     .sort((a, b) => a.lap.lapTimeMs - b.lap.lapTimeMs);
   const ref = valid[0];
@@ -63,7 +65,7 @@ export function buildCoaching(session: RecordedSession, locale?: Locale): Coachi
     targetLapMs: bestMs == null ? null : Math.round(bestMs * 1.01),
     repetitions: 3,
   };
-  if (valid.length < 3) return result;
+  if (valid.length < 3 || new Set(valid.map(x => x.lap.weather)).size > 1 || ref.lap.weather === 'mixed') return result;
   let candidate:
     | {
         index: number;

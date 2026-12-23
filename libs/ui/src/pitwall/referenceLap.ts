@@ -31,6 +31,7 @@ export interface ReferenceSample {
 
 export interface ReferenceLap {
   pinned?: boolean;
+  kind?: 'ai' | 'optimal' | 'import';
   id: string;
   label: string;
   trackName: string;
@@ -403,6 +404,24 @@ const ReferenceLapContext = createContext<ReferenceLap | null | undefined>(undef
 
 /** Supply a real recorded or imported reference lap (or `null` while awaiting lap 1). */
 export const ReferenceLapProvider = ReferenceLapContext.Provider;
+
+// Separate from pace, brake and pedal data. An outline is never a ghost lap.
+export interface TrackOutline {
+  points: Array<[number, number]>;
+  startsAtLine: boolean;
+}
+const OutlineContext = createContext<TrackOutline | undefined>(undefined);
+export const TrackOutlineProvider = OutlineContext.Provider;
+export const useOutline = () => useContext(OutlineContext);
+
+export function referenceDelta(ref:ReferenceLap|null,tel:Pick<import('./telemetry').SimState,'lapPhase'|'lapTime'|'delta'|'hasDelta'|'bestLap'|'timingUnavailable'|'lapInvalidated'>){
+  if(tel.timingUnavailable||tel.lapInvalidated)return null;
+  if(!ref?.pinned)return (tel.hasDelta??tel.bestLap>0) && Number.isFinite(tel.delta) ? tel.delta:null;
+  if(!ref.samples.length||tel.lapPhase<ref.samples[0].d||tel.lapPhase>ref.samples[ref.samples.length-1].d||
+     tel.lapPhase>=1||tel.lapTime<=0||tel.lapTime>=ref.lapTimeMs*0.0018)return null;
+  const target=sampleReferenceAt(ref.samples,tel.lapPhase);
+  return target?tel.lapTime-target.t:null;
+}
 
 /** Active reference lap, or `null` when explicitly unavailable on a real track. */
 export function useOptionalReferenceLap(): ReferenceLap | null {

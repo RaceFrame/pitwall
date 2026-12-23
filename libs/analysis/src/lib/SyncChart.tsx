@@ -6,6 +6,7 @@ export interface SyncChartProps {
   height?: number;
   hoverDist: number | null;
   onHover: (d: number | null) => void;
+  markers?: readonly {d:number;n:number}[];
   rightTag?: string;
   children: (dims: { w: number; h: number; xOf: (d: number) => number }) => ReactNode;
 }
@@ -20,6 +21,7 @@ export function SyncChart({
   height = 112,
   hoverDist,
   onHover,
+  markers,
   rightTag,
   children,
 }: SyncChartProps) {
@@ -45,10 +47,10 @@ export function SyncChart({
         padding: '10px 12px',
       }}
     >
-      <div style={{ display: 'flex', alignItems: 'center', marginBottom: 6 }}>
+      <div style={{ display: 'flex', alignItems: 'center', flexWrap:'wrap', marginBottom: 6 }}>
         <span
           style={{
-            fontSize: 11,
+            fontSize: 12.5,
             fontWeight: 700,
             letterSpacing: '0.12em',
             color: 'var(--tx-2)',
@@ -58,12 +60,12 @@ export function SyncChart({
           {title}
         </span>
         {unit && (
-          <span className="mono" style={{ fontSize: 10.5, color: 'var(--tx-2)', marginLeft: 6 }}>
+          <span className="mono" style={{ fontSize: 12.5, color: 'var(--tx-2)', marginLeft: 6 }}>
             ({unit})
           </span>
         )}
         {rightTag && (
-          <span className="mono" style={{ marginLeft: 'auto', fontSize: 11.5, color: 'var(--tx-1)' }}>
+          <span className="mono" style={{ marginLeft: 'auto', fontSize: 12.5, color: 'var(--tx-1)' }}>
             {rightTag}
           </span>
         )}
@@ -88,6 +90,7 @@ export function SyncChart({
             strokeWidth={1}
           />
         ))}
+        {markers?.map(({d,n})=><line key={n} x1={xOf(d)} x2={xOf(d)} y1={0} y2={h} stroke="var(--accent)" opacity=".42" strokeDasharray="3 4"><title>T{n} · {(d*100).toFixed(2)}%</title></line>)}
         {children({ w, h, xOf })}
         {hoverDist !== null && (
           <line
@@ -101,6 +104,7 @@ export function SyncChart({
           />
         )}
       </svg>
+      <div className="pair-axis mono">{[0,25,50,75,100].map(n=><span key={n}>{n}%</span>)}</div>
     </div>
   );
 }

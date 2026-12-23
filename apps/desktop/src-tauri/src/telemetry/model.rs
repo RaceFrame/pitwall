@@ -34,6 +34,12 @@ impl Source {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Lap {
+    /// LMU multiplayer only. Was a fresh time confirmed at the last crossing?
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server_last_valid: Option<bool>,
+    /// LMU is in the garage, on an untimed lap, or has a stale lap clock.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub timing_unavailable: bool,
     /// Current lap number (1-based).
     pub current: u32,
     /// Last completed lap time, ms. `None` until a lap has been completed.
@@ -283,6 +289,9 @@ pub struct Frame {
     pub fuel_liters: f64,
     /// Average fuel burned per lap, litres.
     pub fuel_per_lap_l: f64,
+    /// Live session countdown, independent of the configured race duration.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub session_remaining_sec: Option<u32>,
     /// Higher-rate position for HUD cues only. Recordings use lap_dist_pct.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub display_lap_dist_pct: Option<f64>,
@@ -336,6 +345,8 @@ pub struct StatusUpdate {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Session {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub game_version: Option<i32>,
     pub source: Source,
     pub track_name: String,
     pub car_name: String,
@@ -398,9 +409,12 @@ mod tests {
             steering_angle: 0.1,
             fuel_liters: 45.0,
             fuel_per_lap_l: 3.1,
+            session_remaining_sec: Some(2576),
             display_lap_dist_pct: None,
             lap_dist_pct: 0.42,
             lap: Lap {
+                server_last_valid: None,
+                timing_unavailable: false,
                 current: 2,
                 last_ms: Some(92_000.0),
                 best_ms: Some(91_500.0),
@@ -435,6 +449,7 @@ mod tests {
         assert_eq!(val["source"], "lmu");
         assert_eq!(val["speedMs"], 50.0);
         assert_eq!(val["fuelPerLapL"], 3.1);
+        assert_eq!(val["sessionRemainingSec"], 2576);
         assert_eq!(val["lapDistPct"], 0.42);
         assert_eq!(val["tyres"]["wearPct"][0], 95.0);
         assert_eq!(val["endurance"]["virtualEnergyPct"], 72.5);

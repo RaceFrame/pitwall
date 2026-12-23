@@ -1,14 +1,17 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { formatSessionTypeLower } from '@pitwall/core';
+import { ComparisonPanel } from './ComparisonPanel';
+import { sameConditions, usableLap, lapStints } from './comparison';
+import { buildStintReport } from './stintReport';
+import './comparison.css';
 import { fmtTime, Icon, useT } from '@pitwall/ui';
 import {
   computeDeltaCurve,
   computeTrackDeltaSegments,
   findBestLapIndex,
-  findSecondBestLapIndex,
-  formatRelativeTime,
+  summarizeSession,
   hasVirtualEnergyData,
   interpolateSample,
-  isCompleteLap,
   projectTrackPoints,
   sanitizeLapSamples,
   SIM_BADGE_META,
@@ -77,6 +80,7 @@ export interface SessionAnalysisViewProps {
   comboBestMs?: number | null;
   historicalLap?: RecordedLap;
   historicalDate?: number;
+  historicalContext?: RecordedSessionSummary;
   /** Initial analysis tab (`report` by default). */
   defaultView?: 'report' | 'charts' | 'replay';
 }
@@ -103,32 +107,78 @@ export function SessionAnalysisView({
   comboBestMs = null,
   historicalLap,
   historicalDate,
+  historicalContext,
   defaultView = 'report',
 }: SessionAnalysisViewProps) {
   const { locale, intlLocale, t } = useT();
   const resolvedSessionsTitle = sessionsTitle ?? t('analysis.sessionsTitle');
   const [localRef, setRefIdx] = useState<number|null>(null);
-  const bestIndex = useMemo(()=>Math.max(0,findBestLapIndex(session.laps)),[session.laps]);
-  const refIdx = localRef ?? (historicalLap ? -1 : bestIndex);
+
+  const context = useMemo(()=>summarizeSession(session),[session]);
+  const stints = useMemo(()=>lapStints(session.laps),[session]);
+  const ranked = useMemo(()=>session.laps.map((lap,i)=>({lap,i})).filter(x=>usableLap(x.lap)).sort((a,b)=>a.lap.lapTimeMs-b.lap.lapTimeMs),[session]);
+  const usable = useMemo(()=>new Set(ranked.map(x=>x.i)),[ranked]);
+
+  const bestIndex = ranked[0]?.i ?? -1;
+  const refIdx = localRef ?? (historicalLap && usableLap(historicalLap) ? -1 : bestIndex);
   const [chosenCmp, setCmpIdx] = useState<number|null>(null);
-  const secondIndex = useMemo(() => findSecondBestLapIndex(session.laps, bestIndex), [session.laps, bestIndex]);
+  const secondIndex = ranked[1]?.i ?? -1;
   const cmpIdx = chosenCmp ?? (refIdx === -1 ? bestIndex : secondIndex);
 
   const [hoverDist, setHoverDist] = useState<number | null>(null);
+  const [seek,setSeek] = useState<{d:number}>();
+  function point(d:number | null) {
+    if(d==null) return;
+    setHoverDist(d);
+    if(viewMode==='replay') setSeek({d});
+  }
+  function inspect(d:number) {
+    setHoverDist(d);
+    setReplayCornerIdx(null);
+    setViewMode('charts');
+  }
+  function choose(a:number,b:number) {
+    setRefIdx(a);
+    setCmpIdx(b);
+    setReplayCornerIdx(null);
+    setHoverDist(null);
+    setSeek(undefined);
+  }
   const [viewMode, setViewMode] = useState<'report' | 'charts' | 'replay'>(defaultView);
+  const focusArea=useRef<HTMLDivElement>(null);
+  const previousView=useRef(viewMode);
+  useEffect(()=>{
+    if(previousView.current!==viewMode) focusArea.current?.scrollIntoView?.({block:'start'});
+    previousView.current=viewMode;
+  },[viewMode]);
   const [replayCornerIdx, setReplayCornerIdx] = useState<number | null>(null);
 
   // Re-initialize Ref (A) and Compare (B) laps whenever a different session is loaded.
   useEffect(() => {
+    setSeek(undefined);
     setRefIdx(null);
     setCmpIdx(null);
     setHoverDist(null);
     setReplayCornerIdx(null);
   }, [session.id, session.laps]);
 
-  const refLap: RecordedLap | undefined = refIdx===-1 ? historicalLap : session.laps[refIdx] ?? session.laps[0];
-  const cmpLap: RecordedLap | undefined = session.laps[cmpIdx] ?? session.laps[0];
-  const comparing = Boolean(refLap && cmpLap && refLap !== cmpLap);
+  const refLap: RecordedLap | undefined = refIdx === -1
+    ? usableLap(historicalLap) ? historicalLap : undefined
+    : usable.has(refIdx) ? session.laps[refIdx] : undefined;
+  const selectedB = usable.has(cmpIdx) ? session.laps[cmpIdx] : undefined;
+  const refContext = refIdx===-1 && historicalContext ? historicalContext : context;
+  const blocked = (refContext!==context && !sameConditions(refContext,context)) ||
+    refLap?.weather === 'mixed' || refLap?.weather !== selectedB?.weather;
+  const refUsable = useMemo(()=>refIdx===-1?usableLap(refLap):usable.has(refIdx),[refIdx,refLap,usable]);
+  const reason = !refLap || !selectedB || refLap === selectedB ? 'need'
+    : blocked ? 'blocked' : !refUsable || !usable.has(cmpIdx) ? 'need' : null;
+  const comparing = reason===null;
+  const cmpLap = comparing ? selectedB : undefined;
+  const report = useMemo(()=>buildStintReport(session,refLap,cmpLap,locale),[session,refLap,cmpLap,locale]);
+  const loss = report.priorityCorner;
+  const brakes = useMemo(()=>report.corners.flatMap(c=>c.refBrakeD==null ? [] : [{d:c.refBrakeD,n:c.place?.turn ?? c.index}]),[report]);
+  const activeCorner=report.corners.find(c=>hoverDist!=null && hoverDist >= c.jumpD && hoverDist <= c.endD);
+  const canUsePrevious=cmpIdx>0 && usable.has(cmpIdx-1) && stints[cmpIdx-1]===stints[cmpIdx];
 
   const refSamples = useMemo(() => (refLap ? sanitizeLapSamples(refLap.samples) : []), [refLap]);
   const cmpSamples = useMemo(() => (cmpLap ? sanitizeLapSamples(cmpLap.samples) : []), [cmpLap]);
@@ -139,8 +189,10 @@ export function SessionAnalysisView({
   );
 
   const singleTrackPoints = useMemo(
-    () => projectTrackPoints(refSamples, TRACK_MAP_W, TRACK_MAP_H, TRACK_MAP_PAD),
-    [refSamples],
+    () => projectTrackPoints(
+      refSamples.length ? refSamples : sanitizeLapSamples(session.laps[findBestLapIndex(session.laps)]?.samples ?? []),
+      TRACK_MAP_W, TRACK_MAP_H, TRACK_MAP_PAD),
+    [refSamples,session.laps],
   );
 
   const trackDeltaMap = useMemo(
@@ -200,22 +252,25 @@ export function SessionAnalysisView({
   }, [refSamples, cmpSamples, comparing]);
 
   const hoverRef = useMemo(
-    () => (hoverDist !== null && refSamples.length ? interpolateSample(refSamples, hoverDist) : null),
+    () => (hoverDist !== null && refSamples.length && hoverDist>=refSamples[0].d && hoverDist<=refSamples[refSamples.length-1].d ? interpolateSample(refSamples, hoverDist) : null),
     [hoverDist, refSamples],
   );
   const hoverCmp = useMemo(
-    () => (hoverDist !== null && cmpSamples.length ? interpolateSample(cmpSamples, hoverDist) : null),
+    () => (hoverDist !== null && cmpSamples.length && hoverDist>=cmpSamples[0].d && hoverDist<=cmpSamples[cmpSamples.length-1].d ? interpolateSample(cmpSamples, hoverDist) : null),
     [hoverDist, cmpSamples],
   );
 
   const simMeta = SIM_BADGE_META[session.source];
   const lapTimeDiffS = refLap && cmpLap ? (cmpLap.lapTimeMs - refLap.lapTimeMs) / 1000 : 0;
 
+  const panel = !ranked.length
+    ? <section className="card pair-panel" role="status">{t('analysis.noValid')}</section>
+    : <ComparisonPanel isDemo={isDemo} a={refLap} b={selectedB} reference={refContext} cmp={context} loss={loss} reason={reason} inspect={inspect}/>;
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+    <div className="pair-view" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       {banner}
 
-      <div
+      <div className="pair-grid"
         style={{
           display: 'grid',
           gridTemplateColumns: 'minmax(280px, 324px) minmax(0, 1fr)',
@@ -237,7 +292,7 @@ export function SessionAnalysisView({
               >
                 <div>
                   <div style={{ fontSize: 14, fontWeight: 700 }}>{resolvedSessionsTitle}</div>
-                  <div style={{ fontSize: 11.5, color: 'var(--tx-2)' }}>
+                  <div style={{ fontSize: 12.5, color: 'var(--tx-2)' }}>
                     {sessionsSubtitle ??
                       (isDemo
                         ? t('analysis.sampleSubtitle')
@@ -247,14 +302,14 @@ export function SessionAnalysisView({
                 {onRefreshSessions && (
                   <button
                     className="btn ghost"
-                    style={{ marginLeft: 'auto', padding: '5px 9px', fontSize: 11.5 }}
+                    style={{ marginLeft: 'auto', padding: '5px 9px', fontSize: 12.5 }}
                     onClick={onRefreshSessions}
                   >
                     {t('common.refresh')}
                   </button>
                 )}
               </div>
-              <div style={{ maxHeight: 170, overflowY: 'auto' }}>
+              <div style={{ maxHeight: 215, overflowY: 'auto' }}>
                 {summaries.map((s) => {
                   const active = s.id === selectedId;
                   const badge = SIM_BADGE_META[s.source];
@@ -283,14 +338,14 @@ export function SessionAnalysisView({
                           display: 'grid',
                           placeItems: 'center',
                           fontWeight: 800,
-                          fontSize: 10.5,
+                          fontSize: 12.5,
                           background: badge?.bg ?? 'var(--bg-3)',
                           color: badge?.color ?? 'var(--tx-1)',
                         }}
                       >
                         {badge?.short ?? s.source.toUpperCase()}
                       </div>
-                      <div style={{ flex: 1, minWidth: 0 }}>
+                      <button type="button" className="pair-record" aria-pressed={active} style={{ flex: 1, minWidth: 0 }}>
                         <div
                           style={{
                             fontSize: 13,
@@ -304,7 +359,7 @@ export function SessionAnalysisView({
                         </div>
                         <div
                           style={{
-                            fontSize: 11,
+                            fontSize: 12.5,
                             color: 'var(--tx-2)',
                             whiteSpace: 'nowrap',
                             overflow: 'hidden',
@@ -313,9 +368,10 @@ export function SessionAnalysisView({
                         >
                           {s.carName} · {s.lapCount}{' '}
                           {s.lapCount === 1 ? t('common.lap') : t('common.laps')} ·{' '}
-                          {formatRelativeTime(s.startedAtMs, Date.now(), locale)}
+                          {formatSessionTypeLower(s.sessionType,locale)}
                         </div>
-                      </div>
+                        <div>{new Date(s.startedAtMs).toLocaleString(intlLocale,{dateStyle:'short',timeStyle:'short'})} · {t(`local.${s.weather ?? 'unknown'}`)}</div>
+                      </button>
                       {canDelete && (
                         <button
                           className="btn ghost"
@@ -342,7 +398,8 @@ export function SessionAnalysisView({
             singlePoints={singleTrackPoints}
             deltaMap={trackDeltaMap}
             hoverDist={hoverDist}
-            onHover={setHoverDist}
+            onHover={point}
+            markers={brakes}
             emptyHint={emptyTrackMapHint}
           />
 
@@ -350,9 +407,13 @@ export function SessionAnalysisView({
           <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
             <div style={{ padding: '14px 14px 10px', borderBottom: '1px solid var(--line)' }}>
               <div style={{ fontSize: 14, fontWeight: 700 }}>{t('analysis.lapsTitle')}</div>
-              <div style={{ fontSize: 11.5, color: 'var(--tx-2)' }}>{t('analysis.lapsSub')}</div>
+              <div style={{ fontSize: 12.5, color: 'var(--tx-2)' }}>{t('analysis.lapsSub')}</div>
+              <div className="pair-buttons">
+                <button className="btn ghost" disabled={!ranked.length} onClick={()=>choose(bestIndex,cmpIdx===bestIndex?secondIndex:cmpIdx)}>{t('local.best')}</button>
+                <button className="btn ghost" disabled={!canUsePrevious} onClick={()=>choose(cmpIdx-1,cmpIdx)}>{t('local.previous')}</button>
+              </div>
               {historicalLap && <button className="btn ghost" style={{marginTop:8,fontSize:12}}
-                aria-pressed={refIdx===-1} onClick={()=>{setRefIdx(null);setCmpIdx(bestIndex);setReplayCornerIdx(null)}}>
+                aria-pressed={refIdx===-1} onClick={()=>choose(-1,bestIndex)}>
                 {refIdx===-1 ? t('analysis.pbActive') : t('analysis.usePb')} · {historicalDate && new Date(historicalDate).toLocaleDateString(intlLocale)}
               </button>}
             </div>
@@ -373,7 +434,7 @@ export function SessionAnalysisView({
                 const diff = (lap.lapTimeMs - bestMs) / 1000;
                 return (
                   <div
-                    key={lap.lapNumber}
+                    key={idx}
                     style={{
                       display: 'flex',
                       alignItems: 'center',
@@ -390,7 +451,7 @@ export function SessionAnalysisView({
                       }`,
                     }}
                   >
-                    <span className="mono" style={{ fontSize: 11.5, color: 'var(--tx-2)', width: 28 }}>
+                    <span className="mono" style={{ fontSize: 12.5, color: 'var(--tx-2)', width: 28 }}>
                       L{lap.lapNumber}
                     </span>
                     <div style={{ flex: 1, minWidth: 0 }}>
@@ -399,25 +460,24 @@ export function SessionAnalysisView({
                         style={{
                           fontSize: 13,
                           fontWeight: 700,
-                          color: lap.valid ? 'var(--tx-0)' : 'var(--bad)',
+                          color: usable.has(idx) ? 'var(--tx-0)' : 'var(--bad)',
                         }}
                       >
                         {fmtTime(lap.lapTimeMs / 1000)}
                       </div>
-                      <div className="mono" style={{ fontSize: 10.5, color: 'var(--tx-2)' }}>
+                      <div className="mono" style={{ fontSize: 12.5, color: 'var(--tx-2)' }}>
+                        <div title={t("local.stintInfo")}>{t("local.stint",{n:stints[idx]})} · {t(`local.${lap.weather ?? "unknown"}`)}</div>
                         {lap.fuelUsedL.toFixed(1)}L · {Math.round(lap.maxSpeedKmh)} km/h{' '}
-                        {!isCompleteLap(lap) && `· ${t('analysis.partial')}`}
+                        {!usable.has(idx) && lap.valid && `· ${t('quality.excluded')}`}
                         {!lap.valid && ` · ${t('analysis.off')}`}
-                        {idx !== refIdx && ` · ${fmtDelta(diff)}`}
+                        {idx !== refIdx && usable.has(idx) && refUsable && lap.weather===refLap?.weather && lap.weather!=="mixed" && ` · ${fmtDelta(diff)}`}
                       </div>
                     </div>
                     <button
                       className="chip"
-                      onClick={() => {
-                          if (idx === cmpIdx && refIdx === -1) setCmpIdx(secondIndex);
-                          setRefIdx(idx);
-                          setReplayCornerIdx(null);
-                        }}
+                      disabled={!usable.has(idx)}
+                      aria-label={t("local.choice",{side:"A",lap:lap.lapNumber})} aria-pressed={isRef}
+                      onClick={()=>choose(idx,idx===cmpIdx?(refIdx===-1?(idx===bestIndex?secondIndex:bestIndex):refIdx):cmpIdx)}
                       style={{
                         cursor: 'pointer',
                         padding: '2px 7px',
@@ -431,7 +491,9 @@ export function SessionAnalysisView({
                     </button>
                     <button
                       className="chip"
-                      onClick={() => setCmpIdx(idx)}
+                      disabled={!usable.has(idx) || (idx===refIdx && cmpIdx<0)}
+                      aria-label={t("local.choice",{side:"B",lap:lap.lapNumber})} aria-pressed={isCmp}
+                      onClick={() => choose(idx===refIdx?cmpIdx:refIdx,idx)}
                       style={{
                         cursor: 'pointer',
                         padding: '2px 7px',
@@ -498,7 +560,7 @@ export function SessionAnalysisView({
                 <div>
                   <div
                     style={{
-                      fontSize: 10,
+                      fontSize: 12.5,
                       letterSpacing: '0.12em',
                       color: REF_COLOR,
                       fontWeight: 700,
@@ -517,7 +579,7 @@ export function SessionAnalysisView({
                 <div>
                   <div
                     style={{
-                      fontSize: 10,
+                      fontSize: 12.5,
                       letterSpacing: '0.12em',
                       color: CMP_COLOR,
                       fontWeight: 700,
@@ -558,7 +620,7 @@ export function SessionAnalysisView({
                   style={{
                     padding: '4px 10px',
                     borderRadius: 6,
-                    fontSize: 11.5,
+                    fontSize: 12.5,
                     fontWeight: 700,
                     background: viewMode === 'report' ? 'var(--accent)' : 'transparent',
                     color: viewMode === 'report' ? '#04141a' : 'var(--tx-1)',
@@ -571,7 +633,7 @@ export function SessionAnalysisView({
                   style={{
                     padding: '4px 10px',
                     borderRadius: 6,
-                    fontSize: 11.5,
+                    fontSize: 12.5,
                     fontWeight: 700,
                     background: viewMode === 'charts' ? 'var(--accent)' : 'transparent',
                     color: viewMode === 'charts' ? '#04141a' : 'var(--tx-1)',
@@ -582,12 +644,13 @@ export function SessionAnalysisView({
                 <button
                   onClick={() => {
                     setReplayCornerIdx(null);
+                    setSeek(hoverDist==null?undefined:{d:hoverDist});
                     setViewMode('replay');
                   }}
                   style={{
                     padding: '4px 10px',
                     borderRadius: 6,
-                    fontSize: 11.5,
+                    fontSize: 12.5,
                     fontWeight: 700,
                     background: viewMode === 'replay' ? '#2ee6a0' : 'transparent',
                     color: viewMode === 'replay' ? '#04141a' : 'var(--tx-1)',
@@ -599,40 +662,66 @@ export function SessionAnalysisView({
             </div>
           </div>
 
-          {viewMode === 'report' && renderCoach?.((ref, cmp, corner) => {
-            setRefIdx(ref);
-            setCmpIdx(cmp);
-            setReplayCornerIdx(corner);
-            setViewMode('replay');
-          })}
+
+          <div ref={focusArea} className="pair-focus">
+          {viewMode==='report' ? panel : <details className="pair-coach">
+            <summary>{reason?t(`local.${reason}`):t('local.pair')}</summary>
+            {panel}
+          </details>}
+          </div>
+          {viewMode !== 'report' && refLap && <div className="pair-scrub">
+            <label>{t('local.position')} <b className="mono">{hoverDist==null?'—':(hoverDist*100).toFixed(1)+'%'}</b>
+              <input aria-label={t('local.position')} type="range" min="0" max="10000" value={Math.round((hoverDist ?? 0)*10000)} onChange={e=>point(e.target.valueAsNumber/10000)}/>
+            </label>
+            <div className="pair-buttons">{t('local.brake')}
+              {report.corners.map(c=><button key={c.index} className="chip" aria-pressed={activeCorner===c} onClick={()=>point(c.refBrakeD ?? c.apexD)}>T{c.place?.turn ?? c.index}{c.place && ' · '+c.place.name}</button>)}
+              {activeCorner && [activeCorner.refBrakeD,activeCorner.cmpBrakeD].map((d,i)=>d!=null && <button key={i} className="chip" onClick={()=>point(d)}>{i===0?'A':'B'} · {(d*100).toFixed(2)}%</button>)}
+            </div>
+            {activeCorner && comparing && <div className="pair-segment mono">
+              <strong>T{activeCorner.place?.turn ?? activeCorner.index}{activeCorner.place && ' · '+activeCorner.place.name} · Δ {fmtDelta(activeCorner.deltaS)}</strong>
+              <span>{t('local.minSpeed')} {activeCorner.refMinSpeedKmh} / {activeCorner.cmpMinSpeedKmh} km/h</span>
+              <span>{t('local.peakBrake')} {activeCorner.refBrakePct} / {activeCorner.cmpBrakePct} %</span>
+              <span>{t('local.exitGas')} {activeCorner.refThrottlePct} / {activeCorner.cmpThrottlePct} %</span>
+            </div>}
+          </div>}
+          {viewMode==='report' && renderCoach && <details className="pair-coach">
+            <summary>{t('local.goal')}</summary>
+            {renderCoach((ref,cmp,corner)=>{
+              choose(ref,cmp);
+              setReplayCornerIdx(corner);
+              setViewMode('replay');
+            })}
+          </details>}
           {viewMode === 'report' ? (
             <StintReportView
+              report={report}
               session={session}
               refLap={refLap}
               cmpLap={cmpLap}
               comparing={comparing}
-              comboBestMs={comboBestMs}
+              comboBestMs={isDemo ? null : comboBestMs}
               onSelectCompareLapIndex={(idx) => {
-                if (idx !== refIdx) setCmpIdx(idx);
+                if (idx !== refIdx && usable.has(idx)) choose(refIdx,idx);
               }}
               onJumpToReplayCorner={(cornerIdx) => {
+                setSeek(undefined);
                 setReplayCornerIdx(cornerIdx);
                 setViewMode('replay');
               }}
-              onInspectCornerTraces={(apexDist) => {
-                setHoverDist(apexDist);
-                setViewMode('charts');
-              }}
-              onHoverDist={setHoverDist}
+              onInspectCornerTraces={inspect}
+              onHoverDist={point}
             />
           ) : viewMode === 'replay' && refLap ? (
             <GhostReplayView
+              places={report.corners.map(c=>c.place)}
               refLap={refLap}
               cmpLap={cmpLap}
               comparing={comparing}
               refSamples={refSamples}
               cmpSamples={cmpSamples}
               initialCornerIndex={replayCornerIdx}
+              seek={seek}
+              onDistance={setHoverDist}
             />
           ) : (
             <>
@@ -710,7 +799,8 @@ export function SessionAnalysisView({
               unit={t('analysis.chart.deltaUnit')}
               height={96}
               hoverDist={hoverDist}
-              onHover={setHoverDist}
+              onHover={point}
+              markers={brakes}
               rightTag={`±${maxAbsDelta.toFixed(2)}s`}
             >
               {({ w, h, xOf }) => {
@@ -751,7 +841,8 @@ export function SessionAnalysisView({
               unit="km/h"
               height={128}
               hoverDist={hoverDist}
-              onHover={setHoverDist}
+              onHover={point}
+              markers={brakes}
               rightTag={`0 – ${maxSpeedScale} km/h`}
             >
               {({ h, xOf }) => {
@@ -786,7 +877,8 @@ export function SessionAnalysisView({
               unit="0–100%"
               height={110}
               hoverDist={hoverDist}
-              onHover={setHoverDist}
+              onHover={point}
+              markers={brakes}
               rightTag={t('analysis.chart.pedalsLegend')}
             >
               {({ h, xOf }) => {
@@ -837,7 +929,7 @@ export function SessionAnalysisView({
             <div
               style={{
                 display: 'grid',
-                gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)',
+                gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,320px),1fr))',
                 gap: 14,
               }}
             >
@@ -846,7 +938,8 @@ export function SessionAnalysisView({
                 unit={t('analysis.chart.steeringUnit')}
                 height={96}
                 hoverDist={hoverDist}
-                onHover={setHoverDist}
+                onHover={point}
+              markers={brakes}
                 rightTag="±180°"
               >
                 {({ w, h, xOf }) => {
@@ -894,7 +987,8 @@ export function SessionAnalysisView({
                 unit={hasVe ? '%' : '°C'}
                 height={96}
                 hoverDist={hoverDist}
-                onHover={setHoverDist}
+                onHover={point}
+              markers={brakes}
                 rightTag={
                   hasVe
                     ? hasSoc

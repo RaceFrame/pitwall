@@ -41,7 +41,16 @@ export interface LapSample {
   z?: number;
 }
 
+
+export type Conditions = 'dry' | 'wet' | 'mixed';
+
+export function sessionWeather(session: RecordedSession): Conditions | undefined {
+  const values = new Set(session.laps.map(l => l.weather).filter(Boolean));
+  return values.size > 1 ? 'mixed' : values.values().next().value;
+}
+
 export interface RecordedLap {
+  weather?: Conditions;
   lapNumber: number;
   startedAtMs?: number;
   lapTimeMs: number;
@@ -52,6 +61,10 @@ export interface RecordedLap {
 }
 
 export interface RecordedSessionSummary {
+  gameVersion?: number;
+  weather?: Conditions | null;
+  trackTempC?: number;
+  airTempC?: number;
   id: string;
   source: SimSource;
   trackName: string;
@@ -64,6 +77,7 @@ export interface RecordedSessionSummary {
 }
 
 export interface RecordedSession {
+  gameVersion?: number;
   id: string;
   source: SimSource;
   trackName: string;
@@ -165,13 +179,17 @@ export function summarizeSession(session: RecordedSession): RecordedSessionSumma
   const bestIdx = findBestLapIndex(session.laps);
   return {
     id: session.id,
+    weather: sessionWeather(session),
+    gameVersion: session.gameVersion,
+    trackTempC: session.trackTempC,
+    airTempC: session.airTempC,
     source: session.source,
     trackName: session.trackName,
     carName: session.carName,
     sessionType: session.sessionType,
     startedAtMs: session.startedAtMs,
     lapCount: session.laps.length,
-    bestLapMs: bestIdx >= 0 ? session.laps[bestIdx].lapTimeMs : null,
+    bestLapMs: bestIdx >= 0 && session.laps[bestIdx].valid && isCompleteLap(session.laps[bestIdx]) ? session.laps[bestIdx].lapTimeMs : null,
     referenceLapMs: session.laps.reduce<number | null>((best, lap) =>
       lap.valid && lap.lapTimeMs >= 5000 && isCompleteLap(lap)
         ? Math.min(best ?? Infinity, lap.lapTimeMs) : best, null),
@@ -243,6 +261,8 @@ export function parseRecordedSessionJson(raw: unknown): RecordedSession {
     if (!samples.length) continue;
     const maxSpeed = samples.reduce((acc, s) => Math.max(acc, s.spd), 0);
     laps.push({
+      weather: lapObj.weather === "dry" || lapObj.weather === "wet" || lapObj.weather === "mixed" ? lapObj.weather : undefined,
+      startedAtMs: typeof lapObj.startedAtMs === "number" ? lapObj.startedAtMs : undefined,
       lapNumber: asFiniteNumber(lapObj.lapNumber, i + 1),
       lapTimeMs: asFiniteNumber(lapObj.lapTimeMs, samples[samples.length - 1].t * 1000),
       valid: typeof lapObj.valid === 'boolean' ? lapObj.valid : true,
@@ -271,6 +291,7 @@ export function parseRecordedSessionJson(raw: unknown): RecordedSession {
         ? obj.carName.trim()
         : 'Unknown Car',
     sessionType,
+    gameVersion: typeof obj.gameVersion === "number" && obj.gameVersion > 0 ? obj.gameVersion : undefined,
     startedAtMs: asFiniteNumber(obj.startedAtMs, Date.now()),
     trackTempC: asFiniteNumber(obj.trackTempC, 28),
     airTempC: asFiniteNumber(obj.airTempC, 22),
@@ -407,6 +428,16 @@ export function computeDeltaCurve(
 export function isCompleteLap(lap: RecordedLap): boolean {
   const clean = sanitizeLapSamples(lap.samples);
   if (clean.length < 15) return false;
+  // Joining LMU in the garage can leave the old lap clock running for hours.
+  // Distance alone cannot distinguish that out-lap from a flying lap.
+  const seconds = lap.lapTimeMs / 1000;
+  const first = clean[0].t;
+  const last = clean[clean.length - 1].t;
+  if (!Number.isFinite(seconds) || seconds < 5 || first < 0 ||
+      first > seconds * 0.18 || last - first < seconds * 0.70 ||
+      last > seconds * 1.10 ||
+      clean.some((s, i) => !Number.isFinite(s.t) || (i > 0 &&
+          (s.t < clean[i-1].t || s.t-clean[i-1].t > Math.max(5, seconds*0.1))))) return false;
   const firstD = clean[0].d;
   const lastD = clean[clean.length - 1].d;
   return firstD <= 0.14 && lastD >= 0.86 && lastD - firstD >= 0.78;

@@ -25,6 +25,7 @@ import { referenceCandidates } from './referenceChoice';
 import { comboKey } from './driverMetrics';
 import { LiveVoice, VoiceSettings } from './VoiceSettings';
 import { VoiceLap, biggestLoss, message } from './voiceCoach';
+import { progressKey, readProgress } from './coachMemory';
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
 const session = { ...generateDemoSession(), id: 'local' };
@@ -78,6 +79,23 @@ it('pins a valid local lap and clears it when changing track', async () => {
       .getState()
       .setSession({ ...session, totalLaps: null, trackName: 'other' }),
   );
+  expect(hook.result.current).toBeNull();
+});
+
+
+it('drops the live reference immediately when the game build or session mode changes', async () => {
+  vi.stubGlobal('__TAURI_INTERNALS__', {});
+  const record = { ...session, gameVersion: 15000 };
+  vi.mocked(invoke).mockImplementation(async cmd =>
+    cmd === 'list_sessions' ? [summarizeSession(record)] : record,
+  );
+  const store = useTelemetryStore.getState();
+  store.setSession({ ...record, totalLaps: null });
+  const hook = renderHook(() => useReferenceLapLoader());
+  await waitFor(() => expect(hook.result.current?.lapTimeMs).toBe(summary.referenceLapMs));
+  act(() => store.setSession({ ...record, totalLaps: null, gameVersion: 16000 }));
+  expect(hook.result.current).toBeNull();
+  act(() => store.setSession({ ...record, totalLaps: null, sessionType:'practice' }));
   expect(hook.result.current).toBeNull();
 });
 
@@ -159,13 +177,13 @@ it('speaks once per clean lap and suppresses invalid laps and small losses', () 
       if (!cue) throw Error('Expected feedback');
       expect(cue.late).toBe(true);
       expect(message(cue, 'fr')).toContain('freiner un peu plus tôt');
-      expect(message(cue, 'en')).toContain('Turn 2');
+      expect(message(cue, 'en')).toContain('Braking point 2');
     }
     expect(lap.update(end, ref)).toBeNull();
   }
 });
 
-it('keeps speech opt-in, uses only a local voice and speaks once at the line', () => {
+it('uses a local opt-in voice, retries an unstarted debrief and ignores late callbacks', () => {
   const speak = vi.fn();
   const cancel = vi.fn();
   const voice = {
@@ -197,9 +215,16 @@ it('keeps speech opt-in, uses only a local voice and speaks once at the line', (
     <>
       <VoiceSettings />
       <LiveVoice reference={ref} />
+      <ReferenceLapProvider value={ref}>
+        <ReferencePicker live={session} />
+      </ReferenceLapProvider>
     </>,
   );
   expect(v.queryByText('Cloud')).toBeNull();
+  const frequency = v.getByLabelText('Frequency') as HTMLSelectElement;
+  expect(frequency.value).toBe('normal');
+  fireEvent.change(frequency, { target: { value: 'quiet' } });
+  expect(localStorage.getItem('pitwall.coach.chatter.v1')).toBe('quiet');
   const base = emptyFrame('lmu');
   function drive(current: number) {
     for (const [i, p] of samples.entries()) {
@@ -218,6 +243,7 @@ it('keeps speech opt-in, uses only a local voice and speaks once at the line', (
     store.setFrame({
       ...base,
       speedMs: 50,
+      timestamp: (current + 1) * 100000,
       lap: { ...base.lap, current: current + 1 },
     });
   }
@@ -225,9 +251,41 @@ it('keeps speech opt-in, uses only a local voice and speaks once at the line', (
   expect(speak).not.toHaveBeenCalled();
   fireEvent.click(v.getByRole('checkbox'));
   act(() => drive(2));
+  const afterLine = (ms: number, steeringAngle = 0) => {
+    store.setFrame({
+      ...base,
+      speedMs: 50,
+      steeringAngle,
+      lapDistPct: ms / 100000,
+      timestamp: 300000 + ms,
+      lap: { ...base.lap, current: 3, currentMs: ms },
+    });
+  };
+  expect(speak).not.toHaveBeenCalled();
+  act(() => afterLine(700));
   expect(speak).toHaveBeenCalledOnce();
   expect(speak.mock.calls[0][0].voice).toBe(voice);
   expect(speak.mock.calls[0][0].text).toContain('braking a little earlier');
+  const key = progressKey(session, undefined, ref);
+  expect(readProgress(key)?.focus).toBeUndefined();
+  act(() => afterLine(735, 0.3));
+  expect(cancel).toHaveBeenCalled();
+  act(() => afterLine(900));
+  expect(speak).toHaveBeenCalledOnce();
+  act(() => afterLine(1700));
+  expect(speak).toHaveBeenCalledTimes(2);
+  act(() => speak.mock.calls[0][0].onstart());
+  act(() => speak.mock.calls[0][0].onend());
+  expect(readProgress(key)?.focus).toBeUndefined();
+  act(() => speak.mock.calls[1][0].onstart());
+  act(() => speak.mock.calls[1][0].onend());
+  expect(readProgress(key)?.focus?.initial).toBeCloseTo(0.4);
+  expect(v.getByText('Current focus')).toBeTruthy();
+  expect(v.getByText(/Initial gap 0.40 s/)).toBeTruthy();
+  expect(v.getByText(/Target ≤ 0.20 s/)).toBeTruthy();
+  act(() => drive(3));
+  expect(readProgress(key)?.focus?.attempts).toBe(1);
+  expect(speak).toHaveBeenCalledTimes(2);
   fireEvent.click(v.getByRole('checkbox'));
   expect(cancel).toHaveBeenCalled();
 });

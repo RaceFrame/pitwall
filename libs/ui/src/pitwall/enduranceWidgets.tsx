@@ -10,11 +10,12 @@
 import { t as translate, type Locale } from '@pitwall/core';
 import { useT } from './i18n';
 import { WidgetFrame } from './WidgetFrame';
-import { tireColor, useTelemetry } from './telemetry';
+import { displayedTyreTemp, tireColor, useTelemetry } from './telemetry';
 
 /* ---------- pure display helpers (unit-tested) ---------- */
 
 export function brakeDiscColor(tempC: number): string {
+  if (!Number.isFinite(tempC) || tempC <= 0) return 'var(--tx-2)';
   if (tempC < 220) return '#4aa3ff'; // cold
   if (tempC < 520) return '#2ee6a0'; // optimal
   if (tempC < 720) return '#ffb020'; // hot
@@ -23,13 +24,13 @@ export function brakeDiscColor(tempC: number): string {
 
 export function compoundStyle(name?: string): { short: string; color: string; bg: string } {
   const up = (name ?? '').trim().toUpperCase();
+  // INTERMEDIATE also contains MED.
+  if (up.includes('INTER')) return { short: 'INT', color: '#2ee6a0', bg: 'rgba(46,230,160,0.18)' };
   if (up.includes('SOFT')) return { short: 'SOFT', color: '#ff3b46', bg: 'rgba(255,59,70,0.18)' };
   if (up.includes('MED')) return { short: 'MED', color: '#f5b700', bg: 'rgba(245,183,0,0.18)' };
   if (up.includes('HARD')) return { short: 'HARD', color: '#f1f3f6', bg: 'rgba(255,255,255,0.12)' };
   if (up.includes('WET') || up.includes('RAIN'))
     return { short: 'WET', color: '#3898ff', bg: 'rgba(56,152,255,0.20)' };
-  if (up.includes('INTER'))
-    return { short: 'INT', color: '#2ee6a0', bg: 'rgba(46,230,160,0.18)' };
   return { short: up ? up.slice(0, 4) : 'STD', color: 'var(--tx-1)', bg: 'rgba(255,255,255,0.08)' };
 }
 
@@ -177,10 +178,10 @@ export function TiresWidget() {
           const carcass = tel.tireCarcass?.[i];
           const hasCore = carcass != null && Number.isFinite(carcass) && carcass > 0;
           const estimate = tel.tireEstimateC?.[i];
-          const primary = estimate ?? (hasCore ? carcass : t);
+          const primary = displayedTyreTemp(tel, i);
           const kpa = tel.tirePressureKpa?.[i];
           const pressure = kpa ?? tel.tirePress[i];
-          const c = primary > 0 ? tireColor(primary, tel.tireOptimal?.[i]) : 'var(--tx-2)';
+          const c = tireColor(primary, tel.tireOptimal?.[i]);
           const brkT = tel.brakeTemps?.[i];
           const hasBrake = brkT != null && Number.isFinite(brkT) && brkT > 0;
           const brkColor = hasBrake ? brakeDiscColor(brkT) : 'var(--tx-2)';

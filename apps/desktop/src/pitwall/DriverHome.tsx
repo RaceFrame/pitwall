@@ -5,6 +5,9 @@ import {
   formatRelativeTime,
   generateDemoSession,
   isCompleteLap,
+  paceLaps,
+  sessionWeather,
+  usableLap,
   projectTrackPoints,
   sanitizeLapSamples,
   summarizeSession,
@@ -12,6 +15,7 @@ import {
   type RecordedSessionSummary as Row,
 } from '@pitwall/analysis';
 import { fmtTime, Icon, useT } from '@pitwall/ui';
+import {useChallenge} from './ReferencePicker';
 import { CoachCard } from './CoachCard';
 import { comboHistory, driverMetrics } from './driverMetrics';
 import './driverHome.css';
@@ -38,15 +42,13 @@ function Pace({
       ? laps
           .slice(-16)
           .map((l) => ({ ms: l.lapTimeMs, label: 'L' + l.lapNumber }))
-      : times
-          .slice(-12)
-          .map((row) => ({
-            ms: row.referenceLapMs!,
-            label: new Date(row.startedAtMs).toLocaleDateString(intlLocale, {
-              day: 'numeric',
-              month: 'short',
-            }),
-          }));
+      : times.slice(-12).map((row) => ({
+          ms: row.referenceLapMs!,
+          label: new Date(row.startedAtMs).toLocaleDateString(intlLocale, {
+            day: 'numeric',
+            month: 'short',
+          }),
+        }));
   const low = Math.min(...values.map((v) => v.ms)),
     high = Math.max(...values.map((v) => v.ms));
   const points = values.map(({ ms }, i) => ({
@@ -73,7 +75,9 @@ function Pace({
                 setMode(key);
               }}
             >
-              {key === 'laps' ? t('driverHome.tabLaps') : t('driverHome.tabSessions')}
+              {key === 'laps'
+                ? t('driverHome.tabLaps')
+                : t('driverHome.tabSessions')}
             </button>
           ))}
         </div>
@@ -141,8 +145,10 @@ function Pace({
           <div className="home-heading mono">
             <span>{values[0].label}</span>
             <b>
-              {selected >= 0 && values[selected].ms === low ? t('driverHome.bestPrefix') : ''}
-              {values[selected].label}　{time(values[selected].ms)}
+              {selected >= 0 && values[selected].ms === low
+                ? t('driverHome.bestPrefix')
+                : ''}
+              {values[selected].label} {time(values[selected].ms)}
             </b>
             <span>{values[values.length - 1].label}</span>
           </div>
@@ -172,16 +178,18 @@ export const DriverHome = memo(function DriverHome({
     return { session: sample, history: [summarizeSession(sample)] };
   }, [recording]);
   const {
-    history: matching,
+    comparable: matching,
     times,
     pb,
   } = useMemo(() => comboHistory(session, history), [session, history]);
+  const target=useChallenge({...session,weather:sessionWeather(session)});
   const { axes, best } = useMemo(
-    () => driverMetrics(session, pb?.referenceLapMs ?? null, locale),
-    [session, pb, locale],
+    () => driverMetrics(session, pb?.referenceLapMs ?? null, locale,demo?undefined:target?.lapTimeMs),
+    [session, pb, locale,demo,target],
   );
   const complete = useMemo(() => session.laps.filter(isCompleteLap), [session]);
-  const valid = complete.filter((l) => l.valid && l.lapTimeMs >= 5000);
+  const valid = complete.filter(usableLap);
+  const pace = paceLaps(valid);
   const points = useMemo(
     () =>
       projectTrackPoints(
@@ -195,18 +203,28 @@ export const DriverHome = memo(function DriverHome({
   const route = useMemo(() => buildSmoothSvgPath(points), [points]);
   return (
     <div className="driver-home">
+      {demo && (
+        <div className="card pw-start">
+          <h3>{t('local.first')}</h3>
+          <p>{t('local.steps')}</p>
+        </div>
+      )}
       <section className="card home-hero">
         <div className="home-intro">
           <div className="home-eyebrow">
             <i />
-            {demo ? t('driverHome.demoSession') : t('driverHome.latestStint')} <span> / </span>{' '}
+            {demo
+              ? t('driverHome.demoSession')
+              : t('driverHome.latestStint')}{' '}
+            <span> / </span>{' '}
             {demo
               ? t('driverHome.sampleTelemetry')
               : formatRelativeTime(session.startedAtMs, Date.now(), locale)}
           </div>
           <h2>{session.trackName.replace(/ \(Demo\)$/, '')}</h2>
           <div className="home-car">
-            {session.carName} <span>·</span> {formatSessionTypeLower(session.sessionType, locale)}
+            {session.source.toUpperCase()} <span>·</span> {session.carName}{' '}
+            <span>·</span> {formatSessionTypeLower(session.sessionType, locale)}
           </div>
           <div className="home-actions">
             <button
@@ -214,12 +232,16 @@ export const DriverHome = memo(function DriverHome({
               onClick={() => onAnalysis(session.id)}
             >
               <Icon name="inputs" size={16} />
-              {demo ? t('driverHome.exploreDemoReport') : t('driverHome.reviewStint')}
+              {demo
+                ? t('driverHome.exploreDemoReport')
+                : t('driverHome.reviewStint')}
             </button>
-            <button className="btn" onClick={() => onRace(session.id)}>
-              {t('driverHome.planRace')}
-              <Icon name="chevron" size={15} />
-            </button>
+            {session.source === 'lmu' && (
+              <button className="btn ghost" onClick={() => onRace(session.id)}>
+                {t('driverHome.planRace')}
+                <Icon name="chevron" size={15} />
+              </button>
+            )}
           </div>
         </div>
         {points.length > 2 && (
@@ -256,10 +278,20 @@ export const DriverHome = memo(function DriverHome({
         )}
         <div className="home-stats">
           {[
-            [demo ? t('driverHome.demoBest') : t('driverHome.personalBest'), time(pb?.referenceLapMs)],
-            [t('driverHome.stintBest'), time(best?.lapTimeMs)],
+            [
+              demo ? t('driverHome.demoBest') : t('driverHome.stintBest'),
+              time(best?.lapTimeMs),
+            ],
+            [
+              t('race.avgLap'),
+              time(
+                pace.length
+                  ? pace.reduce((total, l) => total + l.lapTimeMs, 0) /
+                      pace.length
+                  : null,
+              ),
+            ],
             [t('driverHome.validLaps'), valid.length + ' / ' + complete.length],
-            [t('driverHome.sessions'), String(matching.length)],
           ].map(([label, value]) => (
             <div key={label}>
               <span>{label}</span>
@@ -268,39 +300,54 @@ export const DriverHome = memo(function DriverHome({
           ))}
         </div>
       </section>
-      <div className="home-panels">
-        <CoachCard session={session} history={history} demo={demo} />
-        <Pace key={session.id} laps={valid} times={times} />
-      </div>
-      <section className="card home-skills">
-        <div className="home-heading">
-          <h3>{t('driverHome.drivingSkills')}</h3>
-          <button className="btn ghost" onClick={() => onProfile(session.id)}>
-            {t('driverHome.driverProfileBtn')} <Icon name="chevron" size={15} />
-          </button>
+      {!demo&&<p className="pw-note">{t('ai.sample',{n:pace.length})} {pace.length<3?t('ai.small'):''}</p>}
+      <details className="pw-more">
+        <summary>
+          {t('local.detail')} · {t('driverHome.sessions')}{' '}
+          <b>{matching.length}</b>
+        </summary>
+        {!demo && (
+          <strong>
+            {t('driverHome.personalBest')} ·{' '}
+            <span className="mono">{time(pb?.referenceLapMs)}</span>
+          </strong>
+        )}
+        <p className="pw-note">{t('local.limits')}</p>
+        <div className="home-panels">
+          <CoachCard session={session} history={history} demo={demo} />
+          <Pace key={session.id} laps={pace} times={times} />
         </div>
-        <div className="home-axes">
-          {axes.map((a) => (
-            <div key={a.label} title={a.detail}>
-              <div className="home-heading">
-                <span>{a.label}</span>
-                <b className="mono">{a.score ?? '—'}</b>
+        <section className="card home-skills">
+          <div className="home-heading">
+            <h3>{t('driverHome.drivingSkills')}</h3>
+            <button className="btn ghost" onClick={() => onProfile(session.id)}>
+              {t('driverHome.driverProfileBtn')}{' '}
+              <Icon name="chevron" size={15} />
+            </button>
+          </div>
+          <div className="home-axes">
+            {axes.map((a) => (
+              <div key={a.label} title={a.detail}>
+                <div className="home-heading">
+                  <span>{a.label}</span>
+                  <b className="mono">{a.score ?? '—'}</b>
+                </div>
+                <div className="home-bar">
+                  <div
+                    style={{
+                      width: (a.score ?? 0) + '%',
+                      background:
+                        a.score != null && a.score < 65
+                          ? 'var(--warn)'
+                          : 'var(--accent)',
+                    }}
+                  />
+                </div>
               </div>
-              <div className="home-bar">
-                <div
-                  style={{
-                    width: (a.score ?? 0) + '%',
-                    background:
-                      a.score != null && a.score < 65
-                        ? 'var(--warn)'
-                        : 'var(--accent)',
-                  }}
-                />
-              </div>
-            </div>
-          ))}
-        </div>
-      </section>
+            ))}
+          </div>
+        </section>
+      </details>
     </div>
   );
 });

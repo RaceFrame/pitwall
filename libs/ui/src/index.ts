@@ -21,6 +21,9 @@ export {
   detectBrakeZones,
   forwardDist,
   ReferenceLapProvider,
+  TrackOutlineProvider,
+  type TrackOutline,
+  referenceDelta,
   sampleReferenceAt,
   sampleReferenceWindow,
   useOptionalReferenceLap,
@@ -36,7 +39,7 @@ export type {
   ReferenceSample,
 } from './pitwall/referenceLap';
 
-export { useTelemetry, useTelemetryFeed, TelemetryProvider, tireColor, fmtTime } from './pitwall/telemetry';
+export { useTelemetry, useTelemetryFeed, TelemetryProvider, tireColor, displayedTyreTemp, fmtTime } from './pitwall/telemetry';
 export type { SimState, TelemetryFeed } from './pitwall/telemetry';
 
 export {

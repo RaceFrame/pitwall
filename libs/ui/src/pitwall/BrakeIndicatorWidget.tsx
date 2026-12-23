@@ -45,6 +45,11 @@ export function BrakeIndicatorWidget() {
     [refLap],
   );
 
+  if (refLap?.kind==='ai'||refLap?.kind==='optimal') {
+    return <WidgetFrame title={t('widget.brake.title')} accentWord={t('widget.brake.accent')} tag={refLap.label}>
+      <div className="mono" style={{padding:6,fontSize:12}}>{t('ref.timingOnly')}</div>
+    </WidgetFrame>;
+  }
   if (!refLap || zones.length === 0) {
     return (
       <WidgetFrame title={t('widget.brake.title')} accentWord={t('widget.brake.accent')} tag={t('widget.brake.noPbYet')}>

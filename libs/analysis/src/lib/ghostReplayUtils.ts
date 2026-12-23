@@ -6,6 +6,7 @@
  * racing line comparison at the exact same track distance).
  */
 import { catmullRomBezierControls, interpolateSample, type LapSample } from './analysisUtils';
+import { paceZones } from './referencePace';
 
 export type ReplaySyncMode = 'time' | 'dist';
 
@@ -600,7 +601,29 @@ export function detectCornerSegments(
     }
   }
 
-  const hasCmp = Boolean(cmpSamples && cmpSamples.length > 10);
+  function delta(startD: number, endD: number) {
+    if (!cmpSamples || cmpSamples.length <= 10 || cmpSamples[0].d > startD ||
+        cmpSamples[cmpSamples.length - 1].d < endD) return null;
+    const rStart = interpolateSample(refSamples, startD);
+    const rEnd = interpolateSample(refSamples, endD);
+    const cStart = interpolateSample(cmpSamples, startD);
+    const cEnd = interpolateSample(cmpSamples, endD);
+    return rStart && rEnd && cStart && cEnd
+      ? (cEnd.t - cStart.t) - (rEnd.t - rStart.t)
+      : null;
+  }
+
+  // Steering can stay above the threshold for most of a technical sector.
+  // Do not attribute several slowdowns and throttle pickups to one corner.
+  const slowdowns = paceZones(refSamples);
+  const mergedSector = merged.some(({ startIdx, endIdx }) => {
+    const from = refSamples[startIdx].d, to = refSamples[endIdx].d;
+    return to - from > 0.1 &&
+      slowdowns.filter(c => c.apexD >= from && c.apexD <= to).length >= 2;
+  });
+  if (mergedSector) {
+    return slowdowns.map(c => ({ ...c, deltaS: delta(c.startD, c.endD) }));
+  }
 
   return merged.map((z, idx) => {
     let minSpd = Infinity;
@@ -617,17 +640,6 @@ export function detectCornerSegments(
     const jumpD = Math.max(refSamples[0].d, startD - 0.015);
     const jumpSample = interpolateSample(refSamples, jumpD);
 
-    let deltaS: number | null = null;
-    if (hasCmp && cmpSamples) {
-      const rStart = interpolateSample(refSamples, startD);
-      const rEnd = interpolateSample(refSamples, endD);
-      const cStart = interpolateSample(cmpSamples, startD);
-      const cEnd = interpolateSample(cmpSamples, endD);
-      if (rStart && rEnd && cStart && cEnd) {
-        deltaS = (cEnd.t - cStart.t) - (rEnd.t - rStart.t);
-      }
-    }
-
     return {
       index: idx + 1,
       startD,
@@ -636,7 +648,7 @@ export function detectCornerSegments(
       jumpD,
       jumpTimeS: jumpSample?.t ?? 0,
       refMinSpeedKmh: Number.isFinite(minSpd) ? minSpd : refSamples[z.startIdx].spd,
-      deltaS,
+      deltaS: delta(startD, endD),
     };
   });
 }

@@ -58,4 +58,5 @@ it('requires a new preview after an edit and creates a separate file', async () 
     expect(view.getByRole('status').textContent).toContain('base_v2.svm'),
   );
   expect(created).toBe(true);
+  view.unmount();
 });

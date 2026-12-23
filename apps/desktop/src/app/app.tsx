@@ -10,7 +10,8 @@
  * widgets' `SimState`, and feed it through `TelemetryProvider` + `ReferenceLapProvider`.
  */
 import { useMemo } from 'react';
-import { ReferenceLapProvider, TelemetryProvider } from '@pitwall/ui';
+import { ReferenceLapProvider, TelemetryProvider, TrackOutlineProvider } from '@pitwall/ui';
+import { useTrackOutline } from '../pitwall/useTrackOutline';
 import { App as Pitwall } from '../pitwall/App';
 import { OverlayWindow } from '../pitwall/OverlayWindow';
 import { LiveVoice } from '../pitwall/VoiceSettings';
@@ -31,12 +32,13 @@ export function App() {
   const source = useTelemetryStore((s) => s.source);
   useTelemetryBridge(source, { control: !isOverlay });
 
-  const referenceLap = useReferenceLapLoader();
+  const referenceLap = useReferenceLapLoader(isOverlay);
+  const outline = useTrackOutline(isOverlay);
 
   return (
     <TelemetryProvider value={storeTelemetryFeed}>
       <ReferenceLapProvider value={referenceLap}>
-        {isOverlay ? <OverlayWindow /> : <><LiveVoice reference={referenceLap} /><Pitwall /></>}
+        {isOverlay ? <TrackOutlineProvider value={outline}><OverlayWindow /></TrackOutlineProvider> : <><LiveVoice reference={referenceLap} /><Pitwall /></>}
       </ReferenceLapProvider>
     </TelemetryProvider>
   );

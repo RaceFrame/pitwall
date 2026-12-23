@@ -235,6 +235,9 @@ async fn run_loop(
             }
         };
 
+        if source==Source::Lmu {
+            src.attach_ai(super::lmu::ai::Capture::new(sessions_dir.join("ai"),recording_enabled.clone()));
+        }
         let mut recorder =
             SessionRecorder::with_async_writer(sessions_dir.clone(), Arc::clone(&recording_enabled));
 
@@ -340,6 +343,22 @@ pub async fn stop_telemetry(
     Ok(())
 }
 
+#[tauri::command]
+pub async fn list_ai_laps(engine:State<'_,Arc<TelemetryEngine>>,track:String)->Result<Vec<super::lmu::ai::Meta>,String>{
+    let dir=engine.sessions_dir.join("ai");
+    tokio::task::spawn_blocking(move||super::lmu::ai::list(&dir,&track)).await.map_err(|e|e.to_string())?
+}
+#[tauri::command]
+pub async fn load_ai_lap(engine:State<'_,Arc<TelemetryEngine>>,track:String,id:String)->Result<super::lmu::ai::Reference,String>{
+    let dir=engine.sessions_dir.join("ai");
+    tokio::task::spawn_blocking(move||super::lmu::ai::load(&dir,&track,&id)).await.map_err(|e|e.to_string())?
+}
+#[tauri::command]
+pub async fn delete_ai_lap(engine:State<'_,Arc<TelemetryEngine>>,track:String,id:String)->Result<(),String>{
+    let dir=engine.sessions_dir.join("ai");
+    tokio::task::spawn_blocking(move||super::lmu::ai::delete(&dir,&track,&id)).await.map_err(|e|e.to_string())?
+}
+
 /// List locally recorded sessions, newest first.
 #[tauri::command]
 pub async fn list_sessions(
@@ -355,13 +374,46 @@ pub async fn list_sessions(
     .map_err(|e| e.to_string())?
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrackOutline {
+    points: Vec<[f32; 2]>,
+    starts_at_line: bool,
+}
+
+#[tauri::command]
+pub async fn lmu_track_outline(
+    engine: State<'_, Arc<TelemetryEngine>>,
+    track: String,
+    version: Option<i32>,
+) -> Result<Option<TrackOutline>, String> {
+    let dir = engine.sessions_dir.clone();
+    tokio::task::spawn_blocking(move || {
+        let recorded = |points| TrackOutline { points, starts_at_line: true };
+        let outline = recorder::track_outline(&dir, &track, version).map(recorded)
+            // The first point of the game's centreline isn't necessarily start/finish.
+            .or_else(|| super::lmu::outline::load(&track)
+                .map(|points| TrackOutline { points, starts_at_line: false }))
+            // Older PITWALL recordings have no version. Geometry only, never pace.
+            .or_else(|| version.and_then(|_| recorder::track_outline(&dir, &track, None)).map(recorded));
+        if let Some(ref map) = outline {
+            let source = if map.starts_at_line { "recording" } else { "LMU WebUI" };
+            log::info!("overlay: circuit loaded from {source} ({} points)", map.points.len());
+        }
+        outline
+    })
+        .await.map_err(|e| e.to_string())
+}
+
 /// Load a full recorded session (including all lap samples) by `id`.
 #[tauri::command]
 pub async fn load_session(
     engine: State<'_, Arc<TelemetryEngine>>,
     id: String,
 ) -> Result<RecordedSession, String> {
-    recorder::load_session(&engine.sessions_dir, &id)
+    let dir = engine.sessions_dir.clone();
+    tokio::task::spawn_blocking(move || recorder::load_session(&dir, &id))
+        .await.map_err(|e| e.to_string())?
 }
 
 /// Delete a locally recorded session by `id`.

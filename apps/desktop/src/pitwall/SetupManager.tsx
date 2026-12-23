@@ -21,6 +21,34 @@ const key = (row: Item) => row.track + '/' + row.file;
 const title = (id: string) =>
   id.replace(/Setting$/, '').replace(/([a-z])([A-Z])/g, '$1 $2');
 
+const groups = [
+  ['brakes', /brake|disc|duct/i],
+  ['tyres', /tyre|tire|pressure|camber|toe|caster/i],
+  ['aero', /wing|splitter|aero|diffuser|gurney/i],
+  [
+    'suspension',
+    /spring|packer|damper|bump|rebound|rideheight|suspension|antiroll|wheelrate|arb/i,
+  ],
+  ['strategy', /fuel|pitstop/i],
+  [
+    'drive',
+    /gear|engine|diff|driv|power|traction|motor|ratio|clutch|electr|hybrid|abs|throttle/i,
+  ],
+  ['other', /.*/],
+] as const;
+const fieldNames = {
+  RW: 'rear',
+  FW: 'front',
+  Pressure: 'pressure',
+  Camber: 'camber',
+  ToeIn: 'toe',
+  RideHeight: 'height',
+  Fuel: 'fuel',
+  BrakeBias: 'bias',
+  BrakeDuct: 'duct',
+  Spring: 'spring',
+} as const;
+
 export function SetupManager() {
   const { t } = useT();
   const [generation, setGeneration] = useState(0);
@@ -80,9 +108,7 @@ export function SetupManager() {
           </button>
         )}
       </div>
-      {!desktop && (
-        <div className="card">{t('setup.desktopOnly')}</div>
-      )}
+      {!desktop && <div className="card">{t('setup.desktopOnly')}</div>}
       {message && <p role="status">{message}</p>}
       {library && (
         <div className="setup-layout">
@@ -166,11 +192,25 @@ function Editor({
     return <section className="card">{error || t('setup.reading')}</section>;
   const fields = Object.entries(setup.settings);
   const sections = Array.from(new Set(fields.map(([id]) => id.split('.')[0])));
+  function label(id: string) {
+    const raw = id.split('.')[1].replace(/Setting$/, '');
+    const key = fieldNames[raw as keyof typeof fieldNames];
+    return key ? t(`set.${key}`) : title(raw);
+  }
   const selected = fields.filter(
-    ([id]) =>
+    ([id, field]) =>
       (!section || id.startsWith(section + '.')) &&
-      title(id).toLowerCase().includes(query.toLowerCase()),
+      [title(id), label(id), field.label]
+        .join(' ')
+        .toLowerCase()
+        .includes(query.toLowerCase()),
   );
+  const grouped = groups.map(([group]) => ({
+    group,
+    rows: selected.filter(
+      ([id]) => groups.find(([, pattern]) => pattern.test(id))?.[0] === group,
+    ),
+  }));
   async function run(save: boolean) {
     setError('');
     setBusy(true);
@@ -201,9 +241,9 @@ function Editor({
     <section className="card setup-editor">
       <h3>{setup.vehicle}</h3>
       <p>{t('setup.base', { track: row.track, file: row.file })}</p>
+      <p>{t('local.original', { id: setup.revision.slice(0, 8) })}</p>
       <p>
-        {t('setup.editHint')}{' '}
-        {setup.symmetric ? t('setup.symmetricHint') : ''}
+        {t('setup.editHint')} {setup.symmetric ? t('setup.symmetricHint') : ''}
       </p>
       <fieldset disabled={busy}>
         <div className="setup-line">
@@ -252,36 +292,47 @@ function Editor({
           />
         </div>
         <div className="setup-fields">
-          {selected.map(([id, field]) => (
-            <div className="setup-field" key={id}>
-              <div>
-                <small>{id.split('.')[0]}</small>
-                <div>{title(id.split('.')[1])}</div>
-              </div>
-              <span>
-                {field.label || '—'} · #{field.index}
-              </span>
-              <input
-                aria-label={id}
-                type="number"
-                step={1}
-                min={0}
-                max={65535}
-                disabled={!field.editable}
-                value={
-                  Number.isNaN(changes[id]) ? '' : (changes[id] ?? field.index)
-                }
-                onChange={(e) => {
-                  const next = { ...changes };
-                  const n = e.target.valueAsNumber;
-                  if (n === field.index) delete next[id];
-                  else next[id] = n;
-                  setChanges(next);
-                  setPreview(undefined);
-                }}
-              />
-            </div>
-          ))}
+          {grouped.map(
+            ({ group, rows }) =>
+              rows.length > 0 && (
+                <section key={group}>
+                  <h4>{t(`set.${group}`)}</h4>
+                  <p>{t(`set.${group}Help`)}</p>
+                  {rows.map(([id, field]) => (
+                    <div className="setup-field" key={id}>
+                      <div>
+                        <small>{id.split('.')[0]}</small>
+                        <div title={id}>{label(id)}</div>
+                      </div>
+                      <span>
+                        {field.label || '—'} · #{field.index}
+                      </span>
+                      <input
+                        aria-label={id}
+                        type="number"
+                        step={1}
+                        min={0}
+                        max={65535}
+                        disabled={!field.editable}
+                        value={
+                          Number.isNaN(changes[id])
+                            ? ''
+                            : (changes[id] ?? field.index)
+                        }
+                        onChange={(e) => {
+                          const next = { ...changes };
+                          const n = e.target.valueAsNumber;
+                          if (n === field.index) delete next[id];
+                          else next[id] = n;
+                          setChanges(next);
+                          setPreview(undefined);
+                        }}
+                      />
+                    </div>
+                  ))}
+                </section>
+              ),
+          )}
           {!selected.length && <p>{t('setup.noMatches')}</p>}
         </div>
         {error && <p role="alert">{error}</p>}
@@ -292,7 +343,7 @@ function Editor({
             </b>
             {Object.entries(preview.changes).map(([id, [from, to]]) => (
               <div key={id}>
-                {title(id)}　{from} → {to}
+                {id.split('.')[0]} · {label(id)} {from} → {to}
               </div>
             ))}
             {!Object.keys(preview.changes).length && (

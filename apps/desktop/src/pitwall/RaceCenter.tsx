@@ -1,8 +1,10 @@
 import { useMemo, useState } from 'react';
 import { fmtTime, useT } from '@pitwall/ui';
-import { isCompleteLap, type RecordedSession } from '@pitwall/analysis';
+import { usableLap, type RecordedSession } from '@pitwall/analysis';
 import {
   calculateFuelStrategy,
+  raceDemand,
+  type SessionBaseline,
   deriveBaselineFromSession,
 } from './fuelStrategy';
 import { LmuBenchmark } from './LmuBenchmark';
@@ -19,13 +21,11 @@ export function RaceCenter({
   demo: boolean;
 }) {
   const { t } = useT();
-  const [minutes, setMinutes] = useState(String(plannedRace?.minutes ?? 30));
-  const [tank, setTank] = useState('');
-  const [margin, setMargin] = useState('1');
+
   const [target, setTarget] = useState(103);
   const { laps, baseline } = useMemo(() => {
     const laps = session.laps.filter(
-      (l) => l.valid && l.lapTimeMs >= 15000 && isCompleteLap(l),
+      (l) => l.lapTimeMs >= 15000 && usableLap(l),
     );
     const baseline = deriveBaselineFromSession({
       ...session,
@@ -49,34 +49,6 @@ export function RaceCenter({
       lap.lapNumber === session.laps[index - 1]?.lapNumber + 1 ? streak + 1 : 1;
     longest = Math.max(longest, streak);
   }
-  const duration = Number(minutes),
-    capacity = Number(tank),
-    extra = Number(margin);
-  const validRace =
-    Number.isInteger(duration) &&
-    duration >= 1 &&
-    duration <= 1440 &&
-    margin !== '' &&
-    extra >= 0 &&
-    extra <= 5;
-  const validTank =
-    capacity >= 5 &&
-    capacity <= 250 &&
-    capacity >= (baseline?.fuelPerLapL ?? 0);
-  const estimate =
-    baseline && validRace
-      ? calculateFuelStrategy({
-          mode: 'timed',
-          raceMinutes: duration,
-          raceLaps: 1,
-          lapTimeSec: baseline.lapTimeSec,
-          fuelPerLapL: baseline.fuelPerLapL,
-          vePerLapPct: baseline.vePerLapPct,
-          tankCapacityL: validTank ? capacity : 250,
-          marginLaps: extra,
-          baselineLabel: baseline.label,
-        })
-      : null;
   return (
     <div className="dp-grid">
       <div className="dp-stack">
@@ -121,9 +93,7 @@ export function RaceCenter({
                   }}
                 />
               </div>
-              <p>
-                {t('race.lapsWithinTarget', { met, total: laps.length })}
-              </p>
+              <p>{t('race.lapsWithinTarget', { met, total: laps.length })}</p>
               <div className="dp-row">
                 <strong>{t('race.bestStreak')}</strong>
                 <b>
@@ -146,111 +116,146 @@ export function RaceCenter({
         </section>
         <LmuBenchmark session={session} pbMs={pbMs} demo={demo} />
       </div>
-      <section className="card">
+      <RacePlan plannedRace={plannedRace} baseline={baseline} />
+    </div>
+  );
+}
+
+export function RacePlan({
+  plannedRace,
+  baseline,
+}: {
+  plannedRace?: import('./dailySchedule').Start;
+  baseline?: SessionBaseline | null;
+}) {
+  const { t } = useT();
+  const [mode, setMode] = useState<'timed' | 'laps'>('timed');
+  const [minutes, setMinutes] = useState(String(plannedRace?.minutes ?? 30));
+  const [laps, setLaps] = useState('20');
+  const [tank, setTank] = useState('');
+  const [margin, setMargin] = useState('1');
+  const [lapTime, setLapTime] = useState(String(baseline?.lapTimeSec ?? ''));
+  const [fuel, setFuel] = useState(String(baseline?.fuelPerLapL ?? ''));
+  const [energy, setEnergy] = useState(String(baseline?.vePerLapPct ?? 0));
+  const cfg = {
+    mode,
+    raceMinutes: Number(minutes),
+    raceLaps: Number(laps),
+    lapTimeSec: mode === 'laps' ? undefined : Number(lapTime),
+    fuelPerLapL: Number(fuel),
+    vePerLapPct: energy === '' ? NaN : Number(energy),
+    marginLaps: margin === '' ? NaN : Number(margin),
+    baselineLabel: baseline?.label ?? '',
+  };
+  const demand = raceDemand(cfg);
+  const plan = calculateFuelStrategy({ ...cfg, tankCapacityL: Number(tank) });
+  const fields = [
+    mode === 'timed'
+      ? ([t('race.durationMin'), minutes, setMinutes, 1, 1440, 1] as const)
+      : ([t('prerace.raceLaps'), laps, setLaps, 1, 10000, 1] as const),
+    [t('race.reserveLaps'), margin, setMargin, 0, 5, 0.5],
+    [t('race.tankL'), tank, setTank, 5, 250, 0.1],
+    [t('prerace.lapTimeSec'), lapTime, setLapTime, 10, 86400, 0.1],
+    [t('prerace.fuelPerLap'), fuel, setFuel, 0.1, 250, 0.01],
+    [t('prerace.vePerLap'), energy, setEnergy, 0, 100, 0.1],
+  ] as const;
+  const manual =
+    !baseline ||
+    Number(lapTime) !== baseline.lapTimeSec ||
+    Number(fuel) !== baseline.fuelPerLapL ||
+    Number(energy) !== baseline.vePerLapPct;
+  return (
+    <section className="card race-plan">
+      <div className="dp-row">
         <h3>
           {plannedRace
             ? plannedRace.name + ' · ' + plannedRace.minutes + ' min'
             : t('race.estimateTitle')}
         </h3>
-        {plannedRace && duration !== plannedRace.minutes && (
+        <button
+          className="btn ghost"
+          onClick={() => setMode(mode === 'timed' ? 'laps' : 'timed')}
+        >
+          {t(
+            mode === 'timed' ? 'prerace.switchToLaps' : 'prerace.switchToTimed',
+          )}
+        </button>
+      </div>
+      {plannedRace &&
+        (mode === 'laps' || cfg.raceMinutes !== plannedRace.minutes) && (
           <p>{t('race.customDurationNotice')}</p>
         )}
-        {baseline ? (
+      {!baseline && <p>{t('race.needFuelLap')}</p>}
+      <p>{manual ? t('plan.manual') : t('race.basedOnValid')}</p>
+      <div className="race-fields">
+        {fields.map(([label, value, set, min, max, step]) =>
+          set === setLapTime && mode === 'laps' ? null : (
+            <label key={label}>
+              {label}
+              <input
+                type="number"
+                value={value}
+                min={min}
+                max={max}
+                step={step}
+                placeholder={set === setTank ? t('common.optional') : undefined}
+                onChange={(e) => set(e.target.value)}
+              />
+            </label>
+          ),
+        )}
+      </div>
+      <div aria-live="polite">
+        {demand && (plan || !tank) ? (
           <>
-            <p>{t('race.basedOnValid')}</p>
-            {[
-              [t('race.avgLap'), fmtTime(baseline.lapTimeSec)],
-              [t('race.fuelPerLap'), baseline.fuelPerLapL.toFixed(2) + ' L'],
-              [
-                t('race.vePerLap'),
-                baseline.vePerLapPct
-                  ? baseline.vePerLapPct.toFixed(1) + '%'
-                  : t('common.unavailable'),
-              ],
-            ].map(([label, value]) => (
-              <div key={label} className="dp-row dp-axis">
-                <span>{label}</span>
-                <strong className="mono">{value}</strong>
-              </div>
-            ))}
-            <div className="race-fields">
-              <label>
-                {t('race.durationMin')}
-                <input
-                  type="number"
-                  min="1"
-                  max="1440"
-                  value={minutes}
-                  onChange={(e) => setMinutes(e.target.value)}
-                />
-              </label>
-              <label>
-                {t('race.reserveLaps')}
-                <input
-                  type="number"
-                  min="0"
-                  max="5"
-                  step="0.5"
-                  value={margin}
-                  onChange={(e) => setMargin(e.target.value)}
-                />
-              </label>
-              <label>
-                {t('race.tankL')}
-                <input
-                  type="number"
-                  min="5"
-                  max="250"
-                  placeholder={t('common.optional')}
-                  value={tank}
-                  onChange={(e) => setTank(e.target.value)}
-                />
-              </label>
+            <div className="dp-label">
+              {t('race.estimatedFuelHeader', {
+                laps: demand.estimatedLaps,
+                reserve: cfg.marginLaps,
+              })}
             </div>
-            {estimate ? (
-              <div aria-live="polite">
-                <div className="dp-label">
-                  {t('race.estimatedFuelHeader', {
-                    laps: estimate.estimatedLaps,
-                    reserve: extra,
-                  })}
+            <b className="mono dp-time">{demand.totalFuelL.toFixed(1)} L</b>
+            <p className="mono">
+              {mode === 'timed'
+                ? minutes +
+                  ' min × 60 / ' +
+                  lapTime +
+                  ' s ≈ ' +
+                  demand.estimatedLaps +
+                  ' · '
+                : ''}
+              ({demand.estimatedLaps} + {margin}) × {fuel} L
+            </p>
+            {plan ? (
+              <>
+                <div className="dp-row dp-axis">
+                  <strong>{t('race.startFuel')}</strong>
+                  <b className="mono">{plan.startingFuelL.toFixed(1)} L</b>
                 </div>
-                <b className="mono dp-time">
-                  {estimate.totalFuelL.toFixed(1)} L
-                </b>
-                {validTank ? (
-                  <>
-                    <div className="dp-row dp-axis">
-                      <strong>{t('race.startFuel')}</strong>
-                      <b className="mono">
-                        {estimate.startingFuelL.toFixed(1)} L
-                      </b>
-                    </div>
-                    <div className="dp-row dp-axis">
-                      <strong>{t('race.estimatedStops')}</strong>
-                      <b className="mono">{estimate.pitStops}</b>
-                    </div>
-                    {estimate.pitStops > 0 && (
-                      <p>
-                        {estimate.limitingFactor === 'virtualEnergy'
-                          ? t('race.stintLimitVe', { laps: estimate.effectiveStintLaps })
-                          : t('race.stintLimitTank', { laps: estimate.effectiveStintLaps })}
-                      </p>
-                    )}
-                  </>
-                ) : (
-                  <p>{t('race.enterTankHint')}</p>
-                )}
-                <p>{t('race.rulesDisclaimer')}</p>
-              </div>
+                <div className="dp-row dp-axis">
+                  <strong>{t('race.estimatedStops')}</strong>
+                  <b className="mono">{plan.pitStops}</b>
+                </div>
+                <p>
+                  {t(
+                    plan.stintLapsByVe != null &&
+                      plan.stintLapsByVe < plan.stintLapsByFuel
+                      ? 'race.stintLimitVe'
+                      : 'race.stintLimitTank',
+                    { laps: plan.effectiveStintLaps },
+                  )}
+                </p>
+              </>
             ) : (
-              <p>{t('race.invalidInputs')}</p>
+              <p>{t('race.enterTankHint')}</p>
             )}
           </>
         ) : (
-          <p>{t('race.needFuelLap')}</p>
+          <p role="status">{t('plan.error')}</p>
         )}
-      </section>
-    </div>
+      </div>
+      <p>{t('plan.assumptions')}</p>
+      <p>{t('race.rulesDisclaimer')}</p>
+    </section>
   );
 }

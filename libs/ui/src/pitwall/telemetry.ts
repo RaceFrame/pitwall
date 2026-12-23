@@ -79,10 +79,12 @@ export interface SimState {
   delta: number;
   /** Whether a live delta vs a valid personal best is currently available. */
   hasDelta?: boolean;
+  timingUnavailable?: boolean;
   /** Sim-estimated lap time in seconds (e.g. LMU `mEstimatedLapTime`). */
   estimatedLapS?: number;
   /** Active session category (`practice` | `qualifying` | `race` | `unknown`). */
   sessionType?: SessionType;
+  sessionRemainingSec?: number;
   /** Active circuit name (used to reset dynamic track map outlines on track change). */
   trackName?: string;
   /** Last completed lap, seconds. */
@@ -564,12 +566,50 @@ export function useTelemetry(fps = 18): SimState {
 
 /* ---------- shared display helpers ---------- */
 
+/** Same primary temperature for the overlay and the dashboard. */
+export function displayedTyreTemp(
+  tel: Pick<SimState, 'tires' | 'tireEstimateC' | 'tireCarcass'>, i: number,
+): number {
+  const estimate = tel.tireEstimateC?.[i];
+  if (estimate != null && Number.isFinite(estimate) && estimate > 0) return estimate;
+  const core = tel.tireCarcass?.[i];
+  if (core != null && Number.isFinite(core) && core > 0) return core;
+  const surface = tel.tires[i];
+  return Number.isFinite(surface) && surface > 0 ? surface : 0;
+}
+
+// Visual warm-up scale relative to each tyre's LMU target. These display
+// stops are not estimates of available grip. Preserve the existing hot limits.
+const temperatureStops = [
+  [0.40, 0x4aa3ff], // cold
+  [0.54, 0x00dfff],
+  [0.67, 0x00debf],
+  [0.80, 0x3cddb0],
+  [0.92, 0x2ee6a0],
+] as const;
+
 /** Map a tyre temp °C to a cold→optimal→hot colour. */
 export const tireColor = (temp: number, optimal?: number): string => {
-  const t = optimal && optimal > 0 ? temp - optimal + 85 : temp;
-  if (t < 78) return '#4aa3ff';
-  if (t < 92) return '#2ee6a0';
-  if (t < 102) return '#ffb020';
+  if (!Number.isFinite(temp) || temp <= 0) return 'var(--tx-2)';
+  const target = optimal != null && optimal >= 40 && optimal <= 140 ? optimal : undefined;
+  if (target != null) {
+    const ratio = temp / target;
+    if (ratio <= temperatureStops[0][0]) return '#4aa3ff';
+    for (let i = 1; i < temperatureStops.length; i++) {
+      const [end, b] = temperatureStops[i];
+      if (ratio > end) continue;
+      const [start, a] = temperatureStops[i - 1];
+      const mix = (ratio - start) / (end - start);
+      const channel = (shift: number) => Math.round(
+        ((a >> shift) & 255) * (1 - mix) + ((b >> shift) & 255) * mix,
+      );
+      const rgb = (channel(16) << 16) | (channel(8) << 8) | channel(0);
+      return '#' + rgb.toString(16).padStart(6, '0');
+    }
+  } else if (temp < 78) return '#4aa3ff';
+  const offset = temp - (target ?? 85);
+  if (offset < 7) return '#2ee6a0';
+  if (offset < 17) return '#ffb020';
   return '#ff3b46';
 };
 

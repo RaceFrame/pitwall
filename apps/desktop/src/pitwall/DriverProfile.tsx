@@ -6,8 +6,11 @@ import type {
   RecordedSessionSummary as Row,
 } from '@pitwall/analysis';
 import { comboKey, driverMetrics } from './driverMetrics';
+import { ReferencePicker, useChallenge } from './ReferencePicker';
+import { sessionWeather } from '@pitwall/analysis';
 import { LmuBenchmark } from './LmuBenchmark';
 import { CoachCard } from './CoachCard';
+import { DriverTrends } from './DriverTrends';
 import { RaceCenter } from './RaceCenter';
 import './driverProfile.css';
 
@@ -176,9 +179,10 @@ export function DriverProfile({
   onAnalyze,
 }: Props) {
   const { locale, intlLocale, t } = useT();
+  const target = useChallenge({...session,weather:sessionWeather(session)});
   const { axes, strong, focus, best } = useMemo(
-    () => driverMetrics(session, pbMs, locale),
-    [session, pbMs, locale],
+    () => driverMetrics(session, pbMs, locale,demo?undefined:target?.lapTimeMs),
+    [session, pbMs, locale,demo,target],
   );
   const combos = new Map(summaries.map((row) => [comboKey(row), row]));
   return (
@@ -222,6 +226,17 @@ export function DriverProfile({
           ))}
         </select>
       </div>
+      {!demo && !race && session.source === 'lmu' && (
+        <>
+          <ReferencePicker session={session} expanded />
+          <DriverTrends
+            key={session.id + '-' + target?.id}
+            session={session}
+            target={target}
+            history={history}
+          />
+        </>
+      )}
       {race ? (
         <RaceCenter
           key={JSON.stringify([
@@ -263,7 +278,7 @@ export function DriverProfile({
           <div className="dp-stack">
             <section className="card dp-row">
               <div>
-                <div className="dp-label">{t('driverHome.personalBest')}</div>
+                <div className="dp-label">{t(demo ? 'driverHome.demoBest' : 'driverHome.personalBest')}</div>
                 <b className="mono dp-time">{time(pbMs)}</b>
               </div>
               <div>

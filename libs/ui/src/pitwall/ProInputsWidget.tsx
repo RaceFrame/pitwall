@@ -127,7 +127,7 @@ export function InputsWidget({ compact = false, showGhost = true }: InputsWidget
   const tel = useTelemetry(60);
   const feed = useTelemetryFeed();
   const refLap = useOptionalReferenceLap();
-  const hasGhost = Boolean(showGhost && refLap && refLap.samples.length > 10);
+  const hasGhost = Boolean(showGhost && refLap && refLap.kind !== 'ai' && refLap.kind !== 'optimal' && refLap.samples.length > 10);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const peakRpmRef = useRef<number>(8500);
   const ghostStateRef = useRef({ hasGhost, refLap });

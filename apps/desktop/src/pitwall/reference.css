@@ -1,0 +1,170 @@
+.card.pw-ref {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  padding: 17px 20px;
+  margin-bottom: 16px;
+  border-color: color-mix(in srgb, var(--accent) 23%, var(--line-2));
+  background: linear-gradient(
+    112deg,
+    color-mix(in srgb, var(--accent) 5%, var(--bg-2)),
+    var(--bg-2)
+  );
+  color: var(--tx-1);
+  font-size: 13px;
+}
+.pw-ref-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.pw-ref-choices {
+  justify-content: flex-start;
+  gap: 8px;
+}
+.pw-ref select {
+  color: var(--tx-0);
+  background: var(--bg-3);
+  border: 1px solid var(--line-2);
+  border-radius: 7px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 8px;
+  font: inherit;
+}
+.pw-ref-choices select {
+  flex: 1 1 270px;
+}
+.pw-ref .pw-goal,
+.pw-ref .pw-library {
+  justify-content: flex-start;
+  gap: 8px 14px;
+}
+.pw-goal label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.pw-goal label select {
+  width: auto;
+  padding: 5px 8px;
+}
+.pw-goal .btn[aria-pressed='true'] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.pw-library input[type='text'] {
+  font: inherit;
+  background: var(--bg-3);
+  color: var(--tx-0);
+  border: 1px solid var(--line-2);
+  border-radius: 7px;
+  padding: 9px;
+  min-width: 0;
+  max-width: 100%;
+}
+.pw-ref-label,
+.pw-ref small {
+  display: block;
+  color: var(--tx-1);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+.pw-ref-label {
+  color: var(--accent);
+  margin-bottom: 4px;
+}
+.pw-ref strong {
+  color: var(--tx-0);
+}
+.pw-ref p {
+  font-size: 13px;
+  line-height: 1.5;
+  margin: 0;
+}
+.pw-ref p.pw-ref-warn {
+  color: var(--warn);
+}
+.pw-ref details > p,
+.pw-ref details > .pw-ref-row {
+  margin-top: 8px;
+}
+.pw-ref summary {
+  cursor: pointer;
+  color: var(--tx-1);
+}
+.pw-ref-detail {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line-2);
+}
+.pw-ref-detail strong.mono {
+  display: block;
+  font-size: 20px;
+  margin-top: 3px;
+}
+.pw-ref-plot {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  background: var(--bg-1);
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+.pw-ref-plot > svg {
+  height: 142px;
+  width: 152px;
+  margin: auto;
+}
+.pw-ref-plot > div {
+  flex: 1 1 300px;
+  min-width: 0;
+}
+.pw-ref-plot > div svg {
+  height: 125px;
+  width: 100%;
+  display: block;
+}
+.pw-ref-zones {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr));
+  gap: 5px;
+}
+.pw-ref-zones .btn {
+  white-space: normal;
+  display: grid;
+  gap: 2px;
+  justify-content: center;
+  text-align: center;
+  padding: 6px 5px;
+  height: auto;
+  font-size: 12px;
+  background: var(--bg-3);
+}
+.pw-ref-zones button[aria-pressed='true'] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.pw-ref-splits {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 24px;
+}
+.pw-ref-splits b {
+  margin-left: 4px;
+  color: var(--tx-0);
+}
+.pw-ref-drill {
+  border-left: 2px solid var(--accent);
+  padding: 5px 12px;
+  color: var(--tx-0);
+}

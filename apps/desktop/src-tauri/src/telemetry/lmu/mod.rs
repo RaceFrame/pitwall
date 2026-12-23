@@ -11,8 +11,11 @@
 
 #![cfg_attr(not(windows), allow(dead_code))]
 
+pub mod ai;
 pub mod layout;
+pub(crate) mod outline;
 pub mod reader;
+pub(crate) mod results;
 
 use std::collections::HashMap;
 
@@ -174,6 +177,48 @@ fn opt_lap_ms(secs: f64) -> Option<f64> {
     }
 }
 
+// Multiplayer may report unavailable timing before the server scores a lap.
+// Check the completed lap on the scoring clock, just as for AI capture.
+#[derive(Default)]
+struct ServerTiming {
+    previous: Option<(i32, i16, f64, f64)>,
+    confirmed: bool,
+    pits: bool,
+}
+
+impl ServerTiming {
+    fn update(&mut self, snap: &LmuSnapshot) -> Option<bool> {
+        let info = &snap.scoring_info;
+        if !matches!(info.m_game_mode, 2 | 3) && info.m_server_public_ip == 0 {
+            *self = Self::default();
+            return None;
+        }
+        let Some(row) = snap.player_scoring.as_ref().filter(|v| {
+            v.m_id == snap.player_telemetry.m_id && v.m_control == 0 && info.m_in_realtime != 0
+        }) else {
+            *self = Self::default();
+            return Some(false);
+        };
+        let (id, count, start, time) = (
+            row.m_id, row.m_total_laps, row.m_lap_start_et, row.m_last_lap_time,
+        );
+        if let Some((old_id, old_count, old_start, old_time)) = self.previous {
+            if old_id != id || old_count != count {
+                self.confirmed = !self.pits
+                    && id == old_id
+                    && old_count.checked_add(1) == Some(count)
+                    && time >= 5.0
+                    && time != old_time
+                    && (start - old_start - time).abs() < 0.3;
+                self.pits = false;
+            }
+        }
+        self.pits |= row.m_in_pits != 0 || row.m_in_garage_stall != 0;
+        self.previous = Some((id, count, start, time));
+        Some(self.confirmed)
+    }
+}
+
 /// Extract PITWALL [`Session`] metadata from an [`LmuSnapshot`].
 pub fn extract_session(snap: &LmuSnapshot) -> Session {
     let scoring = &snap.scoring_info;
@@ -243,6 +288,7 @@ pub fn extract_session(snap: &LmuSnapshot) -> Session {
     };
 
     Session {
+        game_version: (snap.game_version > 0).then_some(snap.game_version),
         source: Source::Lmu,
         track_name,
         car_name,
@@ -253,6 +299,27 @@ pub fn extract_session(snap: &LmuSnapshot) -> Session {
         air_temp_c: scoring.m_ambient_temp,
         fuel_capacity_l,
     }
+}
+
+// The session clock is live even in the garage. Do not feed it into Session
+// metadata (that would restart the recorder and the coach every second).
+fn remaining_sec(info: &layout::LmuScoringInfo) -> Option<u32> {
+    let remaining = info.m_session_time_remaining as f64;
+    let end = info.m_end_et;
+    let elapsed = info.m_current_et;
+    let timed = end.is_finite() && end >= 1.0 && end <= MAX_FINITE_DURATION_S;
+    if info.m_game_phase == 8 {
+        return timed.then_some(0);
+    }
+    if remaining > 0.0 && remaining <= MAX_FINITE_DURATION_S {
+        return Some(remaining.ceil() as u32);
+    }
+    // Never use a formation countdown, a lap-limited sentinel or an
+    // uninitialised clock as the time left in the session.
+    if !timed || !(5..=9).contains(&info.m_game_phase) || !elapsed.is_finite() || elapsed < 0.0 {
+        return None;
+    }
+    Some((end - elapsed).max(0.0).ceil() as u32)
 }
 
 /// Extract a canonical PITWALL [`Frame`] from an [`LmuSnapshot`].
@@ -375,10 +442,13 @@ pub fn extract_frame(
     } else {
         0.0
     };
+    let timing_unavailable = player_in_pits
+        || snap.player_scoring.as_ref().map_or(true, |s| s.m_count_lap_flag != 2)
+        || best_ms.is_some_and(|best| current_ms > 1.8 * best);
     // `mDeltaBest` is in seconds, negative = faster than best.
     let delta_best = telem.m_delta_best;
-    let delta_ms = best_ms.and_then(|_| {
-        if delta_best.is_finite() {
+    let delta_ms = best_ms.and_then(|best| {
+        if !timing_unavailable && delta_best.is_finite() && delta_best.abs() * 1000.0 < best {
             Some(delta_best * 1_000.0)
         } else {
             None
@@ -476,6 +546,13 @@ pub fn extract_frame(
         50.0
     };
 
+    // mSpeedLimiter is the dedicated pit switch and can be armed before
+    // pit entry. mSpeedLimiterActive also pulses at the engine rev limit.
+    // Trust that second bit only with matching player scoring in the pits.
+    let pit_limiter = telem.m_speed_limiter == 1
+        || (telem.m_speed_limiter_active == 1
+            && player_in_pits
+            && snap.player_scoring.is_some_and(|row| row.m_id == telem.m_id));
     let endurance = Endurance {
         virtual_energy_pct,
         has_virtual_energy,
@@ -495,7 +572,7 @@ pub fn extract_frame(
         motor_map_max: telem.m_motor_map_max,
         tc_active: telem.m_tc_active != 0,
         abs_active: telem.m_abs_active != 0,
-        speed_limiter_active: telem.m_speed_limiter_active != 0 || telem.m_speed_limiter != 0,
+        speed_limiter_active: pit_limiter,
         lap_invalidated: telem.m_lap_invalidated != 0,
         dent_severity: telem.m_dent_severity,
         detached: telem.m_detached != 0,
@@ -539,15 +616,18 @@ pub fn extract_frame(
         steering_angle,
         fuel_liters,
         fuel_per_lap_l,
+        session_remaining_sec: remaining_sec(scoring),
         lap_dist_pct,
         display_lap_dist_pct,
         lap: Lap {
+            server_last_valid: None,
+            timing_unavailable,
             current: lap_current,
             last_ms,
             best_ms,
             current_ms,
             delta_ms,
-            estimated_lap_ms,
+            estimated_lap_ms: estimated_lap_ms.filter(|_| !timing_unavailable),
         },
         position,
         tyres: Tyres {
@@ -594,7 +674,7 @@ fn extract_multicar(
 
     for v in &snap.vehicles {
         let vid = v.m_id;
-        let is_player = v.m_is_player != 0 || vid == player_id;
+        let is_player = vid == player_id;
         let class_str = cstr_to_string(&v.m_vehicle_class);
         let parsed_class = VehicleClass::parse_label(&class_str);
         let car_class = if parsed_class == VehicleClass::Other && is_player {
@@ -768,7 +848,9 @@ mod imp {
     pub struct LmuSource {
         shm: Option<LmuSharedMemory>,
         initial: Option<LmuSnapshot>,
+        capture: Option<super::ai::Capture>,
         fuel_tracker: FuelTracker,
+        server_timing: super::ServerTiming,
         last_session_key: Option<(String, String, SessionType)>,
         last_session_length: Option<(Option<u32>, Option<u32>)>,
         pending_session: Option<Session>,
@@ -796,7 +878,9 @@ mod imp {
             Ok(Self {
                 shm: Some(shm),
                 initial,
+                capture: None,
                 fuel_tracker: FuelTracker::default(),
+                server_timing: super::ServerTiming::default(),
                 last_session_key: None,
                 last_session_length: None,
                 pending_session: None,
@@ -843,6 +927,7 @@ mod imp {
                 self.last_session_key = Some(key);
                 self.last_session_length = Some(length_key);
                 self.fuel_tracker = FuelTracker::default();
+                self.server_timing = super::ServerTiming::default();
                 self.pending_session = Some(session);
             } else if !in_realtime && self.last_session_length != Some(length_key) {
                 log::info!(
@@ -869,6 +954,7 @@ mod imp {
 
     #[async_trait]
     impl TelemetrySource for LmuSource {
+        fn attach_ai(&mut self, capture:super::ai::Capture) { self.capture=Some(capture); }
         async fn session(&mut self) -> Option<Session> {
             let snap = self
                 .initial
@@ -911,10 +997,15 @@ mod imp {
             let snap = if let Some(first) = self.initial.take() {
                 Some(first)
             } else {
-                self.read_current_snapshot()
+                let previous=self.capture.as_mut().and_then(|c|c.previous_tick());
+                self.shm.as_ref().and_then(|shm|shm.read_with_ai(previous)).map(|(snap,signals)|{
+                    if let Some(capture)=self.capture.as_mut(){capture.update(&snap,signals);}
+                    snap
+                })
             };
 
             let Some(snap) = snap else {
+                if let Some(capture)=self.capture.as_mut(){capture.reset();}
                 // Player is in LMU main menu / lobby / loading (no vehicle active).
                 self.was_in_menu = true;
                 self.last_session_key = None;
@@ -962,7 +1053,8 @@ mod imp {
                 tokio::time::sleep(GARAGE_POLL_DELAY).await;
             }
 
-            let frame = extract_frame(&snap, &mut self.fuel_tracker, epoch_ms());
+            let mut frame = extract_frame(&snap, &mut self.fuel_tracker, epoch_ms());
+            frame.lap.server_last_valid = self.server_timing.update(&snap);
             Ok(SourceEvent::Frame { frame, in_realtime })
         }
     }
@@ -995,7 +1087,23 @@ mod tests {
     fn live_lmu_widget_channels() {
         let mapping = reader::LmuSharedMemory::open().expect("LMU_Data");
         let snap = mapping.read_snapshot().expect("active vehicle");
+        println!("LMU game version: {:?}", extract_session(&snap).game_version);
         let frame = extract_frame(&snap, &mut FuelTracker::default(), 0.0);
+        println!("tyre targets={:?} limiter switch={} active={} pit_limiter={:?}",
+            frame.tyres.optimal_temp_c, snap.player_telemetry.m_speed_limiter,
+            snap.player_telemetry.m_speed_limiter_active,
+            frame.endurance.as_ref().map(|e| e.speed_limiter_active));
+        println!("track={} remaining_sec={:?} current_et={} end_et={} remaining={}",
+            extract_session(&snap).track_name, frame.session_remaining_sec,
+            {snap.scoring_info.m_current_et}, {snap.scoring_info.m_end_et},
+            {snap.scoring_info.m_session_time_remaining});
+        if let Some(row) = snap.player_scoring {
+            println!("session={:?}, mode={}, control={}, count={}, completed={}, last={:?}, best={:?}, player_slot_match={}",
+                extract_session(&snap).session_type, snap.scoring_info.m_game_mode, row.m_control,
+                row.m_count_lap_flag, {row.m_total_laps}, frame.lap.last_ms, frame.lap.best_ms,
+                row.m_id == snap.player_telemetry.m_id);
+        }
+        println!("realtime={} in_pits={} speed_kmh={:.0} timing_unavailable={}",snap.scoring_info.m_in_realtime, snap.player_scoring.is_some_and(|v|v.m_in_pits!=0||v.m_in_garage_stall!=0),frame.speed_ms*3.6,frame.lap.timing_unavailable);
         let wire = serde_json::to_value(&frame).unwrap();
         let field = wire["field"].as_array().expect("scoring field");
         assert_eq!(field.iter().filter(|c| c["isPlayer"] == true).count(), 1);
@@ -1021,6 +1129,38 @@ mod tests {
     }
 
     #[test]
+    fn online_timing_requires_a_new_scored_time_on_the_local_car() {
+        let mut snap = LmuSnapshot {
+            game_version: 15000,
+            scoring_info: zeroed(),
+            player_scoring: Some(zeroed()),
+            player_telemetry: zeroed(),
+            vehicles: vec![], poses: HashMap::new(),
+        };
+        let mut timing = ServerTiming::default();
+        assert_eq!(timing.update(&snap), None);
+        snap.scoring_info.m_game_mode = 2;
+        snap.scoring_info.m_in_realtime = 1;
+        assert_eq!(timing.update(&snap), Some(false));
+        let mut crossing = |n, start, last, pits| {
+            let row = snap.player_scoring.as_mut().unwrap();
+            row.m_total_laps = n;
+            row.m_lap_start_et = start;
+            row.m_last_lap_time = last;
+            row.m_in_pits = pits;
+            timing.update(&snap)
+        };
+        assert_eq!(crossing(1,145.,145.,0), Some(true));
+        assert_eq!(crossing(1,145.,145.,0), Some(true));
+        assert_eq!(crossing(2,290.,145.,0), Some(false));
+        assert_eq!(crossing(3,433.,-1.,0), Some(false));
+        assert_eq!(crossing(4,575.,140.,0), Some(false));
+        assert_eq!(crossing(5,720.,145.,1), Some(true));
+        assert_eq!(crossing(6,866.,146.,0), Some(false));
+        assert_eq!(crossing(8,1013.,147.,0), Some(false));
+    }
+
+    #[test]
     fn hud_follows_live_motion_between_scoring_ticks_without_changing_lap_data() {
         let mut scoring: LmuScoringInfo = zeroed();
         scoring.m_lap_dist = 4000.0;
@@ -1033,6 +1173,7 @@ mod tests {
         telem.m_local_vel.z = -50.0;
         telem.m_pos = row.m_pos;
         let mut snap = LmuSnapshot {
+            game_version: 0,
             scoring_info: scoring,
             player_scoring: Some(row),
             player_telemetry: telem,
@@ -1081,6 +1222,7 @@ mod tests {
 
         let mut veh_scoring: LmuVehicleScoring = zeroed();
         veh_scoring.m_is_player = 1;
+        veh_scoring.m_count_lap_flag = 2;
         veh_scoring.m_total_laps = 2; // 2 completed → on lap 3
         veh_scoring.m_lap_dist = 6_813.0; // half lap
         veh_scoring.m_last_lap_time = 207.45;
@@ -1137,6 +1279,7 @@ mod tests {
         }
 
         let snap = LmuSnapshot {
+            game_version: 0,
             poses: HashMap::new(),
             scoring_info: scoring,
             player_scoring: Some(veh_scoring),
@@ -1255,6 +1398,7 @@ mod tests {
         let mut player_row: LmuVehicleScoring = zeroed();
         player_row.m_id = 30;
         player_row.m_is_player = 1;
+        player_row.m_count_lap_flag = 2;
         player_row.m_place = 3;
         player_row.m_total_laps = 2;
         player_row.m_lap_dist = 756.0;
@@ -1276,6 +1420,7 @@ mod tests {
         telem.m_virtual_energy = 0.0;
 
         let snap = LmuSnapshot {
+            game_version: 0,
             poses: HashMap::new(),
             scoring_info: scoring,
             player_scoring: Some(player_row),
@@ -1367,6 +1512,7 @@ mod tests {
         write_cstr(&mut gt3.m_vehicle_class, "LMGT3");
 
         let mut snap = LmuSnapshot {
+            game_version: 0,
             poses: HashMap::new(),
             scoring_info: scoring,
             player_scoring: Some(p_row),
@@ -1419,6 +1565,72 @@ mod tests {
     }
 
     #[test]
+    fn rev_cut_is_not_a_pit_limiter_or_a_lift_and_coast_change() {
+        let mut snap = LmuSnapshot {
+            game_version: 15000,
+            poses: HashMap::new(),
+            scoring_info: zeroed(),
+            player_scoring: Some(zeroed()),
+            player_telemetry: zeroed(),
+            vehicles: vec![],
+        };
+        snap.scoring_info.m_in_realtime = 1;
+        snap.player_telemetry.m_engine_rpm = 6961.;
+        snap.player_telemetry.m_engine_max_rpm = 7000.;
+        snap.player_telemetry.m_local_vel.z = -95. / 3.6;
+        snap.player_telemetry.m_lift_and_coast_progress = 128;
+        snap.player_telemetry.m_speed_limiter_active = 1;
+        let read = |s: &LmuSnapshot| {
+            let frame = extract_frame(s, &mut FuelTracker::default(), 0.);
+            let wire = serde_json::to_value(frame).unwrap();
+            assert_eq!(wire["endurance"]["liftAndCoastPct"], 50);
+            wire["endurance"]["speedLimiterActive"].as_bool().unwrap()
+        };
+        assert!(!read(&snap));
+        snap.player_telemetry.m_engine_rpm = 4200.;
+        snap.player_telemetry.m_local_vel.z = -60. / 3.6;
+        assert!(!read(&snap)); // a slow corner is not a pit lane
+        snap.player_scoring.as_mut().unwrap().m_in_pits = 1;
+        assert!(read(&snap));
+        snap.player_scoring.as_mut().unwrap().m_id = 42;
+        assert!(!read(&snap));
+        snap.player_scoring = None;
+        assert!(!read(&snap));
+        snap.player_telemetry.m_speed_limiter_active = 0;
+        snap.player_telemetry.m_speed_limiter = 1;
+        assert!(read(&snap)); // manually armed before entering the lane
+        snap.player_scoring = Some(zeroed());
+        snap.player_scoring.as_mut().unwrap().m_in_pits = 1;
+        assert!(read(&snap));
+        snap.player_telemetry.m_speed_limiter = 0;
+        assert!(!read(&snap));
+    }
+
+    #[test]
+    fn session_clock_uses_live_time_including_the_final_minute() {
+        let mut info: LmuScoringInfo = zeroed();
+        assert_eq!(remaining_sec(&info), None);
+        info.m_game_phase = 5;
+        info.m_end_et = 3630.0;
+        info.m_current_et = 1054.8;
+        info.m_session_time_remaining = 2575.2;
+        assert_eq!(remaining_sec(&info), Some(2576));
+        info.m_in_realtime = 1;
+        info.m_session_time_remaining = 37.2;
+        assert_eq!(remaining_sec(&info), Some(38));
+        info.m_session_time_remaining = f32::NAN;
+        assert_eq!(remaining_sec(&info), Some(2576));
+        info.m_current_et = 3631.0;
+        assert_eq!(remaining_sec(&info), Some(0));
+        info.m_game_phase = 3;
+        info.m_end_et = 63.0;
+        assert_eq!(remaining_sec(&info), None);
+        info.m_game_phase = 5;
+        info.m_end_et = 1e12;
+        assert_eq!(remaining_sec(&info), None);
+    }
+
+    #[test]
     fn extracts_timed_and_lap_session_durations() {
         let telem: LmuVehicleTelemetry = zeroed();
 
@@ -1429,6 +1641,7 @@ mod tests {
         scoring.m_end_et = 1_800.0;
         scoring.m_game_phase = 0;
         let snap = LmuSnapshot {
+            game_version: 123,
             poses: HashMap::new(),
             scoring_info: scoring,
             player_scoring: None,
@@ -1436,6 +1649,7 @@ mod tests {
             vehicles: vec![],
         };
         let s = extract_session(&snap);
+        assert_eq!(s.game_version, Some(123));
         assert_eq!(s.total_laps, None);
         assert_eq!(s.session_duration_sec, Some(1_800));
 
@@ -1443,6 +1657,7 @@ mod tests {
         scoring.m_end_et = 0.0;
         scoring.m_session_time_remaining = 1_800.0;
         let s = extract_session(&LmuSnapshot {
+            game_version: 0,
             poses: HashMap::new(),
             scoring_info: scoring,
             player_scoring: None,
@@ -1457,6 +1672,7 @@ mod tests {
         scoring.m_end_et = 63.0;
         scoring.m_session_time_remaining = 1_800.0;
         let s = extract_session(&LmuSnapshot {
+            game_version: 0,
             poses: HashMap::new(),
             scoring_info: scoring,
             player_scoring: None,
@@ -1470,6 +1686,7 @@ mod tests {
         scoring.m_end_et = 63.0;
         scoring.m_session_time_remaining = 90.0;
         let s = extract_session(&LmuSnapshot {
+            game_version: 0,
             poses: HashMap::new(),
             scoring_info: scoring,
             player_scoring: None,
@@ -1483,6 +1700,7 @@ mod tests {
         scoring.m_end_et = 1_800.0;
         scoring.m_session_time_remaining = 700.0;
         let practice = extract_session(&LmuSnapshot {
+            game_version: 0,
             poses: HashMap::new(),
             scoring_info: scoring,
             player_scoring: None,
@@ -1497,6 +1715,7 @@ mod tests {
         scoring.m_session_time_remaining = 0.0;
         scoring.m_max_laps = 25;
         let s = extract_session(&LmuSnapshot {
+            game_version: 0,
             poses: HashMap::new(),
             scoring_info: scoring,
             player_scoring: None,

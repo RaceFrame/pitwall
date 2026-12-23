@@ -12,7 +12,7 @@ import { WidgetFrame } from './WidgetFrame';
 import { fmtTime, useTelemetry, useTelemetryFeed, type SimState } from './telemetry';
 import { RadarMotion } from './radarMotion';
 import { MapMotion } from './mapMotion';
-import { useOptionalReferenceLap } from './referenceLap';
+import { useOptionalReferenceLap, useOutline } from './referenceLap';
 import {
   CLASS_META,
   RelativeTiming,
@@ -433,9 +433,11 @@ export function TrackMapWidget() {
   const tel = useTelemetry(10);
   const feed = useTelemetryFeed();
   const refLap = useOptionalReferenceLap();
+  const outline = useOutline();
   const field = tel.field ?? [];
   const markers = useRef<SVGGElement>(null);
   const reference = useMemo(() => {
+    if (outline?.points.length) return outline.points;
     const points: Array<[number, number]> = [];
     if (!refLap) return points;
     for (const { x, z } of refLap.samples) {
@@ -447,7 +449,7 @@ export function TrackMapWidget() {
       const a = i / 120 * Math.PI * 2;
       return [420 * Math.cos(a) + 110 * Math.cos(a * 3), 260 * Math.sin(a) + 75 * Math.sin(a * 2)];
     });
-  }, [refLap, tel.trackName]);
+  }, [outline, refLap, tel.trackName]);
 
   const [recorded, setRecorded] = useState<Array<[number, number]>>([]);
   const extent = useRef<Array<[number, number]>>([]);
@@ -558,7 +560,8 @@ export function TrackMapWidget() {
     return isClosedLoop ? `${cmds} Z` : cmds;
   }, [outlinePts, project, isClosedLoop]);
 
-  const sfPt = outlinePts.length ? project(outlinePts[0][0], outlinePts[0][1]) : null;
+  const sfPt = isClosedLoop && outline?.startsAtLine !== false
+    ? project(outlinePts[0][0], outlinePts[0][1]) : null;
 
   const legendClasses = useMemo(() => {
     const order = ['hypercar', 'lmp2', 'lmp3', 'gt3', 'gte'] as const;

@@ -1,7 +1,10 @@
 import { t as translate, type Locale } from '@pitwall/core';
 import {
   buildStintReport,
-  isCompleteLap,
+  summarizeSession,
+  sameConditions,
+  usableLap,
+  paceLaps,
   type RecordedSession,
   type RecordedSessionSummary,
 } from '@pitwall/analysis';
@@ -18,7 +21,7 @@ export function comboKey(
 
 export function personalLap(s: RecordedSession) {
   return s.laps
-    .filter((l) => l.valid && l.lapTimeMs >= 5000 && isCompleteLap(l))
+    .filter(usableLap)
     .sort((a, b) => a.lapTimeMs - b.lapTimeMs)[0];
 }
 
@@ -30,7 +33,9 @@ export function comboHistory(
   const history = list
     .filter((row) => comboKey(row) === key)
     .sort((a, b) => a.startedAtMs - b.startedAtMs);
-  const times = history.filter(
+  const context = summarizeSession(s);
+  const comparable = history.filter(row => row.id === s.id || sameConditions(context, row));
+  const times = comparable.filter(
     (row) => row.referenceLapMs != null && row.referenceLapMs >= 5000,
   );
   const pb = times.reduce<RecordedSessionSummary | undefined>(
@@ -38,7 +43,7 @@ export function comboHistory(
       !best || row.referenceLapMs! < best.referenceLapMs! ? row : best,
     undefined,
   );
-  return { history, times, pb };
+  return { history, comparable, times, pb };
 }
 
 function variation(values: number[]) {
@@ -53,22 +58,21 @@ function variation(values: number[]) {
   );
 }
 
-export function driverMetrics(session: RecordedSession, pbMs: number | null, locale?: Locale) {
+export function driverMetrics(session: RecordedSession, pbMs: number | null, locale?: Locale, targetMs?:number) {
   const best = personalLap(session);
   const report = buildStintReport(session, best, undefined, locale);
-  const valid = session.laps.filter(
-    (l) => l.valid && l.lapTimeMs >= 5000 && isCompleteLap(l),
-  );
+  const valid = session.laps.filter(usableLap);
+  const pace = paceLaps(valid);
   const fuel = variation(
-    valid.map((l) => l.fuelUsedL).filter((n) => n > 0.05 && n < 40),
+    pace.map((l) => l.fuelUsedL).filter((n) => n > 0.05 && n < 40),
   );
   const energy = variation(
-    valid
+    pace
       .map((l) => (l.samples[0]?.ve ?? NaN) - (l.samples.at(-1)?.ve ?? NaN))
       .filter((n) => n > 0 && n <= 100),
   );
   const burn = energy ?? fuel;
-  const tyres = valid
+  const tyres = pace
     .map((l) => l.samples.at(-1)!)
     .map((s) => [s.tFl, s.tFr, s.tRl, s.tRr])
     .filter((t) => t.every((n) => n > 0 && n < 200))
@@ -77,16 +81,16 @@ export function driverMetrics(session: RecordedSession, pbMs: number | null, loc
   const management = [burn, temp].filter((v): v is number => v != null);
   const score = (n: number) => Math.round(Math.max(0, Math.min(100, n)));
   const axis = (id: string) => report.axes.find((a) => a.id === id)!;
-  const gap =
-    best && pbMs ? (Math.max(0, best.lapTimeMs - pbMs) / pbMs) * 100 : null;
+  const benchmark=targetMs??pbMs;
+  const gap=best&&benchmark?((best.lapTimeMs-benchmark)/benchmark)*100:null;
   const axes = [
     {
-      label: translate('metrics.axis.pace', undefined, locale),
+      label: translate(targetMs?'ai.profile':'metrics.axis.pace', undefined, locale),
       score: gap == null ? null : score(100 - gap * 10),
       detail:
         gap == null
           ? translate('metrics.pace.setValid', undefined, locale)
-          : translate('metrics.pace.gap', { gap: gap.toFixed(2) }, locale),
+          : targetMs ? translate('ai.adjust',{pct:(100+gap).toFixed(2)},locale) : translate('metrics.pace.gap', { gap: gap.toFixed(2) }, locale),
       goal: translate('metrics.pace.goal', undefined, locale),
     },
     {

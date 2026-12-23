@@ -19,6 +19,7 @@ import {
 import { CMP_COLOR, REF_COLOR } from './TrackMapCard';
 
 export interface StintReportViewProps {
+  report?: ReturnType<typeof buildStintReport>;
   session: RecordedSession;
   refLap?: RecordedLap;
   cmpLap?: RecordedLap;
@@ -135,12 +136,12 @@ function CornerFocusCard({
             color: 'var(--tx-0)',
           }}
         >
-          T{corner.index}
+          T{corner.place?.turn ?? corner.index}{corner.place && ' · '+corner.place.name}
         </span>
         <span
           className="mono"
           style={{
-            fontSize: 10,
+            fontSize: 12,
             fontWeight: 800,
             letterSpacing: '0.08em',
             padding: '2px 7px',
@@ -174,7 +175,7 @@ function CornerFocusCard({
           display: 'grid',
           gridTemplateColumns: 'repeat(3, 1fr)',
           gap: 6,
-          fontSize: 11,
+          fontSize: 12,
           padding: '8px 9px',
           borderRadius: 7,
           background: 'rgba(0,0,0,0.28)',
@@ -222,7 +223,7 @@ function CornerFocusCard({
             style={{ flex: 1, justifyContent: 'center', padding: '6px 10px', fontSize: 12 }}
           >
             <Icon name="play" size={13} fill />
-            {t('stint.card.replayCorner', { corner: corner.index })}
+            {t('stint.card.replayCorner', { corner: corner.place?.turn ?? corner.index })}
           </button>
         )}
         {onTraces && (
@@ -241,6 +242,7 @@ function CornerFocusCard({
 }
 
 export function StintReportView({
+  report: supplied,
   session,
   refLap,
   cmpLap,
@@ -253,11 +255,14 @@ export function StintReportView({
 }: StintReportViewProps) {
   const { locale, t } = useT();
   const report = useMemo(
-    () => buildStintReport(session, refLap, cmpLap, locale),
-    [session, refLap, cmpLap, locale],
+    () => supplied ?? buildStintReport(session, refLap, cmpLap, locale),
+    [session, refLap, cmpLap, locale, supplied],
   );
 
-  const gStyle = GRADE_STYLE[report.grade];
+  const canScore = report.paceLapCount >= 3;
+  const gStyle = canScore ? GRADE_STYLE[report.grade] : {
+    ...GRADE_STYLE[report.grade], bg: 'var(--bg-3)', color: 'var(--tx-2)', border: 'var(--line)',
+  };
   const comboGapS =
     comboBestMs != null && report.bestValidLapMs != null
       ? (report.bestValidLapMs - comboBestMs) / 1000
@@ -267,13 +272,13 @@ export function StintReportView({
   const chartStats = useMemo(() => {
     const pts = report.lapPoints;
     if (!pts.length) return null;
-    const minMs = Math.min(...pts.map((p) => p.lapTimeMs));
+    const minMs = report.bestValidLapMs ?? Math.min(...pts.map((p) => p.lapTimeMs));
     const maxRawMs = Math.max(...pts.map((p) => p.lapTimeMs));
     // Clamp extreme outlier bars to +8% over best lap so normal lap deltas stay readable
     const capMs = Math.min(maxRawMs, minMs * 1.08);
     const spanMs = Math.max(500, capMs - minMs);
     return { pts, minMs, capMs, spanMs };
-  }, [report.lapPoints]);
+  }, [report.lapPoints, report.bestValidLapMs]);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -291,7 +296,7 @@ export function StintReportView({
         {/* Grade badge */}
         <div
           style={{
-            width: 88,
+            width: canScore ? 88 : 112,
             height: 88,
             borderRadius: 16,
             background: gStyle.bg,
@@ -300,17 +305,17 @@ export function StintReportView({
             flexDirection: 'column',
             alignItems: 'center',
             justifyContent: 'center',
-            boxShadow: `0 0 22px ${gStyle.bg}`,
+            boxShadow: canScore ? `0 0 22px ${gStyle.bg}` : 'none',
           }}
         >
           <span
             className="mono"
             style={{ fontSize: 36, fontWeight: 900, lineHeight: 0.95, color: gStyle.color }}
           >
-            {report.grade}
+            {canScore ? report.grade : '—'}
           </span>
-          <span className="mono" style={{ fontSize: 11, fontWeight: 700, color: 'var(--tx-0)', marginTop: 4 }}>
-            {report.overallScore}/100
+          <span className="mono" style={{ fontSize: 12, fontWeight: 700, color: 'var(--tx-0)', marginTop: 4 }}>
+            {canScore ? report.overallScore+'/100' : t('common.unavailable')}
           </span>
         </div>
 
@@ -320,25 +325,25 @@ export function StintReportView({
             <span
               className="mono"
               style={{
-                fontSize: 10.5,
+                fontSize: 12,
                 fontWeight: 800,
                 letterSpacing: '0.12em',
                 color: gStyle.color,
               }}
             >
-              {t('stint.heroEyebrow', { grade: t(gStyle.labelKey) })}
+              {t('stint.heroEyebrow', { grade: canScore ? t(gStyle.labelKey) : '—' })}
             </span>
-            <span className="chip" style={{ fontSize: 11 }}>
+            {refLap && <span className="chip" style={{ fontSize: 12 }}>
               {t('stint.trackCorners', {
                 km: (report.trackLengthM / 1000).toFixed(2),
                 count: report.corners.length,
               })}
-            </span>
+            </span>}
             {comboGapS != null && (
               <span
                 className="chip mono"
                 style={{
-                  fontSize: 11,
+                  fontSize: 12,
                   color: comboGapS <= 0.002 ? '#2ee6a0' : '#ffb020',
                   borderColor: comboGapS <= 0.002 ? 'rgba(46,230,160,0.45)' : 'rgba(255,176,32,0.4)',
                 }}
@@ -361,13 +366,13 @@ export function StintReportView({
             }}
           >
             <div style={{ padding: '10px 12px', borderRadius: 9, background: 'rgba(255,255,255,0.03)', border: '1px solid var(--line)' }}>
-              <div style={{ fontSize: 10, color: 'var(--tx-2)', letterSpacing: '0.1em', fontWeight: 700 }}>
+              <div style={{ fontSize: 12, color: 'var(--tx-2)', letterSpacing: '0.1em', fontWeight: 700 }}>
                 {t('stint.kpi.bestValid')}
               </div>
               <div className="mono" style={{ fontSize: 18, fontWeight: 800, color: REF_COLOR, marginTop: 3 }}>
                 {report.bestValidLapMs != null ? fmtTime(report.bestValidLapMs / 1000) : '—'}
               </div>
-              <div style={{ fontSize: 11, color: 'var(--tx-2)', marginTop: 2 }}>
+              <div style={{ fontSize: 12, color: 'var(--tx-2)', marginTop: 2 }}>
                 {t('stint.kpi.cleanLaps', {
                   valid: report.validCompleteCount,
                   complete: report.completeLapCount,
@@ -376,27 +381,27 @@ export function StintReportView({
             </div>
 
             <div style={{ padding: '10px 12px', borderRadius: 9, background: 'rgba(255,255,255,0.03)', border: '1px solid var(--line)' }}>
-              <div style={{ fontSize: 10, color: 'var(--tx-2)', letterSpacing: '0.1em', fontWeight: 700 }}>
+              <div style={{ fontSize: 12, color: 'var(--tx-2)', letterSpacing: '0.1em', fontWeight: 700 }}>
                 {t('stint.kpi.theoretical')}
               </div>
               <div className="mono" style={{ fontSize: 18, fontWeight: 800, color: '#2ee6a0', marginTop: 3 }}>
                 {report.theoreticalBestMs != null ? fmtTime(report.theoreticalBestMs / 1000) : '—'}
               </div>
-              <div className="mono" style={{ fontSize: 11, color: report.potentialGainS >= 0.05 ? '#2ee6a0' : 'var(--tx-2)', marginTop: 2 }}>
-                {report.potentialGainS >= 0.02
+              <div className="mono" style={{ fontSize: 12, color: report.potentialGainS >= 0.05 ? '#2ee6a0' : 'var(--tx-2)', marginTop: 2 }}>
+                {report.theoreticalBestMs == null ? t('stint.kpi.needPair') : report.potentialGainS >= 0.02
                   ? t('stint.kpi.unlocked', { gain: report.potentialGainS.toFixed(3) })
                   : t('stint.kpi.nearLimit')}
               </div>
             </div>
 
             <div style={{ padding: '10px 12px', borderRadius: 9, background: 'rgba(255,255,255,0.03)', border: '1px solid var(--line)' }}>
-              <div style={{ fontSize: 10, color: 'var(--tx-2)', letterSpacing: '0.1em', fontWeight: 700 }}>
+              <div style={{ fontSize: 12, color: 'var(--tx-2)', letterSpacing: '0.1em', fontWeight: 700 }}>
                 {t('stint.kpi.consistency')}
               </div>
               <div className="mono" style={{ fontSize: 18, fontWeight: 800, color: 'var(--tx-0)', marginTop: 3 }}>
                 {report.stdDevMs != null ? `±${(report.stdDevMs / 1000).toFixed(2)}s` : '—'}
               </div>
-              <div style={{ fontSize: 11, color: report.paceTrendS != null && report.paceTrendS < -0.1 ? '#2ee6a0' : report.paceTrendS != null && report.paceTrendS > 0.2 ? '#ffb020' : 'var(--tx-2)', marginTop: 2 }}>
+              <div style={{ fontSize: 12, color: report.paceTrendS != null && report.paceTrendS < -0.1 ? '#2ee6a0' : report.paceTrendS != null && report.paceTrendS > 0.2 ? '#ffb020' : 'var(--tx-2)', marginTop: 2 }}>
                 {report.paceTrendS == null
                   ? t('stint.kpi.need4Laps')
                   : report.paceTrendS <= -0.1
@@ -408,13 +413,13 @@ export function StintReportView({
             </div>
 
             <div style={{ padding: '10px 12px', borderRadius: 9, background: 'rgba(255,255,255,0.03)', border: '1px solid var(--line)' }}>
-              <div style={{ fontSize: 10, color: 'var(--tx-2)', letterSpacing: '0.1em', fontWeight: 700 }}>
+              <div style={{ fontSize: 12, color: 'var(--tx-2)', letterSpacing: '0.1em', fontWeight: 700 }}>
                 {t('stint.kpi.burnPerLap')}
               </div>
               <div className="mono" style={{ fontSize: 18, fontWeight: 800, color: 'var(--tx-0)', marginTop: 3 }}>
                 {report.avgFuelPerLapL != null ? `${report.avgFuelPerLapL.toFixed(2)} L` : '—'}
               </div>
-              <div className="mono" style={{ fontSize: 11, color: report.avgVePerLapPct != null ? '#f5b700' : 'var(--tx-2)', marginTop: 2 }}>
+              <div className="mono" style={{ fontSize: 12, color: report.avgVePerLapPct != null ? '#f5b700' : 'var(--tx-2)', marginTop: 2 }}>
                 {report.avgVePerLapPct != null
                   ? t('stint.kpi.vePerLap', { ve: report.avgVePerLapPct.toFixed(1) })
                   : report.brakeSpreadM != null
@@ -430,15 +435,15 @@ export function StintReportView({
       <div
         style={{
           display: 'grid',
-          gridTemplateColumns: 'minmax(0, 1.05fr) minmax(0, 1fr)',
+          gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%,290px),1fr))',
           gap: 14,
         }}
       >
-        {/* Driver Scorecard (4 transparent telemetry axes) */}
+        {canScore && (
         <div className="card" style={{ padding: '15px 16px', display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
             <div style={{ fontSize: 13.5, fontWeight: 700 }}>{t('stint.scorecardTitle')}</div>
-            <span className="mono" style={{ fontSize: 10.5, color: 'var(--tx-2)' }}>
+            <span className="mono" style={{ fontSize: 12, color: 'var(--tx-2)' }}>
               {t('stint.scorecardTag')}
             </span>
           </div>
@@ -452,7 +457,7 @@ export function StintReportView({
                     <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--tx-0)' }}>
                       {axis.label}
                     </span>
-                    <span className="mono" style={{ fontSize: 11, color: 'var(--tx-2)' }}>
+                    <span className="mono" style={{ fontSize: 12, color: 'var(--tx-2)' }}>
                       {axis.detail}{' '}
                       <b style={{ color: col, marginLeft: 6, fontSize: 12.5 }}>{axis.score}</b>
                     </span>
@@ -491,7 +496,7 @@ export function StintReportView({
                 gap: 6,
               }}
             >
-              <div style={{ fontSize: 10, letterSpacing: '0.12em', color: 'var(--accent)', fontWeight: 800 }}>
+              <div style={{ fontSize: 12, letterSpacing: '0.12em', color: 'var(--accent)', fontWeight: 800 }}>
                 {t('stint.nextFocus')}
               </div>
               {report.takeaways.map((tip, i) => (
@@ -502,18 +507,18 @@ export function StintReportView({
               ))}
             </div>
           )}
-        </div>
+        </div>)}
 
         {/* Interactive Lap-by-Lap Pace Strip */}
         <div className="card" style={{ padding: '15px 16px', display: 'flex', flexDirection: 'column', gap: 10 }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
             <div>
               <div style={{ fontSize: 13.5, fontWeight: 700 }}>{t('stint.progressionTitle')}</div>
-              <div style={{ fontSize: 11, color: 'var(--tx-2)', marginTop: 1 }}>
-                {t('stint.progressionSub', { lap: refLap?.lapNumber ?? '—' })}
+              <div style={{ fontSize: 12, color: 'var(--tx-2)', marginTop: 1 }}>
+                {refLap && t('stint.progressionSub', { lap: refLap.lapNumber })}
               </div>
             </div>
-            <div className="mono" style={{ display: 'flex', gap: 8, fontSize: 10, color: 'var(--tx-2)' }}>
+            <div className="mono" style={{ display: 'flex', gap: 8, fontSize: 12, color: 'var(--tx-2)' }}>
               <span><b style={{ color: REF_COLOR }}>●</b> {t('stint.legendBest')}</span>
               <span><b style={{ color: CMP_COLOR }}>●</b> {t('stint.legendCmp')}</span>
               <span><b style={{ color: '#ff3b46' }}>●</b> {t('stint.legendInv')}</span>
@@ -537,12 +542,12 @@ export function StintReportView({
             >
               {chartStats.pts.map((pt) => {
                 // Faster laps = taller bar (visually intuitive "higher = stronger pace")
-                const clampedMs = Math.min(pt.lapTimeMs, chartStats.capMs);
+                const clampedMs = Math.max(chartStats.minMs,Math.min(pt.lapTimeMs, chartStats.capMs));
                 const closeness = 1 - (clampedMs - chartStats.minMs) / chartStats.spanMs;
                 const heightPct = Math.round(24 + closeness * 72);
-                const isRef = refLap === session.laps[pt.lapIndex];
+                const isRef = pt.valid && refLap === session.laps[pt.lapIndex];
                 const isCmp = comparing && cmpLap === session.laps[pt.lapIndex];
-                const barColor = isRef
+                const barColor = pt.isBest
                   ? REF_COLOR
                   : isCmp
                     ? CMP_COLOR
@@ -552,8 +557,9 @@ export function StintReportView({
 
                 return (
                   <button
-                    key={pt.lapNumber}
+                    key={pt.lapIndex}
                     type="button"
+                    disabled={!pt.valid || isRef}
                     onClick={() => onSelectCompareLapIndex?.(pt.lapIndex)}
                     title={t('stint.lapTooltip', {
                       lap: pt.lapNumber,
@@ -574,16 +580,13 @@ export function StintReportView({
                       background: 'none',
                       border: 'none',
                       padding: 0,
-                      cursor: onSelectCompareLapIndex ? 'pointer' : 'default',
+                      cursor: onSelectCompareLapIndex && pt.valid && !isRef ? 'pointer' : 'default',
                       color: 'inherit',
                     }}
                   >
                     <span className="mono" style={{ fontSize: 9.5, color: isCmp ? CMP_COLOR : 'var(--tx-2)' }}>
-                      {pt.deltaToBestS != null && pt.deltaToBestS > 0.001
-                        ? `+${pt.deltaToBestS.toFixed(1)}`
-                        : isRef
-                          ? 'PB'
-                          : '0.0'}
+                      {pt.isBest ? 'PB' : pt.deltaToBestS != null
+                        ? `+${pt.deltaToBestS.toFixed(1)}` : '—'}
                     </span>
                     <div
                       style={{
@@ -597,7 +600,7 @@ export function StintReportView({
                         transition: 'transform .12s',
                       }}
                     />
-                    <span className="mono" style={{ fontSize: 10, fontWeight: isRef || isCmp ? 800 : 500, color: isRef ? REF_COLOR : isCmp ? CMP_COLOR : 'var(--tx-2)' }}>
+                    <span className="mono" style={{ fontSize: 12, fontWeight: isRef || isCmp ? 800 : 500, color: isRef ? REF_COLOR : isCmp ? CMP_COLOR : 'var(--tx-2)' }}>
                       L{pt.lapNumber}
                     </span>
                   </button>
@@ -623,7 +626,7 @@ export function StintReportView({
                   : t('stint.topLossesTitlePb', { cmp: cmpLap.lapNumber, ref: refLap.lapNumber })
                 : t('stint.cornerBreakdownTitle')}
             </div>
-            <div style={{ fontSize: 11.5, color: 'var(--tx-2)' }}>
+            <div style={{ fontSize: 12, color: 'var(--tx-2)' }}>
               {comparing
                 ? t('stint.topLossesSubCompare')
                 : t('stint.topLossesSubSingle')}
@@ -675,7 +678,7 @@ export function StintReportView({
               background: 'rgba(46, 230, 160, 0.05)',
             }}
           >
-            <span className="mono" style={{ fontSize: 10.5, fontWeight: 800, color: '#2ee6a0', letterSpacing: '0.1em' }}>
+            <span className="mono" style={{ fontSize: 12, fontWeight: 800, color: '#2ee6a0', letterSpacing: '0.1em' }}>
               {t('stint.fastestSectors', { lap: cmpLap?.lapNumber ?? '' })}
             </span>
             {report.topGains.map((c) => (
@@ -690,10 +693,10 @@ export function StintReportView({
                   cursor: onJumpToReplayCorner ? 'pointer' : 'default',
                   color: '#2ee6a0',
                   borderColor: 'rgba(46,230,160,0.4)',
-                  fontSize: 11.5,
+                  fontSize: 12,
                 }}
               >
-                T{c.index} {fmtSigned(c.deltaS)} · {c.summary}
+                T{c.place?.turn ?? c.index}{c.place && ' · '+c.place.name} {fmtSigned(c.deltaS)} · {c.summary}
               </button>
             ))}
           </div>
@@ -715,7 +718,7 @@ export function StintReportView({
             <div style={{ fontSize: 13.5, fontWeight: 700 }}>
               {t('stint.allCorners', { count: report.corners.length })}
             </div>
-            <span className="mono" style={{ fontSize: 10.5, color: 'var(--tx-2)' }}>
+            <span className="mono" style={{ fontSize: 12, color: 'var(--tx-2)' }}>
               {t('stint.syncedReplay')}
             </span>
           </div>
@@ -730,7 +733,7 @@ export function StintReportView({
               }}
             >
               <thead>
-                <tr style={{ color: 'var(--tx-2)', fontSize: 10, letterSpacing: '0.1em', borderBottom: '1px solid var(--line)' }}>
+                <tr style={{ color: 'var(--tx-2)', fontSize: 12, letterSpacing: '0.1em', borderBottom: '1px solid var(--line)' }}>
                   <th style={{ padding: '9px 14px' }}>{t('stint.col.corner')}</th>
                   <th style={{ padding: '9px 10px' }}>{t('stint.col.refApex')}</th>
                   <th style={{ padding: '9px 10px' }}>{t('stint.col.brakeDelta')}</th>
@@ -754,7 +757,7 @@ export function StintReportView({
                       style={{ borderBottom: '1px solid var(--line)' }}
                     >
                       <td style={{ padding: '9px 14px', fontWeight: 800, color: 'var(--tx-0)' }}>
-                        T{c.index}
+                        T{c.place?.turn ?? c.index}{c.place && ' · '+c.place.name}
                       </td>
                       <td style={{ padding: '9px 10px', color: 'var(--tx-1)' }}>
                         {c.refMinSpeedKmh} km/h
@@ -793,7 +796,7 @@ export function StintReportView({
                             background: fm.bg,
                           }}
                         >
-                          {t(fm.labelKey)}
+                          {comparing ? t(fm.labelKey) : '—'}
                         </span>
                       </td>
                       <td style={{ padding: '9px 14px', textAlign: 'right', whiteSpace: 'nowrap' }}>
@@ -802,7 +805,7 @@ export function StintReportView({
                             type="button"
                             className="btn ghost"
                             onClick={() => onJumpToReplayCorner(c.index)}
-                            style={{ padding: '3px 8px', fontSize: 11, marginRight: 6 }}
+                            style={{ padding: '3px 8px', fontSize: 12, marginRight: 6 }}
                           >
                             2D
                           </button>
@@ -812,7 +815,7 @@ export function StintReportView({
                             type="button"
                             className="btn ghost"
                             onClick={() => onInspectCornerTraces(c.apexD)}
-                            style={{ padding: '3px 8px', fontSize: 11 }}
+                            style={{ padding: '3px 8px', fontSize: 12 }}
                           >
                             {t('stint.card.traces')}
                           </button>

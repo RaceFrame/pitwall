@@ -67,12 +67,14 @@ export function toSimState(f: TelemetryFrame, s: SessionFrame | null): SimState 
     fuelPerLap,
     lapsLeft: fuelPerLap > 0 ? Math.floor(f.fuelLiters / fuelPerLap) : 0,
     delta: (f.lap.deltaMs ?? 0) / 1000,
+    timingUnavailable: f.lap.timingUnavailable,
     hasDelta: f.lap.deltaMs != null && Number.isFinite(f.lap.deltaMs),
     estimatedLapS:
       f.lap.estimatedLapMs != null && f.lap.estimatedLapMs > 0
         ? f.lap.estimatedLapMs / 1000
         : undefined,
     sessionType: s?.sessionType,
+    sessionRemainingSec: f.sessionRemainingSec,
     trackName: s?.trackName,
     lastLap: (f.lap.lastMs ?? 0) / 1000,
     bestLap: (f.lap.bestMs ?? 0) / 1000,

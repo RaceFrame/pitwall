@@ -19,6 +19,8 @@ export {
   sanitizeLapSamples,
   SIM_BADGE_META,
   summarizeSession,
+  sessionWeather,
+  type Conditions,
   type DeltaPoint,
   type LapSample,
   type RecordedLap,
@@ -30,6 +32,18 @@ export {
   type TrackPoint,
 } from './lib/analysisUtils';
 
+export { comparePace, paceAt, paceZones, optimalPace, type PaceSample } from './lib/referencePace';
+export { measureCorner, coachable, drivingTip, type DrivingPoint, type CornerMeasure } from './lib/referencePace';
+export { landmark, cornerLabel, cornerDirection } from './lib/landmarks';
+export { cornerTrends } from './lib/cornerTrends';
+export {
+  coachProgress,
+  measuredPasses,
+  lateOnOwnLap,
+  type CoachFocus,
+  type CoachProgress,
+} from './lib/coachProgress';
+export { sameConditions, usableLap, paceLaps, lapStints } from './lib/comparison';
 export { buildCoaching, evaluateGoal, type Coaching, type Progress } from './lib/coach';
 
 export { SyncChart, type SyncChartProps } from './lib/SyncChart';
