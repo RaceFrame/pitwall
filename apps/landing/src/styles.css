@@ -483,6 +483,90 @@ body {
   color: var(--accent);
 }
 
+/* ---------- Monza lap comparison ---------- */
+.lp-monza {
+  display: grid;
+  grid-template-columns: min(40%, 310px) minmax(0, 480px);
+  justify-content: center;
+  align-items: center;
+  gap: clamp(36px, 7vw, 100px);
+}
+.lp-monza-player {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 9 / 16;
+  overflow: hidden;
+  border-radius: var(--r-l);
+  background: #050a0e;
+  box-shadow: 0 0 0 1px var(--line-2), var(--shadow-2), 0 0 80px #00e5ff12;
+}
+.lp-monza-player img,
+.lp-monza-player video,
+.lp-monza-play {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.lp-monza-play {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  justify-items: center;
+  align-items: end;
+  padding-bottom: 12%;
+  cursor: pointer;
+  text-decoration: none;
+}
+.lp-monza-play span {
+  display: inline-flex;
+  gap: 10px;
+  align-items: center;
+  padding: 12px 18px;
+  border-radius: 24px;
+  background: var(--accent);
+  color: #04141a;
+  font: 700 13px var(--mono);
+}
+.lp-monza-play:hover span,
+.lp-monza-play:focus-visible span {
+  background: white;
+  box-shadow: 0 0 24px var(--accent-glow);
+}
+.lp-monza-split {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 26px 0 18px;
+  padding-top: 12px;
+  border-top: 4px solid;
+  border-image: linear-gradient(to right, var(--accent) calc(52 / 57 * 100%), var(--warn) 0) 1;
+}
+.lp-monza-split dt {
+  color: var(--tx-1);
+  font-size: 13px;
+}
+.lp-monza-split dd {
+  font: 700 22px var(--mono);
+  color: var(--accent);
+}
+.lp-monza-split div:last-child { text-align: right; }
+.lp-monza-split div:last-child dd { color: var(--warn); }
+.lp-monza .lp-h2 { text-wrap: balance; }
+.lp-monza .lp-lead b { color: var(--tx-0); }
+.lp-monza .btn { text-decoration: none; }
+@media (max-width: 700px) {
+  .lp-monza {
+    grid-template-columns: minmax(0, 440px);
+    gap: 28px;
+  }
+  .lp-monza-player {
+    width: min(100%, clamp(230px, 40svh, 310px));
+    justify-self: center;
+  }
+  .lp-monza .lp-h2 { font-size: clamp(22px, 7vw, 28px); }
+  .lp-monza .lp-hero-cta { margin-top: 22px; }
+}
+
 /* ---------- desktop app screenshots showcase ---------- */
 .lp-showcase {
   margin-top: 36px;
