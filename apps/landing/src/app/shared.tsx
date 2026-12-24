@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState, type MouseEvent, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { Icon, WIDGET_CATALOG } from '@pitwall/ui';
-import { RELEASES_URL, REPO_URL, type BreadcrumbItem, type FaqEntry } from './seo';
+import { DIRECT_DOWNLOAD_URL, RELEASES_URL, REPO_URL, type BreadcrumbItem, type FaqEntry } from './seo';
 
-export { RELEASES_URL, REPO_URL };
+export { DIRECT_DOWNLOAD_URL, RELEASES_URL, REPO_URL };
 
 /* Icons the shared set doesn't have (it's a cockpit set, not a marketing set). */
 const EXTRA_ICONS: Record<string, { d: string; fill?: boolean }> = {
@@ -74,7 +74,7 @@ export function SiteLayout({ children }: { children: ReactNode }) {
             <LIcon name="github" />
             GitHub
           </a>
-          <a className="btn primary" href={RELEASES_URL} target="_blank" rel="noreferrer">
+          <a className="btn primary" href={DIRECT_DOWNLOAD_URL} aria-label="Download PITWALL for Windows for free">
             <LIcon name="download" />
             Download Free
           </a>
@@ -293,7 +293,7 @@ export function DownloadCta({
         <h2 className="lp-h2">{heading}</h2>
         {sub && <p className="lp-cta-sub">{sub}</p>}
         <div className="lp-hero-cta">
-          <a className="btn primary lg" href={RELEASES_URL} target="_blank" rel="noreferrer">
+          <a className="btn primary lg" href={DIRECT_DOWNLOAD_URL}>
             <LIcon name="download" />
             Download PITWALL for Windows
           </a>
@@ -302,7 +302,12 @@ export function DownloadCta({
             Browse source code
           </a>
         </div>
-        <div className="lp-meta">Windows 10/11 · 100% Free · MIT Open Source · GitHub Releases</div>
+        <div className="lp-meta">
+          Windows 10/11 · Free · MIT Open Source ·{' '}
+          <a href={RELEASES_URL} className="lp-inline-link" target="_blank" rel="noreferrer">
+            Release notes &amp; checksums
+          </a>
+        </div>
       </div>
     </section>
   );

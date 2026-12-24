@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 import { LMU_GUIDE_FAQS, ROUTE_SEO } from './seo';
-import { Breadcrumbs, DownloadCta, FaqSection, LIcon, RELEASES_URL, REPO_URL, TrustBar } from './shared';
+import { Breadcrumbs, DIRECT_DOWNLOAD_URL, DownloadCta, FaqSection, LIcon, RELEASES_URL, REPO_URL, TrustBar } from './shared';
 
 const GUIDE_STEPS = [
   {
@@ -10,7 +10,9 @@ const GUIDE_STEPS = [
     body: (
       <>
         <p>
-          Download the latest <code>PITWALL-setup.exe</code> installer from{' '}
+          Download the latest{' '}
+          <a href={DIRECT_DOWNLOAD_URL} className="lp-inline-link"><code>PITWALL-setup.exe</code></a>{' '}
+          installer from{' '}
           <a href={RELEASES_URL} target="_blank" rel="noreferrer" className="lp-inline-link">
             GitHub Releases
           </a>
@@ -24,7 +26,7 @@ const GUIDE_STEPS = [
           <a href={`${REPO_URL}/blob/main/SECURITY.md#verifying-releases`} className="lp-inline-link">
             verify the download
           </a>{' '}
-          or <Link to="/" className="lp-inline-link">preview the widgets in your browser</Link>.
+          or <Link to="/#widgets" className="lp-inline-link">preview the widgets in your browser</Link>.
         </p>
       </>
     ),
@@ -142,7 +144,7 @@ export function LmuSetupGuidePage() {
           plugins, configure borderless mode, and fix common HUD visibility issues.
         </p>
         <div className="lp-hero-cta">
-          <a className="btn primary lg" href={RELEASES_URL} target="_blank" rel="noreferrer">
+          <a className="btn primary lg" href={DIRECT_DOWNLOAD_URL}>
             <LIcon name="download" />
             Download PITWALL Installer
           </a>

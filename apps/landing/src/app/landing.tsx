@@ -6,11 +6,12 @@
    ============================================================ */
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { DeltaWidget, EnergyWidget, Icon, InputsWidget, WIDGET_CATALOG } from '@pitwall/ui';
+import { Icon, WIDGET_CATALOG } from '@pitwall/ui';
 import { HOME_FAQS } from './seo';
 import {
   AnalysisPreview,
   AppScreenshotsShowcase,
+  DIRECT_DOWNLOAD_URL,
   DownloadCta,
   FaqSection,
   LIcon,
@@ -152,80 +153,52 @@ function MonzaDemo() {
   const [player, setPlayer] = useState<'poster' | 'video' | 'error'>('poster');
 
   return (
-    <section id="monza" className="lp-section lp-monza" aria-labelledby="monza-title">
-      <div className="lp-monza-player">
-        {player === 'video' ? (
-          <video
-            ref={(video) => video?.focus({ preventScroll: true })}
-            src={MONZA_CLIP}
-            aria-label="PITWALL lap comparison at Monza Turn 1"
-            autoPlay
-            playsInline
-            controls
-            onError={() => setPlayer('error')}
-          >
-            <track kind="captions" src="/media/monza-t1-en.vtt" srcLang="en" label="English" />
-          </video>
-        ) : (
-          <>
-            <img
-              src="/media/monza-t1-en.jpg"
-              width="648"
-              height="1152"
-              alt=""
-              loading="lazy"
-              decoding="async"
-            />
-            {player === 'error' ? (
-              <a className="lp-monza-play" href={MONZA_CLIP} download>
-                <span>Download video (MP4)</span>
-              </a>
-            ) : (
-              <button
-                type="button"
-                className="lp-monza-play"
-                aria-label="Play the Monza lap comparison, 18 seconds"
-                onClick={() => setPlayer('video')}
-              >
-                <span>
-                  <Icon name="play" fill size={18} />
-                  Watch demo · 0:18
-                </span>
-              </button>
-            )}
-          </>
-        )}
-      </div>
-      <div>
-        <div className="lp-kicker">LE MANS ULTIMATE / MONZA T1</div>
-        <h2 className="lp-h2" id="monza-title">
-          Where did <b>0.57s</b> go?
-        </h2>
-        <p className="lp-lead">
-          At Monza’s first chicane, PITWALL compares your speed trace with the AI reference.
-          Most of the gap opens before you reach the slowest point.
-        </p>
-        <dl className="lp-monza-split" aria-label="Time lost at Turn 1">
-          <div>
-            <dt>Before minimum speed</dt>
-            <dd>0.52s</dd>
-          </div>
-          <div>
-            <dt>After minimum speed</dt>
-            <dd>0.05s</dd>
-          </div>
-        </dl>
-        <p className="lp-lead">
-          <b>Next lap</b> · Ease off the brake more gradually.
-        </p>
-        <div className="lp-hero-cta">
-          <a className="btn primary lg" href={RELEASES_URL} target="_blank" rel="noreferrer">
-            <LIcon name="download" />
-            Download for Windows
-          </a>
-        </div>
-      </div>
-    </section>
+    <div id="monza" className="lp-monza-player">
+      {player === 'video' ? (
+        <video
+          ref={(video) => {
+            video?.focus({ preventScroll: true });
+            video?.scrollIntoView({ block: 'nearest' });
+          }}
+          src={MONZA_CLIP}
+          aria-label="PITWALL lap comparison at Monza Turn 1"
+          autoPlay
+          playsInline
+          controls
+          onError={() => setPlayer('error')}
+        >
+          <track kind="captions" src="/media/monza-t1-en.vtt" srcLang="en" label="English" />
+        </video>
+      ) : (
+        <>
+          <img
+            src="/media/monza-t1-en.jpg"
+            width="648"
+            height="1152"
+            alt=""
+            fetchPriority="high"
+            decoding="async"
+          />
+          {player === 'error' ? (
+            <a className="lp-monza-play" href={MONZA_CLIP} download>
+              <span>Download video (MP4)</span>
+            </a>
+          ) : (
+            <button
+              type="button"
+              className="lp-monza-play"
+              aria-label="Play the Monza lap comparison, 18 seconds"
+              onClick={() => setPlayer('video')}
+            >
+              <span>
+                <Icon name="play" fill size={18} />
+                Watch demo · 0:18
+              </span>
+            </button>
+          )}
+        </>
+      )}
+    </div>
   );
 }
 
@@ -233,52 +206,56 @@ export function Landing() {
   const ticker = [...TICKER, ...TICKER];
   return (
     <>
-      {/* ---------------- hero ---------------- */}
       <header className="lp-section lp-hero">
-        <div className="page-anim">
+        <div className="lp-intro page-anim">
           <span className="lp-eyebrow">
             <span className="dot live" />
-            FREE · OPEN SOURCE · WINDOWS 10/11 · NO ACCOUNT
+            FREE · OPEN SOURCE · NO SUBSCRIPTION
           </span>
           <h1 className="lp-title">
-            Free LMU Overlay
-            <span className="stroke"> &amp; Lap Analysis</span>
+            Find out why <span>you’re slower.</span>
           </h1>
           <p className="lp-sub">
-            Plan your stint in <b>Le Mans Ultimate</b>, track fuel and Virtual Energy on the
-            HUD, then compare two laps in 2D to see where you lost time. Record and
-            review your laps locally without an account.
+            Compare two laps. See where you brake, when you get back on the throttle and
+            how much time you lose in each corner.
+          </p>
+          <p className="lp-sim-list">
+            Free overlay and lap analysis for <b>Le Mans Ultimate</b>, <b>iRacing</b> and <b>ACC</b>.
           </p>
           <div className="lp-hero-cta">
-            <a className="btn primary lg" href={RELEASES_URL} target="_blank" rel="noreferrer">
+            <a className="btn primary lg" href={DIRECT_DOWNLOAD_URL}>
               <LIcon name="download" />
               Download for Windows
             </a>
-            <a className="btn lg" href="#app">
-              Explore LMU Overlay
+            <a className="btn lg" href="#widgets">
+              Live widgets
               <LIcon name="arrowRight" size={15} />
             </a>
           </div>
           <div className="lp-meta">
-            Opens GitHub Releases · Zero DLL plugins for LMU · Press <span className="k">F8</span> to toggle
+            Windows 10/11 · No account ·{' '}
+            <a className="lp-inline-link" href={RELEASES_URL} target="_blank" rel="noreferrer">
+              Checksums
+            </a>
           </div>
         </div>
 
-        <div className="lp-cluster" aria-hidden="true">
-          <span className="lp-demo-tag">
-            <span className="dot live" />
-            LIVE DEMO — REAL WIDGETS
-          </span>
-          <div className="lp-float f1" style={{ width: 290 }}>
-            <InputsWidget compact />
-          </div>
-          <div className="lp-float f2" style={{ width: 280 }}>
-            <DeltaWidget />
-          </div>
-          <div className="lp-float f3" style={{ width: 256 }}>
-            <EnergyWidget />
-          </div>
-        </div>
+        <MonzaDemo />
+
+        <section className="lp-monza" aria-labelledby="monza-title">
+          <h2 className="lp-kicker" id="monza-title">MONZA T1 · 0.57s LOST VS AI REFERENCE</h2>
+          <dl className="lp-monza-split" aria-label="Time lost at Turn 1">
+            <div>
+              <dt>Before minimum speed</dt>
+              <dd>0.52s</dd>
+            </div>
+            <div>
+              <dt>After minimum speed</dt>
+              <dd>0.05s</dd>
+            </div>
+          </dl>
+          <p><b>Next lap</b> · Try releasing the brake more gradually.</p>
+        </section>
       </header>
 
       {/* ---------------- ticker ---------------- */}
@@ -322,11 +299,9 @@ export function Landing() {
         </div>
       </section>
 
-      <MonzaDemo />
-
       {/* ---------------- inside the desktop app (real screenshots) ---------------- */}
       <section id="app" className="lp-section">
-        <div className="lp-kicker">PITWALL 1.5 / DESKTOP PREVIEW</div>
+        <div className="lp-kicker">PITWALL / DESKTOP PREVIEW</div>
         <h2 className="lp-h2">
           Plan the race. <b>Review the stint.</b>
         </h2>

@@ -310,10 +310,10 @@ export const ROUTE_SEO: Record<string, RouteSeo> = {
     outputFile: 'index.html',
     title: 'PITWALL — Free LMU Overlay & Lap Analysis for Le Mans Ultimate',
     description:
-      'Plan your stint in Le Mans Ultimate, track fuel and Virtual Energy on a live HUD, and compare laps with 2D Ghost Replay. Free and open source for Windows.',
-    ogTitle: 'PITWALL — Free LMU Overlay & Lap Analysis',
+      'Find out where you lose time. Compare braking, throttle and speed with PITWALL, a free Windows overlay and lap analysis tool for Le Mans Ultimate, iRacing and ACC.',
+    ogTitle: 'Find out why you’re slower | PITWALL',
     ogDescription:
-      'Plan your stint, monitor Virtual Energy and compare laps in Le Mans Ultimate with 2D Ghost Replay. Free for Windows. No account required.',
+      'See where 0.57s went at Monza in 18 seconds. Compare your own laps with PITWALL for Windows. Free and open source, with no account required.',
     faqs: HOME_FAQS,
     jsonLd: [
       {
