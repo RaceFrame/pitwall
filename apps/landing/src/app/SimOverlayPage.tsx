@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Icon, WIDGET_CATALOG } from '@pitwall/ui';
 import { ACC_FAQS, IRACING_FAQS, LMU_FAQS, ROUTE_SEO, type FaqEntry } from './seo';
-import { Breadcrumbs, DownloadCta, FaqSection, LIcon, RELEASES_URL, REPO_URL, TrustBar } from './shared';
+import { Breadcrumbs, DIRECT_DOWNLOAD_URL, DownloadCta, FaqSection, LIcon, REPO_URL, TrustBar } from './shared';
 
 export type SimSlug = 'lmu' | 'iracing' | 'acc';
 
@@ -513,7 +513,7 @@ export function SimOverlayPage({ sim }: { sim: SimSlug }) {
         </h1>
         <p className="lp-sub lp-sub-wide">{cfg.intro}</p>
         <div className="lp-hero-cta">
-          <a className="btn primary lg" href={RELEASES_URL} target="_blank" rel="noreferrer">
+          <a className="btn primary lg" href={DIRECT_DOWNLOAD_URL}>
             <LIcon name="download" />
             Download Free for Windows
           </a>

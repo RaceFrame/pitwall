@@ -4,10 +4,10 @@ import {
   AnalysisPreview,
   AppScreenshotsShowcase,
   Breadcrumbs,
+  DIRECT_DOWNLOAD_URL,
   DownloadCta,
   FaqSection,
   LIcon,
-  RELEASES_URL,
   TrustBar,
 } from './shared';
 
@@ -66,7 +66,7 @@ export function LapAnalysisPage() {
           <b>2D Ghost Replay</b> with zero subscription or cloud account.
         </p>
         <div className="lp-hero-cta">
-          <a className="btn primary lg" href={RELEASES_URL} target="_blank" rel="noreferrer">
+          <a className="btn primary lg" href={DIRECT_DOWNLOAD_URL}>
             <LIcon name="download" />
             Download PITWALL for Windows
           </a>
