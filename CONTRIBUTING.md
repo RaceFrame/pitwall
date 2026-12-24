@@ -90,13 +90,16 @@ libs/
 Run the same checks that CI executes in [`.github/workflows/ci.yml`](.github/workflows/ci.yml):
 
 ```bash
-# Frontend tests & builds
+# Frontend lint, typecheck, tests & builds
+npx nx run-many -t lint
+npx nx run-many -t typecheck
 npx nx run-many -t test
 npx nx run-many -t build
 
-# Run tests or lint for a single project (desktop, web, landing, analysis, core, telemetry, ui)
+# Run a single target for one project (desktop, web, landing, analysis, core, telemetry, ui)
 npx nx test ui
 npx nx lint ui
+npx nx typecheck ui
 ```
 
 When modifying Rust code in `apps/desktop/src-tauri`:

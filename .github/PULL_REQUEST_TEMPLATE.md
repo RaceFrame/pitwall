@@ -17,6 +17,7 @@ Closes #
 
 <!-- Describe how you verified this change (mock telemetry vs live sim on Windows). -->
 
+- [ ] `npx nx run-many -t lint typecheck`
 - [ ] `npx nx run-many -t test`
 - [ ] `npx nx run-many -t build`
 - [ ] `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml` (if Rust changed)

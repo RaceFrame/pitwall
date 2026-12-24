@@ -104,7 +104,8 @@ npx nx serve web
 npx nx serve landing
 npx nx test desktop                   # substitute the affected project
 npx nx lint desktop
-npx nx run-many -t test build
+npx nx typecheck desktop
+npx nx run-many -t lint typecheck test build   # what CI runs for the frontend
 cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml
 cargo clippy --manifest-path apps/desktop/src-tauri/Cargo.toml --all-targets
 ```

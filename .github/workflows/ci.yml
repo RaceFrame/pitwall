@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   frontend:
-    name: Frontend (test & build)
+    name: Frontend (lint, typecheck, test & build)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -28,6 +28,14 @@ jobs:
           cache: npm
 
       - run: npm ci
+
+      - name: Lint
+        run: npx nx run-many -t lint
+
+      # Vite and Vitest strip types without checking them, so this is the only
+      # step that enforces `strict` TypeScript.
+      - name: Typecheck
+        run: npx nx run-many -t typecheck
 
       - name: Run unit tests
         run: npx nx run-many -t test
