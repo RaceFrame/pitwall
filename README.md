@@ -1,6 +1,6 @@
 # PITWALL
 
-**Your pit wall, on your screen.** Free telemetry overlays and post-session lap analysis built for **Le Mans Ultimate** — with native support for **iRacing** and **Assetto Corsa Competizione**. Transparent, always-on-top, click-through HUD widgets float over your sim, paired with local telemetry traces and a top-down 2D Ghost Replay.
+**Your pit wall, on your screen.** Free telemetry overlays and post-session lap analysis built for **Le Mans Ultimate**. Transparent, always-on-top, click-through HUD widgets float over the sim, paired with local telemetry traces and a top-down 2D Ghost Replay. iRacing and Assetto Corsa Competizione connect with a basic set of channels only — see [Sim support](#sim-support).
 
 [![Latest release](https://img.shields.io/github/v/release/RaceFrame/pitwall?color=00e5ff&label=download)](https://github.com/RaceFrame/pitwall/releases/latest)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-0c0e13)
@@ -29,7 +29,7 @@ while the sim has focus.
 
 - **Built for Le Mans Ultimate (zero DLL plugins)** — direct Rust reader for LMU's native
   `LMU_Data` shared memory with witness-read coherence checks and automatic reconnection
-  across LMU, iRacing, and ACC.
+  when the game restarts.
 - **13 frameless Pro HUD widgets** — 60 fps **Pro Inputs & RPM** with Ghost Look-Ahead,
   **Brake Coach**, **360° Proximity Radar**, **Multiclass Relative** & **Live Standings**
   (HYP / LMP2 / GT3), **Live Track Map**, **Tyres, Brakes & Damage**, **Weather & Flags**,
@@ -46,6 +46,29 @@ while the sim has focus.
 - **Offline-first & verifiable releases** — no account required, branded per-user NSIS
   installer, signed in-app auto-updates (`tauri-plugin-updater`), `SHA256SUMS.txt`, SLSA
   build provenance, MIT license, and [`PRIVACY.md`](PRIVACY.md).
+
+## Sim support
+
+PITWALL is developed for **Le Mans Ultimate** first. All 13 widgets, track maps, the 2D
+Ghost Replay, AI reference laps and the setup tools target LMU, and that is where new work
+goes.
+
+The **iRacing** and **ACC** connectors (via [`simetry`](https://crates.io/crates/simetry))
+still ship as they are. They map the basic car channels only:
+
+| Data from the sim                                       | LMU | iRacing | ACC |
+| ------------------------------------------------------- | :-: | :-----: | :-: |
+| Pedals, steering, RPM, gear, speed                      | ✅  |   ✅    | ✅  |
+| Lap times, delta to best, position                      | ✅  |   ✅    | ✅  |
+| Fuel level and burn per lap                             | ✅  |   ✅    | ✅  |
+| Tyre temperatures and pressures                         | ✅  |   ✅    | ✅  |
+| Tyre wear, brake temperatures, damage                   | ✅  |    —    |  —  |
+| Other cars (Relative, Standings, Track Map, Radar)      | ✅  |    —    |  —  |
+| Weather and flags                                       | ✅  |    —    |  —  |
+| Electronics, hybrid energy, track limits                | ✅  |    —    |  —  |
+| World position (track map and Ghost Replay in Analysis) | ✅  |    —    |  —  |
+
+Widgets that depend on a missing row have no data on iRacing and ACC.
 
 ## How it works
 
